@@ -951,8 +951,7 @@
     "text": "I'm making salad servers from thin layered wood. They need a little bend and must cope with washing up.",
     "needs": [
       "flexibility",
-      "toughness",
-      "waterproof"
+      "toughness"
     ],
     "good": [
       "plywood"
