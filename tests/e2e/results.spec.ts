@@ -55,6 +55,7 @@ async function fakeDino(page: Page, roles: string[]) {
   });
   await page.route(`${DINO}/oauth/userinfo`, (r) => json(r, { sub: "pupil-123", roles, name: "Sam" }));
   await page.route(`${DINO}/oauth/revoke`, (r) => json(r, {}));
+  await page.route(`${DINO}/oauth/jwks`, (r) => json(r, { keys: [] }));
   return { token, seen };
 }
 
@@ -197,4 +198,21 @@ test("the flag button is hidden when the deployment has no flags service", async
   await page.locator(".reason").first().click();
   await expect(page.getByRole("button", { name: "Next customer" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Flag this answer" })).toHaveCount(0);
+});
+
+test("sign-in explains a wrong DINO address instead of doing nothing", async ({ page, baseURL }) => {
+  await fakeServers(page, { dinoOrigin: baseURL!, dinoClientId: "materials_shop", callbackUrl: "" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in with DINO" }).click();
+  await expect(page.getByRole("alert")).toContainText("this game's own address");
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("sign-in says when DINO can't be reached", async ({ page }) => {
+  await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: "" });
+  await page.route(`${DINO}/**`, (r) => r.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in with DINO" }).click();
+  await expect(page.getByRole("alert")).toContainText("Couldn't reach DINO at https://dino.test");
+  await expect(page.getByRole("button", { name: "Sign in with DINO" })).toBeEnabled();
 });

@@ -28,3 +28,15 @@ describe("isStaff", () => {
     expect(isStaff(["admin"])).toBe(true);
   });
 });
+
+describe("dinoOriginProblem", () => {
+  it("accepts DINO's https address and catches the usual slips", async () => {
+    const { dinoOriginProblem } = await import("./dino");
+    const here = "https://materials.mr-salih.org";
+    expect(dinoOriginProblem("https://dino.mr-salih.org", here)).toBeNull();
+    expect(dinoOriginProblem("http://localhost:3000", here)).toBeNull();
+    expect(dinoOriginProblem("http://materials.mr-salih.org", "http://materials.mr-salih.org")).toMatch(/own address/);
+    expect(dinoOriginProblem("http://dino.mr-salih.org", here)).toMatch(/https/);
+    expect(dinoOriginProblem("dino.mr-salih.org", here)).toMatch(/not a web address/);
+  });
+});

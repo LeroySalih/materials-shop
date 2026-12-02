@@ -12,6 +12,8 @@ export interface Auth {
   startupToken: string | null;
   error: string | null;
   signIn: () => void;
+  /** True from pressing Sign in until the browser leaves for DINO (or it fails). */
+  signingIn: boolean;
   signOut: () => void;
   /** The bearer token for the callback: the startup token, else a fresh DINO token, else null. */
   callbackToken: () => Promise<string | null>;
@@ -25,6 +27,7 @@ export function useAuth(): Auth {
   const [user, setUser] = useState<DinoUser | null>(null);
   const [startupToken] = useState<string | null>(() => captureStartupToken());
   const [error, setError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -63,7 +66,13 @@ export function useAuth(): Auth {
   }, []);
 
   const signIn = useCallback(() => {
-    if (config.dinoOrigin) void startSignIn(config.dinoOrigin, config.dinoClientId);
+    if (!config.dinoOrigin) return;
+    setError(null);
+    setSigningIn(true);
+    startSignIn(config.dinoOrigin, config.dinoClientId).catch((e: unknown) => {
+      setError(e instanceof Error ? e.message : "Sign-in couldn't start.");
+      setSigningIn(false);
+    });
   }, [config]);
 
   const doSignOut = useCallback(() => {
@@ -82,5 +91,5 @@ export function useAuth(): Auth {
     return currentAccessToken(config.dinoOrigin, config.dinoClientId);
   }, [config, user]);
 
-  return { config, ready, user, startupToken, error, signIn, signOut: doSignOut, callbackToken, dinoToken };
+  return { config, ready, user, startupToken, error, signIn, signingIn, signOut: doSignOut, callbackToken, dinoToken };
 }

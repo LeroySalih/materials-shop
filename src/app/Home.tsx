@@ -200,8 +200,8 @@ function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) 
           ) : (
             <>
               <p>Sign in so your teacher sees your results, or just play as a guest.</p>
-              <button type="button" className="btn" onClick={auth.signIn}>
-                Sign in with DINO
+              <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
+                {auth.signingIn ? "Opening DINO…" : "Sign in with DINO"}
               </button>
             </>
           )}

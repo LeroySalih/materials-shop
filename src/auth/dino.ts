@@ -87,8 +87,41 @@ export function redirectUri(): string {
   return `${window.location.origin}${CALLBACK_PATH}`;
 }
 
-/** Sends the browser to DINO to sign in. */
+/**
+ * Why sign-in can't start with this DINO address, or null if it looks right.
+ * Catches the usual set-up slips before the pupil is sent anywhere.
+ */
+export function dinoOriginProblem(origin: string, here: string = window.location.origin): string | null {
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return `DINO_ORIGIN "${origin}" is not a web address.`;
+  }
+  if (u.origin === here) return `DINO_ORIGIN is set to this game's own address (${origin}). Set it to DINO's address.`;
+  const local = ["localhost", "127.0.0.1"].includes(u.hostname);
+  if (u.protocol !== "https:" && !(local && u.protocol === "http:")) return `DINO_ORIGIN must start with https:// (it is ${origin}).`;
+  return null;
+}
+
+/** Checks DINO answers at this address (its public keys need no sign-in and allow any origin). */
+async function dinoReachable(origin: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${origin}/oauth/jwks`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { keys?: unknown };
+    return Array.isArray(body.keys);
+  } catch {
+    return false;
+  }
+}
+
+/** Sends the browser to DINO to sign in. Throws, with a message to show, when it can't. */
 export async function startSignIn(origin: string, clientId: string): Promise<void> {
+  const problem = dinoOriginProblem(origin);
+  if (problem) throw new Error(problem);
+  if (!crypto.subtle) throw new Error("Sign-in needs the game to be opened over https://.");
+  if (!(await dinoReachable(origin))) throw new Error(`Couldn't reach DINO at ${origin}. Check the address, or try again when you're online.`);
   const verifier = randomString(48);
   const state = randomString(16);
   store()?.setItem(PENDING, JSON.stringify({ verifier, state }));
