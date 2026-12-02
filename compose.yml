@@ -13,7 +13,7 @@ services:
     environment:
       # Set these in a .env file next to this one (see .env.example).
       DINO_ORIGIN: ${DINO_ORIGIN:-}
-      DINO_CLIENT_ID: ${DINO_CLIENT_ID:-material-shop}
+      DINO_CLIENT_ID: ${DINO_CLIENT_ID:-materials_shop}
       CALLBACK_URL: ${CALLBACK_URL:-}
       FLAGS: ${FLAGS:-on}   # "off" hides the "Flag this answer" button
     ports:

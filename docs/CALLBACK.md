@@ -36,7 +36,7 @@ The DINO token is an RS256 JWT. Check it as you would any access token:
 - the signature against DINO's keys at `DINO/oauth/jwks` (pick the key by `kid`);
 - header `typ` is `at+jwt`;
 - `iss` is DINO's public origin (the same as `DINO_ORIGIN`);
-- `aud` is the audience you registered for the client (e.g. `material-shop`);
+- `aud` is the audience you registered for the client (e.g. `materials_shop`);
 - `token_use` is `user`, and `exp` / `nbf` are current.
 
 `sub` is the DINO user id and `roles` the user's roles. The token holds no name or email; if you

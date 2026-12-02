@@ -12,7 +12,7 @@ export interface AppConfig {
   flags: boolean;
 }
 
-export const DEFAULT_CONFIG: AppConfig = { dinoOrigin: "", dinoClientId: "material-shop", callbackUrl: "", flags: false };
+export const DEFAULT_CONFIG: AppConfig = { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "", flags: false };
 
 const trimSlash = (s: string) => s.replace(/\/+$/, "");
 

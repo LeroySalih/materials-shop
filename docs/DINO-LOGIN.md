@@ -12,12 +12,12 @@ In DINO, go to **/admin/oauth** and add a client:
 
 | Field | Value |
 | --- | --- |
-| Client id | `material-shop` (or anything, as long as `DINO_CLIENT_ID` matches) |
+| Client id | `materials_shop` (or anything, as long as `DINO_CLIENT_ID` matches) |
 | Name | The Materials Shop |
 | Type | `public` |
 | Roles | `pupil`, `teacher` (who may sign in) |
 | Scopes | `profile` |
-| Audience | `material-shop` (goes in the token's `aud`; the results server checks it) |
+| Audience | `materials_shop` (goes in the token's `aud`; the results server checks it) |
 | Redirect URIs | `https://<your game host>/auth/callback` and, for development, `http://localhost:5173/auth/callback` |
 
 Redirect URIs must match exactly, including the scheme and with no trailing slash.
@@ -28,7 +28,7 @@ On the server, in `.env` next to `compose.yml` (copy `.env.example`):
 
 ```bash
 DINO_ORIGIN=https://dino.your-school.org   # no trailing slash
-DINO_CLIENT_ID=material-shop
+DINO_CLIENT_ID=materials_shop
 ```
 
 Then `docker compose up -d --build`. The container writes these into `/config.json` when it

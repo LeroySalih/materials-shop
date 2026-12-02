@@ -18,7 +18,7 @@ const CORS = {
 
 const b64url = (s: string) => Buffer.from(s).toString("base64url");
 function fakeJwt(roles: string[]): string {
-  const claims = { sub: "pupil-123", roles, exp: Math.floor(Date.now() / 1000) + 900, aud: "material-shop", token_use: "user" };
+  const claims = { sub: "pupil-123", roles, exp: Math.floor(Date.now() / 1000) + 900, aud: "materials_shop", token_use: "user" };
   return `${b64url(JSON.stringify({ alg: "RS256", typ: "at+jwt" }))}.${b64url(JSON.stringify(claims))}.sig`;
 }
 
@@ -72,7 +72,7 @@ async function playDay(page: Page) {
 }
 
 test("a pupil signs in with DINO and the result is sent with their token", async ({ page }) => {
-  const posts = await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "material-shop", callbackUrl: RESULTS });
+  const posts = await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: RESULTS });
   const { token, seen } = await fakeDino(page, ["pupil"]);
 
   await page.goto("/?seed=7");
@@ -94,7 +94,7 @@ test("a pupil signs in with DINO and the result is sent with their token", async
 });
 
 test("a guest's result stays on the device", async ({ page }) => {
-  const posts = await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "material-shop", callbackUrl: RESULTS });
+  const posts = await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: RESULTS });
   await page.goto("/?seed=7");
   await expect(page.getByRole("button", { name: "Sign in with DINO" })).toBeVisible();
   await playDay(page);
@@ -103,7 +103,7 @@ test("a guest's result stays on the device", async ({ page }) => {
 });
 
 test("a game opened with a startup token sends the result with that token", async ({ page }) => {
-  const posts = await fakeServers(page, { dinoOrigin: "", dinoClientId: "material-shop", callbackUrl: RESULTS });
+  const posts = await fakeServers(page, { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: RESULTS });
   await page.goto("/?seed=7#token=class-token-9");
   await expect(page).not.toHaveURL(/token=/);
   await expect(page.getByText(/opened this from your teacher's link/)).toBeVisible();
@@ -115,7 +115,7 @@ test("a game opened with a startup token sends the result with that token", asyn
 test("a result that can't be sent is queued and sent later", async ({ page }) => {
   let up = false;
   const posts: string[] = [];
-  await page.route("**/config.json", (r) => json(r, { dinoOrigin: "", dinoClientId: "material-shop", callbackUrl: RESULTS }));
+  await page.route("**/config.json", (r) => json(r, { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: RESULTS }));
   await page.route(`${RESULTS}**`, (r) => {
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: CORS });
     if (!up) return r.fulfill({ status: 503, headers: CORS });
@@ -132,7 +132,7 @@ test("a result that can't be sent is queued and sent later", async ({ page }) =>
 });
 
 test("a teacher can set this device's callback URL", async ({ page }) => {
-  await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "material-shop", callbackUrl: "" });
+  await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: "" });
   await fakeDino(page, ["teacher"]);
   await page.goto("/");
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
@@ -147,7 +147,7 @@ test("a teacher can set this device's callback URL", async ({ page }) => {
 });
 
 test("a pupil flags an answer, and a teacher sees and checks it", async ({ page }) => {
-  await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "material-shop", callbackUrl: "", flags: true });
+  await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: "", flags: true });
   const stored: Record<string, unknown>[] = [];
   const checked: string[] = [];
   await page.route("**/api/flags**", async (r) => {
@@ -190,7 +190,7 @@ test("a pupil flags an answer, and a teacher sees and checks it", async ({ page 
 });
 
 test("the flag button is hidden when the deployment has no flags service", async ({ page }) => {
-  await fakeServers(page, { dinoOrigin: "", dinoClientId: "material-shop", callbackUrl: "" });
+  await fakeServers(page, { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "" });
   await page.goto("/?seed=7");
   await page.getByRole("button", { name: "Open the shop" }).click();
   await page.locator(".mat").first().click();

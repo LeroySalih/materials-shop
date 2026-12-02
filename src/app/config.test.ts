@@ -5,7 +5,7 @@ describe("parseConfig", () => {
   it("trims values and the origin's trailing slash", () => {
     expect(parseConfig({ dinoOrigin: " https://dino.example.org/ ", callbackUrl: "https://r.example.org/x", flags: true })).toEqual({
       dinoOrigin: "https://dino.example.org",
-      dinoClientId: "material-shop",
+      dinoClientId: "materials_shop",
       callbackUrl: "https://r.example.org/x",
       flags: true,
     });
