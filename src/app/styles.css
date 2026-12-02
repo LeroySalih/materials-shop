@@ -154,3 +154,15 @@ input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; accent-
 .field { display: block; margin: 6px 0; }
 .field input { display: block; width: 100%; margin-top: 4px; padding: 8px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; }
 .field input[aria-invalid="true"] { border-color: var(--bad); }
+
+/* Flagging answers */
+.flagbtn { margin-top: 12px; color: var(--muted); }
+.flagform { margin-top: 12px; }
+.flagform label { display: block; margin-bottom: 4px; }
+.flagform textarea { display: block; width: 100%; padding: 8px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; }
+.flagged { margin-top: 12px; }
+.flaglist { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
+.flaglist > li { border: 2px solid var(--line); border-radius: 12px; padding: 12px; }
+.flaglist > li.done { border-style: dashed; }
+.flaglist p { margin: 0 0 6px; }
+.flaglist .comments { margin: 0 0 8px; }

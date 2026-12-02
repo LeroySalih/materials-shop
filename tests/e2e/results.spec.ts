@@ -1,5 +1,11 @@
 // Sign-in with DINO and the completion callback, against a fake DINO and a fake results server.
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
+
+async function noA11y(page: Page) {
+  const r = await new AxeBuilder({ page: page as never }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(r.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+}
 
 const DINO = "https://dino.test";
 const RESULTS = "https://results.test/materials-shop";
@@ -22,7 +28,7 @@ async function json(route: Route, body: unknown, status = 200) {
 }
 
 /** Serves config.json and a fake results endpoint; returns the posts the endpoint received. */
-async function fakeServers(page: Page, config: Record<string, string>) {
+async function fakeServers(page: Page, config: Record<string, string | boolean>) {
   const posts: { auth: string | null; body: Record<string, unknown> }[] = [];
   await page.route("**/config.json", (r) => json(r, config));
   await page.route(`${RESULTS}**`, async (r) => {
@@ -138,4 +144,57 @@ test("a teacher can set this device's callback URL", async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel(/callback URL/)).toHaveValue(RESULTS);
   await expect(page.getByText(/Your results go to your teacher/)).toBeVisible();
+});
+
+test("a pupil flags an answer, and a teacher sees and checks it", async ({ page }) => {
+  await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "material-shop", callbackUrl: "", flags: true });
+  const stored: Record<string, unknown>[] = [];
+  const checked: string[] = [];
+  await page.route("**/api/flags**", async (r) => {
+    const req = r.request();
+    const path = new URL(req.url()).pathname;
+    if (req.method() === "POST" && path === "/api/flags") {
+      stored.push({ ...req.postDataJSON(), id: "00000000-0000-4000-8000-000000000001", at: "2026-12-02T10:00:00.000Z", checkedAt: null });
+      return json(r, { id: "x" }, 201);
+    }
+    if (req.method() === "POST") {
+      checked.push(path);
+      return json(r, { ok: true });
+    }
+    if (req.headers()["authorization"] !== `Bearer ${teacherToken}`) return json(r, { error: "no" }, 401);
+    return json(r, { flags: stored });
+  });
+  const { token: teacherToken } = await fakeDino(page, ["teacher"]);
+
+  await page.goto("/?seed=7");
+  await page.getByRole("button", { name: "Open the shop" }).click();
+  await page.locator(".mat").first().click();
+  await page.locator(".reason").first().click();
+  await page.getByRole("button", { name: "Flag this answer" }).click();
+  await page.getByLabel(/got this one wrong/).fill("I think this should score full marks");
+  await page.getByRole("button", { name: "Send flag" }).click();
+  await expect(page.getByText(/You flagged this answer/)).toBeVisible();
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatchObject({ comment: "I think this should score full marks", contentVersion: expect.any(String) });
+
+  await page.getByRole("button", { name: "End game" }).click();
+  await page.getByRole("button", { name: "Back to the start" }).click();
+  await page.getByRole("button", { name: "Sign in with DINO" }).click();
+  await page.getByRole("button", { name: "Flagged answers" }).click();
+  await expect(page.getByText("1 flag waiting to be checked.")).toBeVisible();
+  await expect(page.getByText("“I think this should score full marks”")).toBeVisible();
+  await noA11y(page);
+  await page.getByRole("button", { name: "Mark as checked" }).click();
+  await expect(page.getByText("Nothing waiting to be checked.")).toBeVisible();
+  expect(checked).toEqual(["/api/flags/00000000-0000-4000-8000-000000000001/checked"]);
+});
+
+test("the flag button is hidden when the deployment has no flags service", async ({ page }) => {
+  await fakeServers(page, { dinoOrigin: "", dinoClientId: "material-shop", callbackUrl: "" });
+  await page.goto("/?seed=7");
+  await page.getByRole("button", { name: "Open the shop" }).click();
+  await page.locator(".mat").first().click();
+  await page.locator(".reason").first().click();
+  await expect(page.getByRole("button", { name: "Next customer" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Flag this answer" })).toHaveCount(0);
 });

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CONTENT } from "../content";
 import { FULL, jobCategory, validReasonsFor } from "../engine";
 import { DAY_LENGTH, DIFFICULTY, START_STARS, isLastCustomer, timeLeftMs, type Action, type GameState } from "../engine/game";
+import { sendFlag } from "../results/flags";
 import { Scene, type Mood } from "./Scene";
 import { Tabs } from "./Tabs";
 
@@ -116,7 +117,58 @@ function Reason({ state, dispatch }: { state: GameState; dispatch: (a: Action) =
   );
 }
 
-function Result({ state, dispatch }: { state: GameState; dispatch: (a: Action) => void }) {
+function FlagAnswer({ state }: { state: GameState }) {
+  const answer = state.answers.at(-1)!;
+  const [open, setOpen] = useState(false);
+  const [comment, setComment] = useState("");
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "queued" | "rejected">("idle");
+  const id = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (open) box.current?.focus();
+  }, [open]);
+
+  if (status === "sent" || status === "queued" || status === "rejected") {
+    return (
+      <p className="hint flagged" role="status">
+        {status === "sent"
+          ? "Thanks. You flagged this answer and your teacher will check it."
+          : status === "queued"
+            ? "Thanks. Your flag is saved and will be sent when you're back online."
+            : "Sorry, your flag couldn't be sent."}
+      </p>
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" className="linkbtn flagbtn" onClick={() => setOpen(true)} aria-expanded={false}>
+        <span aria-hidden="true">⚑ </span>Flag this answer
+      </button>
+    );
+  }
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatus("sending");
+    const { jobId, matId, propId, outcome } = answer;
+    setStatus(await sendFlag({ jobId, matId, propId, outcome, contentVersion: CONTENT.meta.contentVersion, comment: comment.trim() }));
+  };
+  return (
+    <form className="flagform" onSubmit={submit}>
+      <label htmlFor={`${id}-c`}>Think the game got this one wrong? Tell your teacher why (optional).</label>
+      <textarea id={`${id}-c`} ref={box} rows={2} maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} />
+      <div className="row">
+        <button type="submit" className="btn ghost" disabled={status === "sending"}>
+          Send flag
+        </button>
+        <button type="button" className="linkbtn" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Result({ state, dispatch, canFlag }: { state: GameState; dispatch: (a: Action) => void; canFlag: boolean }) {
   const r = state.last!;
   const job = state.job;
   const answer = state.answers.at(-1)!;
@@ -182,11 +234,12 @@ function Result({ state, dispatch }: { state: GameState; dispatch: (a: Action) =
           End game
         </button>
       </div>
+      {canFlag && <FlagAnswer state={state} />}
     </section>
   );
 }
 
-export function Play({ state, dispatch, best }: { state: GameState; dispatch: (a: Action) => void; best: number }) {
+export function Play({ state, dispatch, best, canFlag = false }: { state: GameState; dispatch: (a: Action) => void; best: number; canFlag?: boolean }) {
   const mood: Mood = state.phase === "result" ? (state.last?.outcome === "lost" ? "sad" : "happy") : "neutral";
   // Replay the walk-in animation for each new customer.
   const [entering, setEntering] = useState(true);
@@ -210,7 +263,7 @@ export function Play({ state, dispatch, best }: { state: GameState; dispatch: (a
       </div>
       {state.phase === "choose" && <Choose state={state} dispatch={dispatch} />}
       {state.phase === "reason" && <Reason state={state} dispatch={dispatch} />}
-      {state.phase === "result" && <Result state={state} dispatch={dispatch} />}
+      {state.phase === "result" && <Result state={state} dispatch={dispatch} canFlag={canFlag} />}
     </main>
   );
 }

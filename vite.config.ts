@@ -4,6 +4,8 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  // `npm run flags` runs the flags service on :3000 for local development.
+  server: { proxy: { "/api": "http://localhost:3000" } },
   plugins: [
     react(),
     VitePWA({

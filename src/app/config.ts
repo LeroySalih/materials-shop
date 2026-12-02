@@ -8,16 +8,18 @@ export interface AppConfig {
   dinoClientId: string;
   /** Where finished games are sent. Empty turns the callback off. A teacher can override it per device. */
   callbackUrl: string;
+  /** Whether this deployment runs the flags service at /api/flags (pupils can flag answers). */
+  flags: boolean;
 }
 
-export const DEFAULT_CONFIG: AppConfig = { dinoOrigin: "", dinoClientId: "material-shop", callbackUrl: "" };
+export const DEFAULT_CONFIG: AppConfig = { dinoOrigin: "", dinoClientId: "material-shop", callbackUrl: "", flags: false };
 
 const trimSlash = (s: string) => s.replace(/\/+$/, "");
 
 export function parseConfig(raw: unknown): AppConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const str = (k: keyof AppConfig) => (typeof r[k] === "string" ? (r[k] as string).trim() : DEFAULT_CONFIG[k]);
-  return { dinoOrigin: trimSlash(str("dinoOrigin")), dinoClientId: str("dinoClientId") || DEFAULT_CONFIG.dinoClientId, callbackUrl: str("callbackUrl") };
+  const str = (k: "dinoOrigin" | "dinoClientId" | "callbackUrl") => (typeof r[k] === "string" ? (r[k] as string).trim() : DEFAULT_CONFIG[k]);
+  return { dinoOrigin: trimSlash(str("dinoOrigin")), dinoClientId: str("dinoClientId") || DEFAULT_CONFIG.dinoClientId, callbackUrl: str("callbackUrl"), flags: r.flags === true };
 }
 
 export async function loadConfig(): Promise<AppConfig> {

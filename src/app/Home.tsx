@@ -12,6 +12,7 @@ export function Home({
   onChange,
   onStart,
   onStudy,
+  onFlags,
   best,
   onClear,
   auth,
@@ -24,6 +25,7 @@ export function Home({
   onChange: (s: Settings) => void;
   onStart: () => void;
   onStudy: () => void;
+  onFlags: () => void;
   best: Record<string, number>;
   onClear: () => void;
   auth: Auth;
@@ -150,7 +152,7 @@ export function Home({
           </fieldset>
 
           {auth.user && isStaff(auth.user.roles) && (
-            <TeacherSettings value={callbackUrl} fallback={defaultCallbackUrl} onChange={onCallbackUrl} />
+            <TeacherSettings value={callbackUrl} fallback={defaultCallbackUrl} onChange={onCallbackUrl} onFlags={auth.config.flags ? onFlags : null} />
           )}
 
           <div className="row center">
@@ -210,7 +212,17 @@ function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) 
   );
 }
 
-function TeacherSettings({ value, fallback, onChange }: { value: string; fallback: string; onChange: (url: string) => void }) {
+function TeacherSettings({
+  value,
+  fallback,
+  onChange,
+  onFlags,
+}: {
+  value: string;
+  fallback: string;
+  onChange: (url: string) => void;
+  onFlags: (() => void) | null;
+}) {
   const [draft, setDraft] = useState(value);
   const id = useId();
   const valid = draft === "" || isAllowedCallbackUrl(draft);
@@ -242,6 +254,11 @@ function TeacherSettings({ value, fallback, onChange }: { value: string; fallbac
               : "Leave empty to send nothing."}
         {pending > 0 ? ` ${pending} result${pending === 1 ? " is" : "s are"} waiting to be sent.` : ""}
       </p>
+      {onFlags && (
+        <button type="button" className="btn ghost" onClick={onFlags}>
+          Flagged answers
+        </button>
+      )}
     </fieldset>
   );
 }

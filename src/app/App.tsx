@@ -4,6 +4,7 @@ import { summarise, type Settings } from "../engine/game";
 import { useAuth, type Auth } from "../auth/useAuth";
 import { buildPayload, sendResult, type SendOutcome } from "../results/callback";
 import { isAllowedCallbackUrl } from "./config";
+import { Flags } from "./Flags";
 import { Home } from "./Home";
 import { Play } from "./Play";
 import { Study } from "./Study";
@@ -11,7 +12,7 @@ import { Summary } from "./Summary";
 import { bestKey, clearProgress, load, save, type Saved } from "./storage";
 import { useGame } from "./useGame";
 
-type Screen = { name: "home" } | { name: "study" } | { name: "game"; key: number; seed: number };
+type Screen = { name: "home" } | { name: "study" } | { name: "flags" } | { name: "game"; key: number; seed: number };
 
 /** `?seed=123` makes games repeatable (for tests); otherwise each game is random. */
 function seedFor(gameNo: number): number {
@@ -41,6 +42,7 @@ export function App() {
   };
 
   if (screen.name === "study") return <Study onBack={() => setScreen({ name: "home" })} misses={saved.misses} />;
+  if (screen.name === "flags") return <Flags auth={auth} onBack={() => setScreen({ name: "home" })} />;
   if (screen.name === "game") {
     return (
       <Game
@@ -60,6 +62,7 @@ export function App() {
       onChange={(settings: Settings) => update({ ...saved, settings })}
       onStart={start}
       onStudy={() => setScreen({ name: "study" })}
+      onFlags={() => setScreen({ name: "flags" })}
       best={saved.best}
       onClear={() => {
         if (window.confirm("Reset your best scores and the materials you've missed on this device?")) setSaved(clearProgress(saved));
@@ -138,5 +141,5 @@ function Game({
   if (state.phase === "end") {
     return <Summary summary={summarise(state)} newBest={result?.newBest ?? false} sent={sent} onAgain={onAgain} onHome={onHome} />;
   }
-  return <Play state={state} dispatch={dispatch} best={saved.best[key] ?? 0} />;
+  return <Play state={state} dispatch={dispatch} best={saved.best[key] ?? 0} canFlag={auth.config.flags} />;
 }

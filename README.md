@@ -8,6 +8,8 @@ Chromebooks. Progress is saved on the device only.
 Pupils can sign in with DINO or play as guests. When a game ends it can be sent to a results
 server, secured by a token (the pupil's DINO token, or a startup token in the game link).
 See [docs/DINO-LOGIN.md](docs/DINO-LOGIN.md) and [docs/CALLBACK.md](docs/CALLBACK.md).
+Pupils can flag an answer they think is wrong; teachers see every flag in one list
+([docs/FLAGS.md](docs/FLAGS.md)).
 
 ## Layout
 
@@ -19,7 +21,8 @@ See [docs/DINO-LOGIN.md](docs/DINO-LOGIN.md) and [docs/CALLBACK.md](docs/CALLBAC
 | `src/app/` | The React app: screens, shop scene, device storage, runtime config. |
 | `src/auth/` | DINO sign-in (OAuth 2 + PKCE). |
 | `src/results/` | The completion callback, startup token and retry queue. |
-| `docs/` | DINO setup and the callback format. |
+| `server/` | The flags service: stores flagged answers from every device (plain Node, no dependencies). |
+| `docs/` | DINO setup, the callback format, flagged answers. |
 | `tests/e2e/` | Playwright end-to-end and accessibility (axe) tests, desktop and phone. |
 | `tests/parity.test.ts` | Proves the engine and content give the prototype's exact results. |
 | `prototype/materials-shop.html` | The original single-file prototype, kept for reference. |
@@ -59,6 +62,7 @@ git clone https://github.com/LeroySalih/materials-shop.git && cd materials-shop
 cp .env.example .env   # set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL
 docker compose up -d --build
 curl -s http://127.0.0.1:8081/healthz   # ok
+curl -s http://127.0.0.1:8081/api/health   # {"ok":true} (the flags service)
 ```
 
 Then, in the Cloudflare Zero Trust dashboard, add a public hostname to the existing tunnel

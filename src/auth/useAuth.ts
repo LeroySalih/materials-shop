@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_CONFIG, loadConfig, type AppConfig } from "../app/config";
 import { captureStartupToken, flushQueue } from "../results/callback";
+import { flushFlags } from "../results/flags";
 import { CALLBACK_PATH, currentAccessToken, fetchUser, finishSignIn, signOut, startSignIn, type DinoUser } from "./dino";
 
 export interface Auth {
@@ -14,6 +15,8 @@ export interface Auth {
   signOut: () => void;
   /** The bearer token for the callback: the startup token, else a fresh DINO token, else null. */
   callbackToken: () => Promise<string | null>;
+  /** A fresh DINO access token for the signed-in user, else null. */
+  dinoToken: () => Promise<string | null>;
 }
 
 export function useAuth(): Auth {
@@ -25,6 +28,7 @@ export function useAuth(): Auth {
 
   useEffect(() => {
     let live = true;
+    let flagsOn = false;
     (async () => {
       const cfg = await loadConfig();
       if (!live) return;
@@ -44,8 +48,13 @@ export function useAuth(): Auth {
       }
       if (live) setReady(true);
       void flushQueue();
+      if (cfg.flags) void flushFlags();
+      flagsOn = cfg.flags;
     })();
-    const online = () => void flushQueue();
+    const online = () => {
+      void flushQueue();
+      if (flagsOn) void flushFlags();
+    };
     window.addEventListener("online", online);
     return () => {
       live = false;
@@ -68,5 +77,10 @@ export function useAuth(): Auth {
     return currentAccessToken(config.dinoOrigin, config.dinoClientId);
   }, [config, user, startupToken]);
 
-  return { config, ready, user, startupToken, error, signIn, signOut: doSignOut, callbackToken };
+  const dinoToken = useCallback(async () => {
+    if (!config.dinoOrigin || !user) return null;
+    return currentAccessToken(config.dinoOrigin, config.dinoClientId);
+  }, [config, user]);
+
+  return { config, ready, user, startupToken, error, signIn, signOut: doSignOut, callbackToken, dinoToken };
 }

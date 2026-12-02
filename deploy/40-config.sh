@@ -7,7 +7,8 @@ cat > /usr/share/nginx/html/config.json <<JSON
 {
   "dinoOrigin": "$(json_escape "${DINO_ORIGIN:-}")",
   "dinoClientId": "$(json_escape "${DINO_CLIENT_ID:-material-shop}")",
-  "callbackUrl": "$(json_escape "${CALLBACK_URL:-}")"
+  "callbackUrl": "$(json_escape "${CALLBACK_URL:-}")",
+  "flags": $([ "${FLAGS:-on}" = "off" ] && echo false || echo true)
 }
 JSON
-echo "materials-shop: config.json written (DINO ${DINO_ORIGIN:-off}, callback ${CALLBACK_URL:-off})"
+echo "materials-shop: config.json written (DINO ${DINO_ORIGIN:-off}, callback ${CALLBACK_URL:-off}, flags ${FLAGS:-on})"
