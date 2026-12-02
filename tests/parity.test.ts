@@ -9,7 +9,7 @@ const old = loadPrototype();
 /** Deliberate content changes since the prototype (see content/CHANGES.md), applied to the prototype's copy. */
 function applyKnownChanges(c: any) {
   c.materials.find((m: any) => m.id === "oak").props.push("smooth-finish");
-  c.jobs.find((j: any) => j.id === "cereal-box").customer = "Cereal maker Cora";
+  c.jobs.find((j: any) => j.id === "cereal-box").customer = "Mr Harris";
   return c;
 }
 
