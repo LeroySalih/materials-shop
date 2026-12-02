@@ -79,20 +79,26 @@ export function evaluate(content: Content, job: Job, matId: string, propId: stri
 }
 
 /**
- * Up to 8 shuffled reasons to choose from: every need, up to 2 true-but-irrelevant
- * properties of the chosen material, then distractors the material does not have.
+ * Up to `max` (default 8) shuffled reasons to choose from: every need, up to 2 true-but-irrelevant
+ * properties of the chosen material (1 when `max` is smaller), then distractors it does not have.
  */
-export function reasonOptions(content: Content, job: Job, matId: string, rng: Rng): string[] {
+export function reasonOptions(
+  content: Content,
+  job: Job,
+  matId: string,
+  rng: Rng,
+  max: number = MAX_REASON_OPTIONS,
+): string[] {
   const mat = byId(content.materials, matId);
   const chosen = [...job.needs];
-  const trueExtras = shuffle(mat.props.filter((p) => !chosen.includes(p)), rng).slice(0, 2);
+  const trueExtras = shuffle(mat.props.filter((p) => !chosen.includes(p)), rng).slice(0, max < MAX_REASON_OPTIONS ? 1 : 2);
   chosen.push(...trueExtras);
   const distractors = shuffle(
     content.properties.map((p) => p.id).filter((p) => !chosen.includes(p) && !mat.props.includes(p)),
     rng,
   );
   for (const d of distractors) {
-    if (chosen.length >= MAX_REASON_OPTIONS) break;
+    if (chosen.length >= max) break;
     chosen.push(d);
   }
   return shuffle(chosen, rng);
