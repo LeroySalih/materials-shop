@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Materials Shop</title>
+<style>
+  :root {
+    --bg: #f6efe2; --ink: #2b2a33; --muted: #6b6676; --card: #ffffff; --line: #d9cfbc;
+    --brand: #2f6f73; --brand-ink: #ffffff; --good: #2e7d4f; --warn: #b26a00; --bad: #b3372f;
+    --good-bg: #e3f3e8; --warn-bg: #fdf0d8; --bad-bg: #fbe5e2; --wall: #f3d9a4; --floor: #b98a5e; --counter: #7a4b2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1f1d24; --ink: #f1ecf7; --muted: #aaa3b8; --card: #2b2833; --line: #473f57;
+      --brand: #58b3b8; --brand-ink: #10262a; --good: #6fd196; --warn: #f0b259; --bad: #ff8a80;
+      --good-bg: #1e3a2a; --warn-bg: #3c2f17; --bad-bg: #432522; --wall: #5a4a35; --floor: #473524; --counter: #5a3a20; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 12px 16px 40px; }
+  button { font: inherit; cursor: pointer; color: inherit; }
+  button:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+
+  .hud { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 0; font-weight: 600; flex-wrap: wrap; }
+  .hud .stars { color: #e0a100; letter-spacing: 2px; font-size: 20px; }
+  .hud .stars .lost { color: var(--line); }
+
+  .scene { position: relative; border-radius: 16px; overflow: hidden; border: 2px solid var(--line); background: var(--wall); }
+  .scene svg { display: block; width: 100%; height: auto; }
+  .bubble { position: relative; margin: 12px 4% 16px; background: var(--card); border: 2px solid var(--ink); border-radius: 16px;
+    padding: 10px 14px; box-shadow: 0 3px 0 rgba(0,0,0,.15); min-height: 56px; z-index: 2; }
+  .bubble .who { font-weight: 700; font-size: 13px; color: var(--brand); }
+  .bubble .tag { display: inline-block; margin-top: 8px; padding: 2px 10px; border-radius: 999px; background: var(--brand); color: var(--brand-ink); font-size: 13px; font-weight: 700; }
+  .bubble::after { content: ""; position: absolute; bottom: -12px; left: 50%; margin-left: -10px; border: 10px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
+  .customer { transition: transform .6s ease, opacity .4s ease; }
+  .customer.in { transform: translateX(-340px); opacity: 0; }
+  .customer.out { transform: translateX(340px); opacity: 0; }
+  .coin { position: absolute; left: 50%; top: 45%; font-size: 28px; font-weight: 800; color: #e0a100; animation: rise 1.2s ease-out forwards; pointer-events: none; text-shadow: 0 2px 0 rgba(0,0,0,.3); }
+  @keyframes rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-70px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .customer { transition: none; } .coin { animation: none; } }
+
+  .panel { background: var(--card); border: 2px solid var(--line); border-radius: 16px; margin-top: 12px; padding: 14px; }
+  .panel h2 { margin: 0 0 8px; font-size: 18px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tab { border: 2px solid var(--line); background: transparent; border-radius: 999px; padding: 6px 14px; font-weight: 600; }
+  .tab[aria-selected="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+
+  .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .mat { border: 2px solid var(--line); background: var(--card); border-radius: 12px; padding: 8px; text-align: left; display: flex; flex-direction: column; gap: 6px; }
+  .mat:hover { border-color: var(--brand); }
+  .mat .sw { height: 42px; border-radius: 8px; border: 1px solid rgba(0,0,0,.25); }
+  .mat .nm { font-weight: 700; line-height: 1.15; }
+  .mat .sb { font-size: 12px; color: var(--muted); }
+
+  .chosen { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .chosen .sw { width: 44px; height: 44px; border-radius: 8px; border: 1px solid rgba(0,0,0,.25); flex: none; }
+  .reasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .reason { border: 2px solid var(--line); background: var(--card); border-radius: 12px; padding: 8px 12px; text-align: left; }
+  .reason:hover { border-color: var(--brand); }
+  .reason b { display: block; }
+  .reason span { font-size: 13px; color: var(--muted); }
+
+  .btn { border: 0; background: var(--brand); color: var(--brand-ink); padding: 10px 20px; border-radius: 999px; font-weight: 700; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 2px solid var(--line); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+  .result { border-radius: 12px; padding: 12px 14px; }
+  .result.full { background: var(--good-bg); } .result.partial { background: var(--warn-bg); } .result.lost { background: var(--bad-bg); }
+  .result h2 { margin-bottom: 4px; }
+  .result ul { margin: 6px 0 0; padding-left: 20px; }
+
+  .start { text-align: center; padding: 28px 14px; }
+  .start h1 { margin: 0 0 6px; font-size: 30px; }
+  .sumgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; text-align: center; }
+  .sumgrid div { background: var(--bg); border-radius: 12px; padding: 10px; }
+  .sumgrid b { display: block; font-size: 24px; }
+  .revise li { margin-bottom: 4px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hud" id="hud" aria-live="polite"></div>
+  <div class="scene" id="scene"></div>
+  <div id="panel"></div>
+</div>
+
+<script>
+// Teacher-editable content. Spec references are Edexcel GCSE (9-1) D&T 1DT0 Core content.
+// Properties marked beyond:true are not named in the spec; delete them (and references) if unwanted.
+// Run `node check-content.js` after editing.
+const CONTENT = {
+  categories: [
+    { id: "timber", name: "Timbers" },
+    { id: "metal", name: "Metals" },
+    { id: "polymer", name: "Polymers" },
+    { id: "textile", name: "Textiles" },
+    { id: "paper", name: "Papers and boards" },
+  ],
+
+  properties: [
+    // Named in the specification
+    { id: "hardness", name: "Hardness", def: "Resists scratching, denting and wear." },
+    { id: "toughness", name: "Toughness", def: "Absorbs shocks and impacts without cracking or snapping." },
+    { id: "durability", name: "Durability", def: "Lasts a long time and resists wear and decay." },
+    { id: "ductility", name: "Ductility", def: "Can be drawn out into a thin wire without breaking." },
+    { id: "malleability", name: "Malleability", def: "Can be hammered, pressed or rolled into shape without cracking." },
+    { id: "flexibility", name: "Flexibility", def: "Bends easily without breaking." },
+    { id: "printability", name: "Printability", def: "Takes ink well, giving sharp, clear printing." },
+    { id: "biodegradability", name: "Biodegradability", def: "Breaks down naturally in the environment." },
+    { id: "heat-insulator", name: "Insulator of heat", def: "Does not let heat pass through easily." },
+    { id: "electrical-insulator", name: "Insulator of electricity", def: "Does not let electric current pass through." },
+    { id: "elasticity", name: "Elasticity", def: "Stretches and returns to its original shape." },
+    { id: "resilience", name: "Resilience", def: "Springs back into shape and resists creasing and crushing." },
+    // Added so that realistic jobs have sensible reasons
+    { id: "corrosion-resistance", name: "Corrosion resistance", def: "Does not rust or corrode.", beyond: true },
+    { id: "lightweight", name: "Lightweight", def: "Low density, so it weighs very little for its size.", beyond: true },
+    { id: "strength", name: "Strength", def: "Withstands large forces without breaking or deforming.", beyond: true },
+    { id: "electrical-conductor", name: "Conductor of electricity", def: "Lets electric current pass through easily.", beyond: true },
+    { id: "heat-conductor", name: "Conductor of heat", def: "Lets heat pass through easily.", beyond: true },
+    { id: "low-cost", name: "Low cost", def: "Cheap to buy compared with similar materials.", beyond: true },
+    { id: "weather-resistance", name: "Weather resistance", def: "Withstands rain, sun and frost outdoors.", beyond: true },
+    { id: "stable-flat", name: "Stays flat and stable", def: "Does not warp, twist or split as it dries or ages.", beyond: true },
+    { id: "smooth-finish", name: "Smooth finish", def: "Has an even surface that is easy to paint or finish.", beyond: true },
+    { id: "transparent", name: "Transparent", def: "Light passes through so you can see through it.", beyond: true },
+    { id: "absorbency", name: "Absorbency", def: "Soaks up water and other liquids.", beyond: true },
+    { id: "easy-to-work", name: "Easy to work", def: "Cuts, shapes and joins easily with hand or machine tools.", beyond: true },
+    { id: "easy-to-mould", name: "Easy to mould", def: "Softens with heat and can be formed into shapes.", beyond: true },
+    // Accepted in Paper 1D mark schemes (Q1a), not named in the specification
+    { id: "waterproof", name: "Waterproof", def: "Water cannot pass through it, and it is not damaged by water.", beyond: true },
+    { id: "rigidity", name: "Rigid / stiff", def: "Does not bend or flex easily when a force is applied.", beyond: true },
+    { id: "softness", name: "Soft", def: "Feels gentle and comfortable against the skin or hands.", beyond: true },
+    { id: "breathable", name: "Breathable", def: "Lets air and moisture pass through so it feels comfortable.", beyond: true },
+    { id: "crease-resistance", name: "Crease resistant", def: "Keeps its smooth shape and does not crumple or crease.", beyond: true },
+    { id: "hygienic", name: "Hygienic / food safe", def: "Non-toxic, easy to keep clean and safe to use with food.", beyond: true },
+    { id: "opaque", name: "Opaque", def: "No light passes through it, so you cannot see through it.", beyond: true },
+    { id: "textured-surface", name: "Textured surface", def: "Has a slightly rough surface that grips pencil, paint or ink.", beyond: true },
+  ],
+
+  materials: [
+    // Timbers (1.12)
+    { id: "oak", name: "Oak", cat: "timber", sub: "Hardwood", color: "#a67c3d", props: ["hardness", "toughness", "durability", "strength", "weather-resistance"] },
+    { id: "mahogany", name: "Mahogany", cat: "timber", sub: "Hardwood", color: "#7a3b24", props: ["hardness", "durability", "weather-resistance", "smooth-finish", "toughness"] },
+    { id: "beech", name: "Beech", cat: "timber", sub: "Hardwood", color: "#d9b27c", props: ["hardness", "toughness", "strength", "smooth-finish", "durability", "hygienic"] },
+    { id: "balsa", name: "Balsa", cat: "timber", sub: "Hardwood", color: "#f0dcae", props: ["lightweight", "easy-to-work", "softness"] },
+    { id: "pine", name: "Pine", cat: "timber", sub: "Softwood", color: "#e2bb77", props: ["low-cost", "easy-to-work"] },
+    { id: "cedar", name: "Cedar", cat: "timber", sub: "Softwood", color: "#c4793f", props: ["weather-resistance", "durability", "lightweight", "easy-to-work", "waterproof"] },
+    { id: "plywood", name: "Plywood", cat: "timber", sub: "Manufactured", color: "#d6a95f", props: ["strength", "stable-flat", "toughness", "flexibility", "waterproof"] },
+    { id: "mdf", name: "MDF", cat: "timber", sub: "Manufactured", color: "#b08a5e", props: ["smooth-finish", "stable-flat", "low-cost", "easy-to-work"] },
+
+    // Metals (1.8)
+    { id: "mild-steel", name: "Mild steel", cat: "metal", sub: "Ferrous", color: "#6d7378", props: ["toughness", "malleability", "ductility", "strength", "low-cost"] },
+    { id: "stainless-steel", name: "Stainless steel", cat: "metal", sub: "Ferrous", color: "#b9c1c7", props: ["corrosion-resistance", "hardness", "durability", "strength", "toughness", "waterproof", "hygienic"] },
+    { id: "cast-iron", name: "Cast iron", cat: "metal", sub: "Ferrous", color: "#3b3f44", props: ["hardness", "durability", "heat-conductor"] },
+    { id: "aluminium", name: "Aluminium", cat: "metal", sub: "Non-ferrous", color: "#d3d8dc", props: ["lightweight", "corrosion-resistance", "malleability", "ductility", "heat-conductor", "electrical-conductor", "waterproof", "hygienic"] },
+    { id: "copper", name: "Copper", cat: "metal", sub: "Non-ferrous", color: "#c4733b", props: ["electrical-conductor", "heat-conductor", "malleability", "ductility", "corrosion-resistance", "waterproof", "strength"] },
+    { id: "brass", name: "Brass", cat: "metal", sub: "Non-ferrous", color: "#d4af37", props: ["corrosion-resistance", "hardness", "durability", "electrical-conductor", "malleability"] },
+
+    // Polymers (1.10)
+    { id: "acrylic", name: "Acrylic", cat: "polymer", sub: "Thermoforming", color: "#9fd8ee", props: ["transparent", "weather-resistance", "heat-insulator", "electrical-insulator", "hardness", "smooth-finish", "waterproof", "toughness", "durability"] },
+    { id: "hips", name: "HIPS", cat: "polymer", sub: "Thermoforming", color: "#f2f2ee", props: ["toughness", "easy-to-mould", "low-cost", "lightweight", "electrical-insulator", "heat-insulator", "waterproof", "hygienic"] },
+    { id: "biopol", name: "Biopol", cat: "polymer", sub: "Thermoforming", color: "#9ec27a", props: ["biodegradability", "easy-to-mould"] },
+    { id: "polyester-resin", name: "Polyester resin", cat: "polymer", sub: "Thermosetting", color: "#e6c46d", props: ["hardness", "weather-resistance", "electrical-insulator", "heat-insulator", "rigidity"] },
+    { id: "urea-formaldehyde", name: "Urea formaldehyde", cat: "polymer", sub: "Thermosetting", color: "#efe6d2", props: ["heat-insulator", "electrical-insulator", "hardness", "durability", "rigidity", "hygienic"] },
+
+    // Textiles (1.11)
+    { id: "wool", name: "Wool", cat: "textile", sub: "Natural fibre", color: "#e8dcc4", props: ["heat-insulator", "absorbency", "elasticity", "resilience", "biodegradability", "softness", "breathable"] },
+    { id: "cotton", name: "Cotton", cat: "textile", sub: "Natural fibre", color: "#f7f4ec", props: ["absorbency", "biodegradability", "low-cost", "durability", "softness", "breathable"] },
+    { id: "polyester", name: "Polyester", cat: "textile", sub: "Synthetic fibre", color: "#7aa6d6", props: ["durability", "resilience", "strength", "low-cost", "waterproof", "crease-resistance"] },
+    { id: "acrylic-fibre", name: "Acrylic fibre", cat: "textile", sub: "Synthetic fibre", color: "#e58fa8", props: ["heat-insulator", "lightweight", "low-cost", "resilience"] },
+    { id: "calico", name: "Calico", cat: "textile", sub: "Woven (plain)", color: "#e9dfc7", props: ["low-cost", "absorbency", "biodegradability"] },
+    { id: "denim", name: "Denim", cat: "textile", sub: "Woven (twill)", color: "#3d5a8a", props: ["durability", "strength"] },
+    { id: "felted-wool", name: "Felted wool", cat: "textile", sub: "Non-woven", color: "#b9a487", props: ["heat-insulator", "absorbency", "biodegradability", "softness", "breathable"] },
+    { id: "bonded-fibres", name: "Bonded fibres", cat: "textile", sub: "Non-woven", color: "#f4f4f4", props: ["low-cost", "lightweight", "absorbency"] },
+    { id: "weft-knit", name: "Weft-knitted fabric", cat: "textile", sub: "Knitted", color: "#d98c5f", props: ["elasticity", "flexibility"] },
+    { id: "warp-knit", name: "Warp-knitted fabric", cat: "textile", sub: "Knitted", color: "#8fb8a0", props: ["durability", "resilience"] },
+
+    // Papers and boards (1.9)
+    { id: "copier-paper", name: "Copier paper", cat: "paper", sub: "Paper", color: "#ffffff", props: ["printability", "low-cost", "flexibility", "smooth-finish", "biodegradability"] },
+    { id: "cartridge-paper", name: "Cartridge paper", cat: "paper", sub: "Paper", color: "#f6efd8", props: ["absorbency", "strength", "flexibility", "biodegradability", "opaque", "textured-surface"] },
+    { id: "tracing-paper", name: "Tracing paper", cat: "paper", sub: "Paper", color: "#e5ebef", props: ["transparent", "flexibility", "biodegradability", "smooth-finish"] },
+    { id: "folding-boxboard", name: "Folding boxboard", cat: "paper", sub: "Board", color: "#ece2c8", props: ["printability", "smooth-finish", "lightweight", "flexibility", "biodegradability", "rigidity", "hygienic"] },
+    { id: "corrugated-board", name: "Corrugated board", cat: "paper", sub: "Board", color: "#c9a06a", props: ["strength", "lightweight", "toughness", "heat-insulator", "biodegradability", "hygienic"] },
+    { id: "solid-white-board", name: "Solid white board", cat: "paper", sub: "Board", color: "#fbfbfb", props: ["printability", "smooth-finish", "strength", "biodegradability", "rigidity", "hygienic"] },
+  ],
+
+  // good = best choices, ok = acceptable, bad = poor. why[matId] = custom feedback for a common misconception.
+  jobs: [
+    { id: "bench", customer: "Mrs Patel", text: "I'm building a garden bench that has to stay outside all year round.", needs: ["weather-resistance", "durability"], good: ["oak", "cedar"], ok: ["mahogany"], bad: ["mdf", "balsa"], why: { mdf: "MDF swells and breaks down when it gets wet." } },
+    { id: "model-plane", customer: "Tom", text: "I need wood for a model aeroplane. It has to be light and easy to cut.", needs: ["lightweight", "easy-to-work"], good: ["balsa"], ok: ["cedar"], bad: ["oak", "cast-iron"] },
+    { id: "toy-blocks", customer: "Ms Ahmed", text: "I'm making toy blocks for toddlers. They'll be dropped, chewed and bashed about.", needs: ["hardness", "toughness", "smooth-finish"], good: ["beech"], ok: ["oak"], bad: ["balsa", "mdf"], why: { balsa: "Balsa is far too soft and would dent and splinter." } },
+    { id: "cupboard-doors", customer: "Dave the decorator", text: "I need cheap, smooth kitchen cupboard doors that I'm going to paint.", needs: ["smooth-finish", "low-cost", "stable-flat"], good: ["mdf"], ok: ["plywood"], bad: ["oak", "balsa"] },
+    { id: "wardrobe-panel", customer: "Mr Lopez", text: "I want a strong, flat panel for the back and base of a wardrobe.", needs: ["strength", "stable-flat"], good: ["plywood"], ok: ["mdf"], bad: ["balsa", "pine"] },
+    { id: "cheap-shelf", customer: "Priya", text: "I'm a student and need cheap wood for a bookshelf I can cut myself.", needs: ["low-cost", "easy-to-work"], good: ["pine", "mdf"], ok: [], bad: ["mahogany", "oak"] },
+    { id: "dining-table", customer: "Lady Harrington", text: "I'd like a luxury dining table with a hard, hard-wearing, beautiful finish.", needs: ["hardness", "durability", "smooth-finish"], good: ["mahogany", "oak", "beech"], ok: [], bad: ["pine", "balsa"] },
+    { id: "shed-cladding", customer: "Mr Okafor", text: "My garden shed needs light cladding that resists rain and rot.", needs: ["weather-resistance", "durability", "lightweight"], good: ["cedar"], ok: ["oak"], bad: ["mdf", "pine"], why: { pine: "Untreated pine will rot outdoors without regular treatment." } },
+
+    { id: "pan-base", customer: "Chef Marco", text: "I need metal for the base of a pan so heat spreads quickly to the food.", needs: ["heat-conductor"], good: ["copper", "aluminium"], ok: ["cast-iron"], bad: ["acrylic", "pine"] },
+    { id: "car-panel", customer: "Gary", text: "I'm pressing car body panels. The metal must be cheap and shape easily under the press.", needs: ["malleability", "low-cost", "strength"], good: ["mild-steel"], ok: ["aluminium"], bad: ["cast-iron", "brass"], why: { "cast-iron": "Cast iron is hard but brittle, so it would crack when pressed." } },
+    { id: "cable", customer: "Sparky Sue", text: "I need metal to draw into wire for electrical cables.", needs: ["ductility", "electrical-conductor"], good: ["copper"], ok: ["aluminium"], bad: ["mild-steel", "cast-iron"] },
+    { id: "surgical-tray", customer: "Dr Chen", text: "I need trays for an operating theatre that are hard, clean and will never rust.", needs: ["corrosion-resistance", "hardness"], good: ["stainless-steel"], ok: ["brass"], bad: ["mild-steel", "cast-iron"], why: { "mild-steel": "Mild steel rusts unless it is coated." } },
+    { id: "aircraft", customer: "Captain Reed", text: "I'm building a light aircraft part that must weigh little and resist corrosion.", needs: ["lightweight", "corrosion-resistance"], good: ["aluminium"], ok: [], bad: ["cast-iron", "brass"] },
+    { id: "taps", customer: "Plumber Pete", text: "I need metal for taps and fittings that stay water-tight and don't corrode.", needs: ["corrosion-resistance", "hardness", "durability"], good: ["brass"], ok: ["stainless-steel"], bad: ["mild-steel"] },
+    { id: "vice", customer: "Mr Brown", text: "I need a heavy, hard machine base for my workshop that will last for decades.", needs: ["hardness", "durability"], good: ["cast-iron"], ok: ["stainless-steel", "brass"], bad: ["copper", "aluminium"] },
+    { id: "girder", customer: "Site manager Jo", text: "I need metal for a frame that must be strong and tough and not shatter under load.", needs: ["strength", "toughness"], good: ["mild-steel"], ok: ["stainless-steel"], bad: ["cast-iron", "copper"], why: { "cast-iron": "Cast iron is brittle. It can snap suddenly under shock loads." } },
+    { id: "roof-flashing", customer: "Roofer Rob", text: "I need metal sheet for a roof that can be bent round corners and won't corrode.", needs: ["malleability", "corrosion-resistance"], good: ["copper"], ok: ["aluminium"], bad: ["mild-steel", "cast-iron"] },
+
+    { id: "display-case", customer: "Museum curator Ines", text: "I need a clear case for a museum display that you can see through.", needs: ["transparent", "weather-resistance"], good: ["acrylic"], ok: [], bad: ["hips", "urea-formaldehyde"] },
+    { id: "yoghurt-tray", customer: "Factory boss Kim", text: "I need to vacuum form lots of cheap, light food trays.", needs: ["easy-to-mould", "low-cost", "lightweight"], good: ["hips"], ok: ["biopol"], bad: ["polyester-resin", "urea-formaldehyde"], why: { "urea-formaldehyde": "Thermosetting polymers can't be re-heated and reshaped." } },
+    { id: "seed-pots", customer: "Gardener Grace", text: "I'm selling seedling pots that can be planted straight into the ground to rot away.", needs: ["biodegradability"], good: ["biopol"], ok: [], bad: ["hips", "acrylic", "polyester-resin"] },
+    { id: "plug-socket", customer: "Electrician Eli", text: "I need a material to make plug and socket casings. It must be safe and hard.", needs: ["electrical-insulator", "heat-insulator", "hardness"], good: ["urea-formaldehyde"], ok: ["acrylic"], bad: ["aluminium", "brass"] },
+    { id: "boat-hull", customer: "Sailor Sam", text: "I'm repairing a boat hull and need a hard resin that resists the weather.", needs: ["weather-resistance", "hardness"], good: ["polyester-resin"], ok: [], bad: ["biopol", "hips"] },
+    { id: "kettle-handle", customer: "Mrs Jones", text: "I need a handle for a kettle that won't burn my hand and is hard-wearing.", needs: ["heat-insulator", "hardness", "durability"], good: ["urea-formaldehyde"], ok: ["polyester-resin"], bad: ["brass", "copper"] },
+
+    { id: "jumper", customer: "Gran", text: "I want a warm winter jumper that stretches and keeps its shape.", needs: ["heat-insulator", "elasticity", "resilience"], good: ["wool"], ok: ["acrylic-fibre", "weft-knit"], bad: ["denim", "calico"] },
+    { id: "blanket", customer: "Student Sasha", text: "I need a cheap, light, warm blanket that I can throw in the wash.", needs: ["heat-insulator", "low-cost", "lightweight"], good: ["acrylic-fibre"], ok: ["wool"], bad: ["denim"] },
+    { id: "workwear", customer: "Builder Bill", text: "I need fabric for work trousers that will take years of rough use.", needs: ["durability", "strength"], good: ["denim", "polyester"], ok: ["warp-knit"], bad: ["bonded-fibres", "calico"] },
+    { id: "towels", customer: "Hotel manager Hana", text: "I need soft towels that soak up water and can rot away at the end of their life.", needs: ["absorbency", "biodegradability"], good: ["cotton"], ok: ["wool", "felted-wool"], bad: ["polyester"], why: { polyester: "Polyester doesn't absorb water well, and it isn't biodegradable." } },
+    { id: "toile", customer: "Fashion student Fran", text: "I'm testing a dress pattern first. I need a really cheap fabric to make a trial version.", needs: ["low-cost"], good: ["calico"], ok: ["cotton"], bad: ["wool"] },
+    { id: "wipes", customer: "Nurse Nia", text: "I need light, cheap, disposable wipes for hospital use.", needs: ["low-cost", "lightweight", "absorbency"], good: ["bonded-fibres"], ok: [], bad: ["denim"] },
+    { id: "socks", customer: "Runner Rav", text: "I'm making sports socks that must stretch to fit any foot.", needs: ["elasticity", "flexibility"], good: ["weft-knit"], ok: ["wool"], bad: ["calico", "denim"] },
+    { id: "team-shirt", customer: "Coach Carter", text: "I need hard-wearing, crease-resistant shirts for a whole football team.", needs: ["durability", "resilience", "strength"], good: ["polyester"], ok: ["warp-knit"], bad: ["calico", "bonded-fibres"] },
+    { id: "tights", customer: "Designer Dina", text: "I'm making tights that mustn't ladder and should keep their shape.", needs: ["durability", "resilience"], good: ["warp-knit"], ok: ["polyester"], bad: ["weft-knit"], why: { "weft-knit": "Weft-knitted fabric can ladder when a loop breaks." } },
+    { id: "felt-mat", customer: "Cafe owner Cal", text: "I need felt coasters and mats that insulate and soak up spills.", needs: ["heat-insulator", "absorbency"], good: ["felted-wool"], ok: ["wool"], bad: ["polyester"] },
+
+    { id: "flyers", customer: "Printer Pam", text: "I'm printing hundreds of cheap flyers that need sharp, clear text.", needs: ["printability", "low-cost"], good: ["copier-paper"], ok: [], bad: ["tracing-paper", "corrugated-board"] },
+    { id: "sketching", customer: "Artist Ali", text: "I want paper to sketch on, strong enough to take pencil and watercolour.", needs: ["absorbency", "strength"], good: ["cartridge-paper"], ok: [], bad: ["tracing-paper", "corrugated-board"] },
+    { id: "overlay", customer: "Architect Amy", text: "I need paper to trace a plan so I can see the drawing underneath.", needs: ["transparent"], good: ["tracing-paper"], ok: [], bad: ["cartridge-paper", "copier-paper"] },
+    { id: "cereal-box", customer: "Mr Kellogg", text: "I'm packaging cereal. The box must be light, fold well and print brightly.", needs: ["printability", "lightweight", "flexibility"], good: ["folding-boxboard"], ok: ["solid-white-board"], bad: ["corrugated-board"] },
+    { id: "postal-box", customer: "Posty Pat", text: "I need a box to post heavy parcels. It must be light but protect what's inside.", needs: ["strength", "lightweight", "toughness"], good: ["corrugated-board"], ok: [], bad: ["tracing-paper", "copier-paper"] },
+    { id: "menu-cover", customer: "Restaurant owner Rita", text: "I'd like stiff, high-quality menu covers with a smooth surface for sharp printing.", needs: ["printability", "smooth-finish", "strength"], good: ["solid-white-board"], ok: ["folding-boxboard"], bad: ["corrugated-board", "tracing-paper"] },
+    { id: "takeaway-box", customer: "Green Gina", text: "My takeaway shop wants packaging that will rot away after use, not plastic.", needs: ["biodegradability"], good: ["folding-boxboard", "corrugated-board", "solid-white-board"], ok: [], bad: ["acrylic", "hips"] },
+    { id: "greeting-card", customer: "Card seller Clare", text: "I'm making greetings cards that must fold cleanly and print well.", needs: ["flexibility", "printability"], good: ["folding-boxboard"], ok: ["cartridge-paper"], bad: ["tracing-paper"] },
+
+    // ---- Based on Edexcel 1DT0 Paper 1D past papers, Section A Q1(a): "give a property of the material that makes it suitable for the product".
+    // Properties follow what the published mark schemes accept. Scenarios are reworded; `paper` records the source paper.
+    { id: "pp-roof-tiles", paper: "June 2019", customer: "Roofer Rhys", text: "I'm tiling a roof with natural wood tiles. They must keep out rain, resist rot and last for years.", needs: ["weather-resistance", "durability", "waterproof"], good: ["cedar"], ok: ["oak"], bad: ["mdf", "pine"] },
+    { id: "pp-raincoat", paper: "June 2019", customer: "Hiker Hattie", text: "I need fabric for a raincoat that keeps me dry and doesn't crumple in my rucksack.", needs: ["waterproof", "durability", "crease-resistance"], good: ["polyester"], ok: [], bad: ["cotton", "felted-wool", "calico"], why: { cotton: "Cotton soaks up water, so it isn't suited to a raincoat." } },
+    { id: "pp-burger-package", paper: "June 2019", customer: "Burger bar boss Ben", text: "We want a stiff, food-safe board for burger packaging that prints our logo well.", needs: ["rigidity", "hygienic", "printability"], good: ["solid-white-board", "folding-boxboard"], ok: ["corrugated-board"], bad: ["tracing-paper", "copier-paper"] },
+    { id: "pp-garden-light-lens", paper: "June 2019", customer: "Lighting designer Lola", text: "I'm making the cover for a solar garden light. You must see the light through it, and rain can't harm it.", needs: ["transparent", "waterproof", "toughness"], good: ["acrylic"], ok: [], bad: ["hips", "urea-formaldehyde"] },
+    { id: "pp-garden-light-support", paper: "June 2019", customer: "Landscaper Leo", text: "I need a metal post to hold a garden light just above the soil. It will stand in rain for years.", needs: ["corrosion-resistance", "strength", "waterproof"], good: ["stainless-steel"], ok: ["aluminium"], bad: ["mild-steel", "cast-iron"], why: { "mild-steel": "Mild steel rusts outdoors unless it is protected." } },
+
+    { id: "pp-drinks-can", paper: "June 2022", customer: "Soft drinks boss Dina", text: "We're canning a fizzy drink. The metal must be light, safe for drinks and never rust.", needs: ["lightweight", "corrosion-resistance", "hygienic", "malleability"], good: ["aluminium"], ok: [], bad: ["cast-iron", "mild-steel"] },
+    { id: "pp-felt-hat", paper: "June 2022", customer: "Milliner Mona", text: "I'm making a winter hat that's soft, warm and lets the head breathe.", needs: ["heat-insulator", "softness", "breathable"], good: ["felted-wool", "wool"], ok: [], bad: ["denim", "polyester"] },
+    { id: "pp-salad-servers", paper: "June 2022", customer: "Cook Carla", text: "I'm making salad servers from thin layered wood. They need a little bend and must cope with washing up.", needs: ["flexibility", "toughness", "waterproof"], good: ["plywood"], ok: ["beech"], bad: ["mdf", "balsa"], why: { mdf: "MDF swells when it gets wet." } },
+    { id: "pp-plug-pins", paper: "June 2022", customer: "Electrician Ela", text: "I need metal for the pins of a mains plug. It must carry current and not corrode in a damp house.", needs: ["electrical-conductor", "corrosion-resistance"], good: ["brass", "copper"], ok: ["aluminium"], bad: ["urea-formaldehyde", "mild-steel"] },
+
+    { id: "pp-copper-pipe", paper: "Sample (additional) 2018", customer: "Plumber Pia", text: "I need metal pipe for hot water that bends round corners, doesn't corrode and carries heat well.", needs: ["malleability", "ductility", "corrosion-resistance", "heat-conductor"], good: ["copper"], ok: ["brass"], bad: ["cast-iron", "mild-steel"] },
+    { id: "pp-chopping-board", paper: "Sample (additional) 2018", customer: "Chef Chidi", text: "I want a hard-wearing wooden chopping board that is safe for food.", needs: ["hardness", "durability", "hygienic"], good: ["beech"], ok: ["oak"], bad: ["balsa", "mdf"] },
+    { id: "pp-pizza-box", paper: "Sample (additional) 2018", customer: "Pizza shop owner Pete", text: "Our pizza boxes must keep the pizza hot, survive being stacked and be safe for food.", needs: ["heat-insulator", "toughness", "hygienic"], good: ["corrugated-board"], ok: [], bad: ["tracing-paper", "copier-paper"] },
+
+    { id: "pp-pcb", paper: "June 2023", customer: "Electronics maker Eli", text: "I'm making the base board for a circuit. It must be stiff, hard and must not conduct electricity or soften with heat.", needs: ["electrical-insulator", "rigidity", "heat-insulator", "hardness"], good: ["polyester-resin", "urea-formaldehyde"], ok: [], bad: ["copper", "aluminium"] },
+    { id: "pp-scissors", paper: "June 2023", customer: "Tailor Tara", text: "I'm buying blades for kitchen scissors. They must be hard, tough, rust-free and wash safely.", needs: ["hardness", "toughness", "corrosion-resistance", "durability"], good: ["stainless-steel"], ok: ["brass"], bad: ["mild-steel", "copper"] },
+    { id: "pp-book-cover", paper: "June 2023", customer: "Publisher Pru", text: "I need a stiff board for hardback book covers that prints sharp colour.", needs: ["rigidity", "printability"], good: ["solid-white-board", "folding-boxboard"], ok: [], bad: ["tracing-paper", "copier-paper"] },
+    { id: "pp-tshirt", paper: "June 2023", customer: "Kit designer Kai", text: "I'm making soft, breathable T-shirts that soak up sweat.", needs: ["softness", "breathable", "absorbency"], good: ["cotton"], ok: ["wool"], bad: ["polyester", "denim"] },
+
+    { id: "pp-soap-tray", paper: "November 2020", customer: "Bathroom shop owner Bea", text: "I'm making a clear, shiny soap tray that is waterproof, tough and long-lasting.", needs: ["waterproof", "toughness", "durability"], good: ["acrylic"], ok: ["hips"], bad: ["biopol"] },
+    { id: "pp-kitchen-steps", paper: "November 2020", customer: "Carpenter Cal", text: "I'm building kitchen steps from wood that is hard, tough and strong under a person's weight.", needs: ["hardness", "toughness", "strength", "durability"], good: ["beech", "oak"], ok: [], bad: ["balsa", "pine"] },
+    { id: "pp-school-tie", paper: "November 2020", customer: "School uniform buyer Uma", text: "We need cheap ties that don't crumple and wear well through a school year.", needs: ["low-cost", "crease-resistance", "durability"], good: ["polyester"], ok: ["warp-knit"], bad: ["felted-wool", "bonded-fibres"] },
+
+    { id: "pp-dining-chair", paper: "November 2021", customer: "Furniture maker Fay", text: "I'm making dining chairs from a rich red-brown wood that is hard, tough and lasts.", needs: ["hardness", "toughness", "durability"], good: ["mahogany", "oak", "beech"], ok: [], bad: ["balsa", "pine"] },
+    { id: "pp-drinking-cup", paper: "November 2021", customer: "Party shop owner Pam", text: "I'm making cheap, light drinking cups that are waterproof, food safe and moulded by heat.", needs: ["lightweight", "waterproof", "hygienic", "easy-to-mould"], good: ["hips"], ok: ["biopol"], bad: ["polyester-resin", "cast-iron"] },
+    { id: "pp-scarf", paper: "November 2021", customer: "Winter shop owner Wes", text: "I need a soft, warm, breathable yarn for scarves.", needs: ["heat-insulator", "softness", "breathable"], good: ["wool"], ok: ["acrylic-fibre"], bad: ["denim", "calico"] },
+    { id: "pp-sketch-book", paper: "November 2021", customer: "Art teacher Ms Ray", text: "I need paper for pupil sketch books. It should be opaque and have a slightly rough surface that grips pencil.", needs: ["opaque", "textured-surface", "absorbency"], good: ["cartridge-paper"], ok: [], bad: ["tracing-paper", "corrugated-board"] },
+
+    { id: "pp-paint-tube", paper: "Sample 2016", customer: "Art supplier Ari", text: "I'm packing paint into squeezable tubes. The metal must be light, rust-free and easy to squeeze flat.", needs: ["malleability", "lightweight", "corrosion-resistance"], good: ["aluminium"], ok: ["copper"], bad: ["cast-iron", "mild-steel"] },
+
+    { id: "pp-floorboards", paper: "June 2025", customer: "Home owner Olu", text: "I want floorboards that are tough, hard and survive foot traffic for years.", needs: ["toughness", "hardness", "durability"], good: ["oak"], ok: ["beech"], bad: ["balsa", "pine"] },
+    { id: "pp-picnic-plate", paper: "June 2025", customer: "Camping shop owner Cass", text: "I'm selling hard picnic plates that are stiff, food safe and don't melt from hot food.", needs: ["rigidity", "hygienic", "heat-insulator", "hardness"], good: ["urea-formaldehyde"], ok: ["polyester-resin"], bad: ["cast-iron", "copper"] },
+    { id: "pp-burger-box", paper: "June 2025", customer: "Street food seller Sol", text: "My takeaway burger boxes must keep food warm, stand up to knocks and be safe for food.", needs: ["heat-insulator", "toughness", "hygienic"], good: ["corrugated-board"], ok: ["folding-boxboard"], bad: ["tracing-paper", "copier-paper"] },
+    { id: "pp-door-knob", paper: "June 2025", customer: "Hotel manager Hugo", text: "I'm fitting door knobs that never rust, can be cast into shape and last through heavy use.", needs: ["corrosion-resistance", "malleability", "hardness", "durability"], good: ["brass"], ok: ["stainless-steel"], bad: ["mild-steel", "cast-iron"] },
+  ],
+};
+
+if (typeof module !== "undefined") module.exports = CONTENT;
+
+</script>
+<script>
+// Pure game logic. Works in the browser (global ENGINE) and in Node (require).
+const ENGINE = (() => {
+  const FULL = 50;
+  const PARTIAL = 25;
+  const MISS_CAP = 5;
+
+  const byId = (list, id) => list.find((x) => x.id === id);
+
+  function shuffle(arr, rng) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // Outcome: good+valid=full, good+weak=partial, ok+valid=partial, ok+weak=lost, otherwise lost.
+  // A reason is valid when the job needs it AND the material really has it.
+  function evaluate(content, job, matId, propId) {
+    const mat = byId(content.materials, matId);
+    const validReasons = job.needs.filter((n) => mat.props.includes(n));
+    const reasonOk = validReasons.includes(propId);
+    const isGood = job.good.includes(matId);
+    const isOk = job.ok.includes(matId);
+
+    let outcome = "lost";
+    if (isGood) outcome = reasonOk ? "full" : "partial";
+    else if (isOk && reasonOk) outcome = "partial";
+
+    const propName = (id) => byId(content.properties, id).name.toLowerCase();
+    const needsText = job.needs.map(propName).join(", ");
+    const whyText =
+      (job.why && job.why[matId]) ||
+      (outcome === "lost"
+        ? `${mat.name} isn't a good match here. This job needs: ${needsText}.`
+        : "");
+
+    return {
+      outcome,
+      money: outcome === "full" ? FULL : outcome === "partial" ? PARTIAL : 0,
+      reasonOk,
+      validReasons,
+      materialRating: isGood ? "good" : isOk ? "ok" : "bad",
+      betterMaterials: job.good.slice(),
+      whyText,
+    };
+  }
+
+  // Up to 8 shuffled choices: every need, up to 2 true-but-irrelevant properties of the
+  // chosen material, then distractors the material does not have.
+  function reasonOptions(content, job, matId, rng) {
+    const mat = byId(content.materials, matId);
+    const chosen = [...job.needs];
+    const trueExtras = shuffle(mat.props.filter((p) => !chosen.includes(p)), rng).slice(0, 2);
+    chosen.push(...trueExtras);
+    const distractors = shuffle(
+      content.properties.map((p) => p.id).filter((p) => !chosen.includes(p) && !mat.props.includes(p)),
+      rng
+    );
+    for (const d of distractors) {
+      if (chosen.length >= 8) break;
+      chosen.push(d);
+    }
+    return shuffle(chosen, rng);
+  }
+
+  // Weighted pick without replacement; jobs whose good materials were missed are likelier.
+  function pickJobs(content, misses, n, rng) {
+    const weight = (job) =>
+      1 + 3 * job.good.reduce((s, id) => s + Math.min(misses[id] || 0, MISS_CAP), 0);
+    const pool = content.jobs.slice();
+    const picked = [];
+    while (picked.length < n && pool.length) {
+      const total = pool.reduce((s, j) => s + weight(j), 0);
+      let r = rng() * total;
+      let idx = pool.findIndex((j) => (r -= weight(j)) < 0);
+      if (idx < 0) idx = pool.length - 1;
+      picked.push(pool.splice(idx, 1)[0]);
+    }
+    return picked;
+  }
+
+  function recordMiss(misses, job) {
+    for (const id of job.good) misses[id] = (misses[id] || 0) + 1;
+  }
+
+  return { evaluate, reasonOptions, pickJobs, recordMiss, shuffle, FULL, PARTIAL };
+})();
+
+if (typeof module !== "undefined") module.exports = ENGINE;
+
+</script>
+<script>
+(() => {
+  const C = CONTENT, E = ENGINE;
+  const DAY_LENGTH = 8, START_STARS = 5, KEY = "dtshop.v1";
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const mat = (id) => C.materials.find((m) => m.id === id);
+  const prop = (id) => C.properties.find((p) => p.id === id);
+  const jobCat = (job) => mat(job.good[0]).cat;
+  const catName = (id) => C.categories.find((c) => c.id === id).name;
+
+  // ---- storage (always guarded; the game works without it)
+  function load() {
+    try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && typeof d === "object") return { best: d.best || 0, misses: d.misses || {} }; } catch (e) {}
+    return { best: 0, misses: {} };
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} }
+  const store = load();
+
+  // ---- game state
+  let g = null; // { jobs, i, money, stars, served, revise:Set, tab, matId, last }
+
+  function newDay() {
+    g = { jobs: E.pickJobs(C, store.misses, DAY_LENGTH, Math.random), i: 0, money: 0, stars: START_STARS, served: 0, revise: new Set(), tab: null, matId: null, mood: "neutral", phase: "choose" };
+    g.tab = jobCat(g.jobs[0]);
+    render(true);
+  }
+
+  // ---- customer art (inline SVG), look derived from the customer's name
+  function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+  function customerSvg(name, mood) {
+    const h = hash(name);
+    const skins = ["#f1c8a0", "#d9a273", "#a8744d", "#7a4e33", "#fbd9b8"];
+    const hairs = ["#2b1d14", "#6b3f1d", "#c9a24b", "#8a8a8a", "#a33b2a", "#1a1a1a"];
+    const shirts = ["#4a7fc1", "#c1504a", "#4aa36a", "#9a59b5", "#e0a100", "#3d8d95"];
+    const skin = skins[h % 5], hair = hairs[(h >> 3) % 6], shirt = shirts[(h >> 6) % 6];
+    const style = (h >> 9) % 3;
+    const mouth = mood === "happy" ? '<path d="M 94 120 Q 110 138 126 120" fill="none" stroke="#3a2418" stroke-width="4" stroke-linecap="round"/>'
+      : mood === "sad" ? '<path d="M 96 130 Q 110 114 124 130" fill="none" stroke="#3a2418" stroke-width="4" stroke-linecap="round"/>'
+      : '<path d="M 98 124 L 122 124" stroke="#3a2418" stroke-width="4" stroke-linecap="round"/>';
+    const hairShape = style === 0 ? `<path d="M 72 92 Q 72 50 110 50 Q 148 50 148 92 Q 130 70 110 70 Q 90 70 72 92 Z" fill="${hair}"/>`
+      : style === 1 ? `<path d="M 70 100 Q 66 48 110 48 Q 154 48 150 100 L 142 100 Q 140 66 110 66 Q 80 66 78 100 Z" fill="${hair}"/>`
+      : `<circle cx="110" cy="62" r="34" fill="${hair}"/>`;
+    return `<g class="customer-art">
+      <rect x="62" y="160" width="96" height="110" rx="30" fill="${shirt}"/>
+      <rect x="98" y="146" width="24" height="22" fill="${skin}"/>
+      ${style === 2 ? hairShape : ""}
+      <ellipse cx="110" cy="100" rx="38" ry="44" fill="${skin}"/>
+      ${style !== 2 ? hairShape : ""}
+      <circle cx="96" cy="96" r="5" fill="#2b1d14"/><circle cx="124" cy="96" r="5" fill="#2b1d14"/>
+      ${mouth}
+    </g>`;
+  }
+
+  function sceneHtml(customer, mood, anim, bubbleHtml) {
+    return `${bubbleHtml}<svg viewBox="0 0 880 330" role="img" aria-label="A shop counter with a customer">
+        <rect width="880" height="330" fill="var(--wall)"/>
+        <rect y="250" width="880" height="80" fill="var(--floor)"/>
+        <rect x="40" y="40" width="130" height="90" rx="6" fill="#bfe3f0" stroke="var(--ink)" stroke-width="3"/>
+        <line x1="105" y1="40" x2="105" y2="130" stroke="var(--ink)" stroke-width="3"/><line x1="40" y1="85" x2="170" y2="85" stroke="var(--ink)" stroke-width="3"/>
+        <rect x="690" y="50" width="150" height="110" rx="6" fill="#fff8e6" stroke="var(--ink)" stroke-width="3"/>
+        <text x="765" y="95" text-anchor="middle" font-size="20" font-weight="800" fill="#7a4b2a" font-family="system-ui">OPEN</text>
+        <text x="765" y="125" text-anchor="middle" font-size="13" fill="#7a4b2a" font-family="system-ui">Materials Shop</text>
+        <g class="customer ${anim}" transform="translate(330 40)">
+          ${customer ? customerSvg(customer, mood) : ""}
+        </g>
+        <rect x="0" y="225" width="880" height="105" fill="var(--counter)"/>
+        <rect x="0" y="215" width="880" height="16" fill="#9a6338"/>
+      </svg>`;
+  }
+
+  // ---- rendering
+  function hud() {
+    if (!g) { $("#hud").innerHTML = `<span>The Materials Shop</span><span>Best day: £${store.best}</span>`; return; }
+    const stars = "★".repeat(g.stars) + `<span class="lost">${"★".repeat(START_STARS - g.stars)}</span>`;
+    const n = g.phase === "end" ? g.served : g.i + 1;
+    $("#hud").innerHTML = `<span>Customer ${n} of ${DAY_LENGTH}</span><span class="stars" aria-label="${g.stars} stars">${stars}</span><span>Takings: £${g.money}</span><span>Best: £${store.best}</span>`;
+  }
+
+  function render(animateIn) {
+    hud();
+    if (!g) {
+      $("#scene").innerHTML = sceneHtml(null, "neutral", "", "");
+      $("#panel").innerHTML = `<div class="panel start"><h1>The Materials Shop</h1>
+        <p>You run the shop. Customers describe a job. Pick the right material, then say <i>why</i>.</p>
+        <p class="hint">Based on the Edexcel GCSE D&amp;T specification: timbers, metals, polymers, textiles, papers and boards.</p>
+        <button class="btn" id="go">Open the shop</button></div>`;
+      $("#go").onclick = newDay; $("#go").focus();
+      return;
+    }
+    if (g.phase === "end") return renderSummary();
+    const job = g.jobs[g.i];
+    const bubble = `<div class="bubble"><div class="who">${esc(job.customer)}</div>${esc(job.text)}<br><span class="tag">Looking for: ${esc(catName(jobCat(job)))}</span></div>`;
+    $("#scene").innerHTML = sceneHtml(job.customer, g.mood, animateIn ? "in" : "", bubble);
+    if (animateIn) requestAnimationFrame(() => requestAnimationFrame(() => { const c = $(".customer"); if (c) c.classList.remove("in"); }));
+    if (g.phase === "choose") renderChoose();
+    else if (g.phase === "reason") renderReason();
+    else renderResult();
+  }
+
+  function renderChoose() {
+    const tabs = C.categories.map((c) => `<button class="tab" role="tab" aria-selected="${c.id === g.tab}" data-tab="${c.id}">${c.name}</button>`).join("");
+    const cards = C.materials.filter((m) => m.cat === g.tab).map((m) =>
+      `<button class="mat" data-mat="${m.id}"><div class="sw" style="background:${m.color}"></div><div class="nm">${esc(m.name)}</div><div class="sb">${esc(m.sub)}</div></button>`).join("");
+    $("#panel").innerHTML = `<div class="panel"><h2>Which material from the ${esc(catName(jobCat(g.jobs[g.i])).toLowerCase())} do you suggest?</h2>
+      <div class="tabs" role="tablist">${tabs}</div><div class="shelf">${cards}</div></div>`;
+    document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { g.tab = b.dataset.tab; renderChoose(); });
+    document.querySelectorAll("[data-mat]").forEach((b) => b.onclick = () => { g.matId = b.dataset.mat; g.phase = "reason"; g.options = E.reasonOptions(C, g.jobs[g.i], g.matId, Math.random); render(); });
+  }
+
+  function renderReason() {
+    const m = mat(g.matId);
+    const opts = g.options.map((id) => `<button class="reason" data-prop="${id}"><b>${esc(prop(id).name)}</b><span>${esc(prop(id).def)}</span></button>`).join("");
+    $("#panel").innerHTML = `<div class="panel"><div class="chosen"><div class="sw" style="background:${m.color}"></div><div><b>${esc(m.name)}</b><div class="hint" style="margin:0">Why is it the right choice?</div></div></div>
+      <div class="reasons">${opts}</div><div class="row"><button class="btn ghost" id="back">&larr; Choose a different material</button></div></div>`;
+    $("#back").onclick = () => { g.phase = "choose"; render(); };
+    document.querySelectorAll("[data-prop]").forEach((b) => b.onclick = () => answer(b.dataset.prop));
+  }
+
+  function answer(propId) {
+    const job = g.jobs[g.i];
+    const r = E.evaluate(C, job, g.matId, propId);
+    g.last = { r, propId, matId: g.matId };
+    g.money += r.money; g.served++;
+    if (r.outcome === "lost") g.stars--;
+    if (r.outcome !== "full") { E.recordMiss(store.misses, job); job.good.forEach((id) => g.revise.add(id)); save(); }
+    g.mood = r.outcome === "lost" ? "sad" : "happy";
+    g.phase = "result";
+    render();
+    if (r.money) { const c = document.createElement("div"); c.className = "coin"; c.textContent = "+£" + r.money; $("#scene").appendChild(c); }
+  }
+
+  function needsOf(m, job) { return job.needs.filter((n) => m.props.includes(n)).map((n) => prop(n).name.toLowerCase()); }
+
+  function renderResult() {
+    const job = g.jobs[g.i], { r, propId, matId } = g.last, m = mat(matId);
+    const chosenReason = prop(propId).name.toLowerCase();
+    const better = job.good.map(mat);
+    const betterLines = better.map((b) => `<li><b>${esc(b.name)}</b>: ${esc(needsOf(b, job).join(", "))}</li>`).join("");
+    let head, body;
+    if (r.outcome === "full") {
+      head = "Sale made! 🎉"; body = `<p>${esc(m.name)} works because of its ${esc(chosenReason)}.</p>`;
+    } else if (r.outcome === "partial") {
+      head = "Smaller sale";
+      const why = r.materialRating === "good"
+        ? (r.reasonOk ? "" : `${esc(chosenReason)} isn't the main reason here. The customer needed: ${esc(job.needs.map((n) => prop(n).name.toLowerCase()).join(", "))}.`)
+        : `${esc(m.name)} will do, but there are better choices.`;
+      body = `<p>${why}</p><p>Best answers:</p><ul>${betterLines}</ul>`;
+    } else {
+      head = "No sale: the customer went elsewhere";
+      const extra = r.materialRating === "ok" ? `<p>${esc(m.name)} could work, but ${esc(chosenReason)} wasn't the reason that mattered.</p>` : `<p>${esc(r.whyText)}</p>`;
+      body = `${extra}<p>A better choice:</p><ul>${betterLines}</ul>`;
+    }
+    const last = g.i + 1 >= DAY_LENGTH || g.stars <= 0;
+    $("#panel").innerHTML = `<div class="panel"><div class="result ${r.outcome}" role="status"><h2>${head}</h2>${body}${job.paper ? `<p class="hint" style="margin:8px 0 0">Based on Edexcel Paper 1D past paper, ${esc(job.paper)}</p>` : ""}</div>
+      <div class="row"><button class="btn" id="next">${last ? "Close the shop" : "Next customer"}</button></div></div>`;
+    $("#next").onclick = () => nextCustomer(last); $("#next").focus();
+  }
+
+  function nextCustomer(last) {
+    const scene = $(".customer");
+    if (scene) scene.classList.add("out");
+    setTimeout(() => {
+      if (last) { g.phase = "end"; render(); return; }
+      g.i++; g.tab = jobCat(g.jobs[g.i]); g.phase = "choose"; g.matId = null; g.mood = "neutral"; render(true);
+    }, 450);
+  }
+
+  function renderSummary() {
+    const newBest = g.money > store.best;
+    if (newBest) { store.best = g.money; save(); }
+    hud();
+    const closedEarly = g.stars <= 0;
+    $("#scene").innerHTML = sceneHtml(null, "neutral", "", "");
+    const rev = [...g.revise].map(mat).map((m) => `<li><b>${esc(m.name)}</b>: ${esc(m.props.map((p) => prop(p).name.toLowerCase()).join(", "))}</li>`).join("");
+    $("#panel").innerHTML = `<div class="panel"><h2>${closedEarly ? "The shop closed early: too many customers left" : "End of the day"}</h2>
+      <div class="sumgrid"><div><b>£${g.money}</b>Takings</div><div><b>${g.stars}/${START_STARS}</b>Stars</div><div><b>${g.served}</b>Customers served</div></div>
+      ${newBest ? '<p><b>New best day!</b></p>' : ""}
+      ${rev ? `<h2>Revise these materials</h2><ul class="revise">${rev}</ul>` : "<p><b>Perfect day: every customer got the best answer.</b></p>"}
+      <div class="row"><button class="btn" id="again">Play another day</button></div></div>`;
+    $("#again").onclick = newDay; $("#again").focus();
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
