@@ -10,6 +10,9 @@ const old = loadPrototype();
 function applyKnownChanges(c: any) {
   c.materials.find((m: any) => m.id === "oak").props.push("smooth-finish");
   c.jobs.find((j: any) => j.id === "cereal-box").customer = "Mr Harris";
+  c.jobs.find((j: any) => j.id === "pp-scissors").customer = "Chef Tara";
+  const caseJob = c.jobs.find((j: any) => j.id === "display-case");
+  caseJob.needs = caseJob.needs.map((n: string) => (n === "weather-resistance" ? "toughness" : n));
   return c;
 }
 

@@ -350,7 +350,7 @@
     "text": "I need a clear case for a museum display that you can see through.",
     "needs": [
       "transparent",
-      "weather-resistance"
+      "toughness"
     ],
     "good": [
       "acrylic"
@@ -1075,7 +1075,7 @@
   {
     "id": "pp-scissors",
     "paper": "June 2023",
-    "customer": "Tailor Tara",
+    "customer": "Chef Tara",
     "text": "I'm buying blades for kitchen scissors. They must be hard, tough, rust-free and wash safely.",
     "needs": [
       "hardness",
