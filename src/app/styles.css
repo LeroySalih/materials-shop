@@ -143,3 +143,14 @@ input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; accent-
   .sumgrid b { font-size: 20px; }
   .minutes { margin-left: 0; }
 }
+
+/* Account and results */
+.account { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: var(--bg); margin: 8px 0 12px; }
+.account p { margin: 0; }
+.notice { padding: 8px 12px; border-radius: 10px; background: var(--bad-bg); }
+.sent { padding: 8px 12px; border-radius: 10px; background: var(--bg); }
+.sent.sent { background: var(--good-bg); }
+.sent.rejected { background: var(--bad-bg); }
+.field { display: block; margin: 6px 0; }
+.field input { display: block; width: 100%; margin-top: 4px; padding: 8px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; }
+.field input[aria-invalid="true"] { border-color: var(--bad); }

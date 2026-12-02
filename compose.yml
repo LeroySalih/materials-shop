@@ -7,3 +7,8 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
+    environment:
+      # Set these in a .env file next to this one (see .env.example).
+      DINO_ORIGIN: ${DINO_ORIGIN:-}
+      DINO_CLIENT_ID: ${DINO_CLIENT_ID:-material-shop}
+      CALLBACK_URL: ${CALLBACK_URL:-}

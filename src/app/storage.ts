@@ -17,9 +17,11 @@ export interface Saved {
   /** Best takings: "day", or "timed-<minutes>". */
   best: Record<string, number>;
   history: HistoryEntry[];
+  /** A teacher's callback URL for this device, overriding config.json. Empty uses the default. */
+  callbackUrl: string;
 }
 
-export const EMPTY: Saved = { settings: DEFAULT_SETTINGS, misses: {}, best: {}, history: [] };
+export const EMPTY: Saved = { settings: DEFAULT_SETTINGS, misses: {}, best: {}, history: [], callbackUrl: "" };
 
 export function bestKey(s: Settings): string {
   return s.mode === "day" ? "day" : `timed-${s.minutes}`;
@@ -35,6 +37,7 @@ export function load(): Saved {
       misses: d.misses && typeof d.misses === "object" ? d.misses : {},
       best: d.best && typeof d.best === "object" ? d.best : {},
       history: Array.isArray(d.history) ? d.history.slice(0, HISTORY_LIMIT) : [],
+      callbackUrl: typeof d.callbackUrl === "string" ? d.callbackUrl : "",
     };
   } catch {
     return EMPTY;

@@ -1,7 +1,15 @@
 import { useEffect, useRef } from "react";
 import { CONTENT } from "../content";
 import { START_STARS, type GameSummary } from "../engine/game";
+import type { SendOutcome } from "../results/callback";
 import { Scene } from "./Scene";
+
+const SENT_TEXT: Record<SendOutcome | "sending", string> = {
+  sending: "Sending your result to your teacher…",
+  sent: "Your result has been sent to your teacher.",
+  queued: "Your result is saved and will be sent when you're back online.",
+  rejected: "Your result couldn't be sent. Ask your teacher to check the game link.",
+};
 
 const mat = (id: string) => CONTENT.materials.find((m) => m.id === id)!;
 const prop = (id: string) => CONTENT.properties.find((p) => p.id === id)!;
@@ -9,11 +17,13 @@ const prop = (id: string) => CONTENT.properties.find((p) => p.id === id)!;
 export function Summary({
   summary,
   newBest,
+  sent,
   onAgain,
   onHome,
 }: {
   summary: GameSummary;
   newBest: boolean;
+  sent: SendOutcome | "sending" | null;
   onAgain: () => void;
   onHome: () => void;
 }) {
@@ -57,6 +67,11 @@ export function Summary({
         <p className="hint">
           {summary.full} full sales, {summary.partial} smaller sales, {summary.lost} lost.
         </p>
+        {sent && (
+          <p className={`sent ${sent}`} role="status">
+            {SENT_TEXT[sent]}
+          </p>
+        )}
         {newBest && (
           <p>
             <b>New best!</b>

@@ -5,6 +5,10 @@ material and says why. Two ways to play (a day of 8 customers, or against the cl
 difficulty levels, a topic picker and a study mode. Works offline and installs on phones and
 Chromebooks. Progress is saved on the device only.
 
+Pupils can sign in with DINO or play as guests. When a game ends it can be sent to a results
+server, secured by a token (the pupil's DINO token, or a startup token in the game link).
+See [docs/DINO-LOGIN.md](docs/DINO-LOGIN.md) and [docs/CALLBACK.md](docs/CALLBACK.md).
+
 ## Layout
 
 | Path | What it is |
@@ -12,7 +16,10 @@ Chromebooks. Progress is saved on the device only.
 | `content/*.json` | All game content: categories, properties, materials, customer jobs. Edit these to change the game. |
 | `src/content/` | Content schemas (`schema.ts`) and the cross-checks (`validate.ts`). |
 | `src/engine/` | Pure game logic: scoring, reason choices, job picking (`index.ts`) and the game state machine (`game.ts`). No React, no storage. |
-| `src/app/` | The React app: screens, shop scene, device storage. |
+| `src/app/` | The React app: screens, shop scene, device storage, runtime config. |
+| `src/auth/` | DINO sign-in (OAuth 2 + PKCE). |
+| `src/results/` | The completion callback, startup token and retry queue. |
+| `docs/` | DINO setup and the callback format. |
 | `tests/e2e/` | Playwright end-to-end and accessibility (axe) tests, desktop and phone. |
 | `tests/parity.test.ts` | Proves the engine and content give the prototype's exact results. |
 | `prototype/materials-shop.html` | The original single-file prototype, kept for reference. |
@@ -44,8 +51,12 @@ or no reason can score. `paper` names the Paper 1D past paper a job is based on.
 
 ```bash
 git pull
+cp .env.example .env   # first time: set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL
 docker compose up -d --build
 ```
+
+`.env` is read when the container starts and written into `/config.json`, so changing it needs
+only `docker compose up -d`. Empty values turn DINO sign-in or the callback off.
 
 The container listens on `127.0.0.1:8080` only; point the tunnel's public hostname at
 `http://localhost:8080`. `/healthz` returns `ok`.

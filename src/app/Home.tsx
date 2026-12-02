@@ -1,4 +1,8 @@
-import { useId } from "react";
+import { useId, useState } from "react";
+import { isStaff } from "../auth/dino";
+import type { Auth } from "../auth/useAuth";
+import { pendingCount } from "../results/callback";
+import { isAllowedCallbackUrl } from "./config";
 import { CONTENT } from "../content";
 import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
 import { Scene } from "./Scene";
@@ -10,6 +14,11 @@ export function Home({
   onStudy,
   best,
   onClear,
+  auth,
+  callbackUrl,
+  defaultCallbackUrl,
+  onCallbackUrl,
+  sendsResults,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
@@ -17,6 +26,11 @@ export function Home({
   onStudy: () => void;
   best: Record<string, number>;
   onClear: () => void;
+  auth: Auth;
+  callbackUrl: string;
+  defaultCallbackUrl: string;
+  onCallbackUrl: (url: string) => void;
+  sendsResults: boolean;
 }) {
   const id = useId();
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v });
@@ -43,6 +57,8 @@ export function Home({
           Based on the Edexcel GCSE Design and Technology specification: timbers, metals, polymers, textiles, papers
           and boards.
         </p>
+
+        <Account auth={auth} sendsResults={sendsResults} />
 
         <form
           className="settings"
@@ -133,6 +149,10 @@ export function Home({
             ))}
           </fieldset>
 
+          {auth.user && isStaff(auth.user.roles) && (
+            <TeacherSettings value={callbackUrl} fallback={defaultCallbackUrl} onChange={onCallbackUrl} />
+          )}
+
           <div className="row center">
             <button type="submit" className="btn">
               Open the shop
@@ -151,5 +171,77 @@ export function Home({
         </p>
       </section>
     </main>
+  );
+}
+
+function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) {
+  if (!auth.ready) return null;
+  return (
+    <>
+      {auth.error && (
+        <p className="notice" role="alert">
+          DINO sign-in didn't work: {auth.error}
+        </p>
+      )}
+      {auth.config.dinoOrigin && (
+        <div className="account">
+          {auth.user ? (
+            <>
+              <p>
+                Signed in with DINO{auth.user.name ? ` as ${auth.user.name}` : ""}.
+                {sendsResults ? " Your results go to your teacher." : ""}
+              </p>
+              <button type="button" className="btn ghost" onClick={auth.signOut}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <p>Sign in so your teacher sees your results, or just play as a guest.</p>
+              <button type="button" className="btn" onClick={auth.signIn}>
+                Sign in with DINO
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!auth.user && auth.startupToken && sendsResults && <p className="hint">You opened this from your teacher's link, so your results will be sent to them.</p>}
+    </>
+  );
+}
+
+function TeacherSettings({ value, fallback, onChange }: { value: string; fallback: string; onChange: (url: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const id = useId();
+  const valid = draft === "" || isAllowedCallbackUrl(draft);
+  const pending = pendingCount();
+  return (
+    <fieldset>
+      <legend>Teacher settings (this device)</legend>
+      <label className="field" htmlFor={`${id}-cb`}>
+        Send finished games to (callback URL)
+        <input
+          id={`${id}-cb`}
+          type="url"
+          inputMode="url"
+          placeholder={fallback || "https://results.example.org/materials-shop"}
+          value={draft}
+          aria-invalid={!valid}
+          aria-describedby={`${id}-cb-help`}
+          onChange={(e) => setDraft(e.target.value.trim())}
+          onBlur={() => valid && onChange(draft)}
+        />
+      </label>
+      <p className="hint" id={`${id}-cb-help`}>
+        {!valid
+          ? "Use an https:// address."
+          : draft
+            ? "Games played on this device are sent here, with the pupil's DINO token or the game link's token."
+            : fallback
+              ? `Leave empty to use the school default: ${fallback}`
+              : "Leave empty to send nothing."}
+        {pending > 0 ? ` ${pending} result${pending === 1 ? " is" : "s are"} waiting to be sent.` : ""}
+      </p>
+    </fieldset>
   );
 }
