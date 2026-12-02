@@ -1,5 +1,5 @@
-// Flagging an answer the pupil thinks is wrong. Flags go to this site's own flags service
-// (server/flags.mjs) at /api/flags. Ones that can't be sent wait on the device and are retried.
+// Flagging an answer the pupil thinks is wrong. Flags go to this site's own API
+// (server/api.mjs, stored in SQLite) at /api/flags. Ones that can't be sent wait on the device and are retried.
 import type { Outcome } from "../engine";
 
 export const FLAGS_PATH = "/api/flags";

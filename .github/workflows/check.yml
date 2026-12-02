@@ -25,7 +25,7 @@ jobs:
           CI: "true"
       - name: Docker image builds
         run: docker build -t materials-shop:ci .
-      - name: Flags service image builds and nginx config is valid
+      - name: API image builds and nginx config is valid
         run: |
-          docker build -t materials-shop-flags:ci server
-          docker run --rm --add-host materials-shop-flags:127.0.0.1 materials-shop:ci nginx -t
+          docker build -t materials-shop-api:ci server
+          docker run --rm --add-host materials-shop-api:127.0.0.1 materials-shop:ci nginx -t

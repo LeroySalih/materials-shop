@@ -1,9 +1,11 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createFlagsServer, parseFlag } from "../server/flags.mjs";
+import { createApiServer, parseFlag } from "../server/api.mjs";
+import { SCHEMA_VERSION, openDb } from "../server/db.mjs";
 
 const good = { jobId: "sketch-paper", matId: "cartridge-paper", propId: "textured-surface", outcome: "partial", contentVersion: "1.2.0", comment: " I think texture matters " };
 
@@ -14,23 +16,39 @@ const dino = (async (_url: string, init?: RequestInit) => {
   return new Response(null, { status: 401 });
 }) as typeof fetch;
 
-let dir: string;
+let db: DatabaseSync;
 let base: string;
 let close: () => void;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "flags-"));
-  const server = createFlagsServer({ dataDir: dir, dinoOrigin: "https://dino.test", fetchImpl: dino });
+  db = openDb(":memory:");
+  const server = createApiServer({ db, dinoOrigin: "https://dino.test", fetchImpl: dino });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  close = () => server.close();
+  close = () => {
+    server.close();
+    db.close();
+  };
 });
 afterEach(() => close());
 
 const post = (path: string, body: unknown, token?: string) =>
   fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
 
-describe("flags service", () => {
+describe("database", () => {
+  it("creates the schema in a file and reopens it without migrating again", async () => {
+    const file = join(await mkdtemp(join(tmpdir(), "db-")), "t.db");
+    const a = openDb(file);
+    expect(a.prepare("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
+    a.prepare("INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version) VALUES ('x', 't', 'j', 'm', 'p', 'lost', '1.0.0')").run();
+    a.close();
+    const b = openDb(file);
+    expect(b.prepare("SELECT count(*) AS n FROM flags").get()).toEqual({ n: 1 });
+    b.close();
+  });
+});
+
+describe("flags", () => {
   it("checks flags", () => {
     expect(parseFlag(good).error).toBeUndefined();
     expect(parseFlag({ ...good, jobId: "../etc" }).error).toBeTruthy();
@@ -42,8 +60,7 @@ describe("flags service", () => {
     const r = await post("/api/flags", good);
     expect(r.status).toBe(201);
     const { id } = await r.json();
-    const line = JSON.parse((await readFile(join(dir, "flags.jsonl"), "utf8")).trim());
-    expect(line).toMatchObject({ id, jobId: "sketch-paper", comment: "I think texture matters" });
+    expect(db.prepare("SELECT id, job_id, comment FROM flags").get()).toEqual({ id, job_id: "sketch-paper", comment: "I think texture matters" });
 
     expect((await fetch(`${base}/api/flags`)).status).toBe(401);
     expect((await fetch(`${base}/api/flags`, { headers: { Authorization: "Bearer pupil" } })).status).toBe(401);
@@ -53,6 +70,7 @@ describe("flags service", () => {
 
     expect((await post(`/api/flags/${id}/checked`, {}, "pupil")).status).toBe(401);
     expect((await post(`/api/flags/${id}/checked`, {}, "teacher")).status).toBe(200);
+    expect((await post("/api/flags/00000000-0000-4000-8000-000000000000/checked", {}, "teacher")).status).toBe(404);
     const after = await (await fetch(`${base}/api/flags`, { headers: { Authorization: "Bearer teacher" } })).json();
     expect(after.flags[0].checkedAt).toEqual(expect.any(String));
     await post(`/api/flags/${id}/checked`, { checked: false }, "teacher");

@@ -1,17 +1,17 @@
-// The flags service: pupils flag an answer they think is wrong; teachers list and check them.
-// Plain Node, no dependencies. Flags are appended to <dataDir>/flags.jsonl, one JSON object a line,
-// and "checked" marks to <dataDir>/checked.jsonl, so nothing is ever rewritten in place.
+// The game's API: plain Node and its built-in SQLite (db.mjs), no dependencies.
+// Today it holds flagged answers; the leaderboard and saved games will live here too.
 //
 //   POST /api/flags                 anyone (guests too); rate-limited per address
 //   GET  /api/flags                 teachers: Bearer DINO token with the teacher or admin role
 //   POST /api/flags/<id>/checked    teachers: marks a flag as checked ({"checked": false} undoes it)
 //
-// Run: node server/flags.mjs   (env: PORT=3000, DATA_DIR=/data, DINO_ORIGIN=https://dino…)
+// Run: node server/api.mjs   (env: PORT=3000, DATA_DIR=/data, DINO_ORIGIN=https://dino…)
 import { createServer } from "node:http";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { openDb } from "./db.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
@@ -31,25 +31,18 @@ export function parseFlag(raw) {
   return { flag: { jobId: raw.jobId, matId: raw.matId, propId: raw.propId, outcome: raw.outcome, contentVersion: raw.contentVersion, comment, gameId } };
 }
 
-async function readLines(file) {
-  try {
-    const text = await readFile(file, "utf8");
-    return text.split("\n").filter(Boolean).flatMap((l) => {
-      try {
-        return [JSON.parse(l)];
-      } catch {
-        return [];
-      }
-    });
-  } catch (e) {
-    if (e.code === "ENOENT") return [];
-    throw e;
-  }
-}
-
-export function createFlagsServer({ dataDir, dinoOrigin = "", fetchImpl = fetch, now = () => new Date() }) {
-  const flagsFile = join(dataDir, "flags.jsonl");
-  const checkedFile = join(dataDir, "checked.jsonl");
+/** `db` is an open database from openDb(). */
+export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = () => new Date() }) {
+  const insertFlag = db.prepare(
+    `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, comment, game_id)
+     VALUES (:id, :at, :jobId, :matId, :propId, :outcome, :contentVersion, :comment, :gameId)`,
+  );
+  const selectFlags = db.prepare(
+    `SELECT id, at, job_id AS jobId, mat_id AS matId, prop_id AS propId, outcome,
+            content_version AS contentVersion, comment, game_id AS gameId, checked_at AS checkedAt
+     FROM flags ORDER BY at DESC LIMIT 5000`,
+  );
+  const checkFlag = db.prepare("UPDATE flags SET checked_at = ? WHERE id = ?");
   const hits = new Map(); // address -> timestamps this hour
   const staffCache = new Map(); // token hash -> { ok, until }
 
@@ -104,16 +97,13 @@ export function createFlagsServer({ dataDir, dinoOrigin = "", fetchImpl = fetch,
     return ok;
   }
 
-  async function list() {
-    const checked = new Map();
-    for (const c of await readLines(checkedFile)) checked.set(c.id, c.checked ? c.at : null);
-    return (await readLines(flagsFile)).map((f) => ({ ...f, checkedAt: checked.get(f.id) ?? null })).reverse();
-  }
-
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://x");
     const path = url.pathname.replace(/\/+$/, "");
-    if (path === "/api/health") return send(res, 200, { ok: true });
+    if (path === "/api/health") {
+      db.prepare("SELECT 1").get();
+      return send(res, 200, { ok: true });
+    }
 
     if (path === "/api/flags" && req.method === "POST") {
       const address = String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
@@ -121,13 +111,13 @@ export function createFlagsServer({ dataDir, dinoOrigin = "", fetchImpl = fetch,
       const parsed = parseFlag(await readBody(req));
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const flag = { id: randomUUID(), at: now().toISOString(), ...parsed.flag };
-      await appendFile(flagsFile, JSON.stringify(flag) + "\n");
+      insertFlag.run(flag);
       return send(res, 201, { id: flag.id });
     }
 
     if (path === "/api/flags" && req.method === "GET") {
       if (!(await isStaff(req))) return send(res, 401, { error: "Sign in with DINO as a teacher." });
-      return send(res, 200, { flags: await list() });
+      return send(res, 200, { flags: selectFlags.all().map((r) => ({ ...r })) });
     }
 
     const m = /^\/api\/flags\/([0-9a-f-]{36})\/checked$/.exec(path);
@@ -135,7 +125,8 @@ export function createFlagsServer({ dataDir, dinoOrigin = "", fetchImpl = fetch,
       if (!(await isStaff(req))) return send(res, 401, { error: "Sign in with DINO as a teacher." });
       const body = await readBody(req).catch(() => null);
       const checked = !(body && body.checked === false);
-      await appendFile(checkedFile, JSON.stringify({ id: m[1], checked, at: now().toISOString() }) + "\n");
+      const { changes } = checkFlag.run(checked ? now().toISOString() : null, m[1]);
+      if (!changes) return send(res, 404, { error: "No such flag." });
       return send(res, 200, { id: m[1], checked });
     }
 
@@ -149,10 +140,15 @@ export function createFlagsServer({ dataDir, dinoOrigin = "", fetchImpl = fetch,
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const dataDir = process.env.DATA_DIR ?? "/data";
-  await mkdir(dataDir, { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
+  const file = join(dataDir, "materials-shop.db");
+  const db = openDb(file);
   const port = Number(process.env.PORT ?? 3000);
   const dinoOrigin = (process.env.DINO_ORIGIN ?? "").replace(/\/+$/, "");
-  createFlagsServer({ dataDir, dinoOrigin }).listen(port, () => {
-    console.log(`materials-shop flags: listening on ${port}, data in ${dataDir}, DINO ${dinoOrigin || "off (listing disabled)"}`);
+  const server = createApiServer({ db, dinoOrigin }).listen(port, () => {
+    console.log(`materials-shop api: listening on ${port}, database ${file}, DINO ${dinoOrigin || "off (teacher pages disabled)"}`);
   });
+  const stop = () => server.close(() => (db.close(), process.exit(0)));
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
 }

@@ -21,8 +21,8 @@ Pupils can flag an answer they think is wrong; teachers see every flag in one li
 | `src/app/` | The React app: screens, shop scene, device storage, runtime config. |
 | `src/auth/` | DINO sign-in (OAuth 2 + PKCE). |
 | `src/results/` | The completion callback, startup token and retry queue. |
-| `server/` | The flags service: stores flagged answers from every device (plain Node, no dependencies). |
-| `docs/` | DINO setup, the callback format, flagged answers. |
+| `server/` | The game's API and its SQLite database: flagged answers now, leaderboard and saved games later (plain Node, no dependencies). |
+| `docs/` | DINO setup, the callback format, flagged answers, the database. |
 | `tests/e2e/` | Playwright end-to-end and accessibility (axe) tests, desktop and phone. |
 | `tests/parity.test.ts` | Proves the engine and content give the prototype's exact results. |
 | `prototype/materials-shop.html` | The original single-file prototype, kept for reference. |
@@ -62,7 +62,7 @@ git clone https://github.com/LeroySalih/materials-shop.git && cd materials-shop
 cp .env.example .env   # set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL
 docker compose up -d --build
 curl -s http://127.0.0.1:8081/healthz   # ok
-curl -s http://127.0.0.1:8081/api/health   # {"ok":true} (the flags service)
+curl -s http://127.0.0.1:8081/api/health   # {"ok":true} (the API and its database)
 ```
 
 Then, in the Cloudflare Zero Trust dashboard, add a public hostname to the existing tunnel
@@ -73,6 +73,10 @@ Updates: `git pull && docker compose up -d --build`. `.env` is read when the con
 written into `/config.json`, so a config change needs only `docker compose up -d`. Empty values
 turn DINO sign-in or the callback off. The DINO compose project must be running first, because
 it creates the `dino-app` network.
+
+The stack has two containers: `materials-shop-web` (nginx: the game, and `/api/` passed on) and
+`materials-shop-api` (Node + SQLite). The database lives in the `api-data` volume; see
+[docs/DATABASE.md](docs/DATABASE.md) for backups. Never use `docker compose down -v`.
 
 The app is a PWA: after the first visit it works offline, and a new deploy is picked up on the
 next visit. Regenerate the PNG icons from `public/icon.svg` with `node scripts/make-icons.cjs`.

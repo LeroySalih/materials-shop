@@ -3,7 +3,7 @@
 # The server already runs a Cloudflare tunnel (container "cloudflared") on the external
 # "dino-app" network, so this stack joins that network and the tunnel reaches it as
 # http://materials-shop-web:8080. No second cloudflared is needed.
-# "flags" stores flagged answers in the flags-data volume; only "web" can reach it.
+# "api" (server/) keeps the SQLite database in the api-data volume; only "web" can reach it.
 services:
   web:
     build: .
@@ -15,26 +15,26 @@ services:
       DINO_ORIGIN: ${DINO_ORIGIN:-}
       DINO_CLIENT_ID: ${DINO_CLIENT_ID:-material-shop}
       CALLBACK_URL: ${CALLBACK_URL:-}
-      FLAGS: ${FLAGS:-on}   # "off" hides the Flag this answer button
+      FLAGS: ${FLAGS:-on}   # "off" hides the "Flag this answer" button
     ports:
       - "127.0.0.1:8081:8080"   # for curl checks on the server only (8080 is taken by mr-salih-web)
     networks: [default, dino-app]
     # The image's own HEALTHCHECK polls /healthz.
 
-  flags:
+  api:
     build: ./server
-    image: materials-shop-flags:latest
-    container_name: materials-shop-flags
+    image: materials-shop-api:latest
+    container_name: materials-shop-api
     restart: unless-stopped
     environment:
       # Teachers are checked against DINO before they can list flags.
       DINO_ORIGIN: ${DINO_ORIGIN:-}
     volumes:
-      - flags-data:/data
+      - api-data:/data   # materials-shop.db lives here
     networks: [default]
 
 volumes:
-  flags-data:
+  api-data:
 
 networks:
   dino-app:

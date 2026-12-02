@@ -1,0 +1,44 @@
+# The database
+
+The game's API (`server/`) keeps everything shared between devices in one **SQLite** database:
+today the flagged answers, later the class leaderboard and saved games. It uses Node's built-in
+`node:sqlite`, so the API has no dependencies to install or update.
+
+| What | Where |
+| --- | --- |
+| Database file | `/data/materials-shop.db` inside the `materials-shop-api` container |
+| On the server | the `api-data` Docker volume (survives rebuilds and `docker compose down`) |
+| Schema | `server/db.mjs`: numbered migrations, applied automatically when the API starts |
+
+Only the `web` container can reach the API (at `/api/` on the game's own address); the database
+is never exposed to the internet or the tunnel.
+
+## Day to day
+
+```bash
+# Look at data (read-only)
+docker compose exec api node query.mjs "SELECT count(*) AS flags FROM flags"
+
+# Back up: writes /data/backup-<date-time>.db, a consistent copy even while the game runs
+docker compose exec api node backup.mjs
+
+# Copy a backup off the container
+docker compose cp api:/data/backup-2026-12-02-17-00-00.db ./
+```
+
+To restore, stop the API (`docker compose stop api`), copy the backup over
+`/data/materials-shop.db` (for example with `docker compose cp` into a stopped container),
+and start it again.
+
+**Do not** run `docker compose down -v`: `-v` deletes the volume, and the database with it.
+
+## Changing the schema
+
+Add a new entry to the end of `MIGRATIONS` in `server/db.mjs`. Never edit one that has already
+shipped: the database records how many have run (`PRAGMA user_version`) and only runs new ones.
+`tests/api-server.test.ts` opens a fresh database with every migration on each test run.
+
+## Local development
+
+`npm run api` runs the API on port 3000 with its database in `.data/` (git-ignored), and
+`npm run dev` forwards `/api` to it.
