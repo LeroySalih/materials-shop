@@ -26,7 +26,10 @@ describe("evaluate", () => {
   });
 
   it("does not accept a needed reason the material lacks", () => {
-    const r = E.evaluate(CONTENT, job("dining-table"), "oak", "smooth-finish");
+    const c = structuredClone(CONTENT);
+    const oak = c.materials.find((m) => m.id === "oak")!;
+    oak.props = oak.props.filter((p) => p !== "smooth-finish");
+    const r = E.evaluate(c, job("dining-table"), "oak", "smooth-finish");
     expect(r.reasonOk).toBe(false);
     expect(r.outcome).toBe("partial");
   });

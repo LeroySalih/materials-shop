@@ -10,7 +10,8 @@
       "toughness",
       "durability",
       "strength",
-      "weather-resistance"
+      "weather-resistance",
+      "smooth-finish"
     ]
   },
   {

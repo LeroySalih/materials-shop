@@ -704,7 +704,7 @@
   },
   {
     "id": "cereal-box",
-    "customer": "Mr Kellogg",
+    "customer": "Cereal maker Cora",
     "text": "I'm packaging cereal. The box must be light, fold well and print brightly.",
     "needs": [
       "printability",
