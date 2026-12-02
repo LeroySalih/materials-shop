@@ -47,19 +47,28 @@ Change a file in `content/`, run `npm run validate`, and bump `contentVersion` i
 joined by hyphens. A job's `good` materials must each have at least one of its `needs`,
 or no reason can score. `paper` names the Paper 1D past paper a job is based on.
 
-## Deploying (VPS behind a Cloudflare Tunnel)
+## Deploying (VPS behind the existing Cloudflare Tunnel)
+
+The server already runs DINO's compose project, which owns the external `dino-app` network and
+the `cloudflared` tunnel container. This stack joins that network, so no second tunnel is needed.
+
+First time:
 
 ```bash
-git pull
-cp .env.example .env   # first time: set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL
+git clone https://github.com/LeroySalih/materials-shop.git && cd materials-shop
+cp .env.example .env   # set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL
 docker compose up -d --build
+curl -s http://127.0.0.1:8081/healthz   # ok
 ```
 
-`.env` is read when the container starts and written into `/config.json`, so changing it needs
-only `docker compose up -d`. Empty values turn DINO sign-in or the callback off.
+Then, in the Cloudflare Zero Trust dashboard, add a public hostname to the existing tunnel
+(for example `materials.mr-salih.org`) with the service `http://materials-shop-web:8080`.
+Use that hostname in the DINO redirect URI (`https://<host>/auth/callback`).
 
-The container listens on `127.0.0.1:8080` only; point the tunnel's public hostname at
-`http://localhost:8080`. `/healthz` returns `ok`.
+Updates: `git pull && docker compose up -d --build`. `.env` is read when the container starts and
+written into `/config.json`, so a config change needs only `docker compose up -d`. Empty values
+turn DINO sign-in or the callback off. The DINO compose project must be running first, because
+it creates the `dino-app` network.
 
 The app is a PWA: after the first visit it works offline, and a new deploy is picked up on the
 next visit. Regenerate the PNG icons from `public/icon.svg` with `node scripts/make-icons.cjs`.

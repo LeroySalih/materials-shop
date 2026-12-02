@@ -1,14 +1,25 @@
-# On the VPS: docker compose up -d --build
-# Point the Cloudflare Tunnel's public hostname at http://localhost:8080
+# Builds the game and serves it with nginx (port 8080 inside the container).
+# Deploy: git pull && docker compose up -d --build. Config change (.env): docker compose up -d.
+# The server already runs a Cloudflare tunnel (container "cloudflared") on the external
+# "dino-app" network, so this stack joins that network and the tunnel reaches it as
+# http://materials-shop-web:8080. No second cloudflared is needed.
 services:
-  materials-shop:
+  web:
     build: .
     image: materials-shop:latest
+    container_name: materials-shop-web
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8080:8080"
     environment:
       # Set these in a .env file next to this one (see .env.example).
       DINO_ORIGIN: ${DINO_ORIGIN:-}
       DINO_CLIENT_ID: ${DINO_CLIENT_ID:-material-shop}
       CALLBACK_URL: ${CALLBACK_URL:-}
+    ports:
+      - "127.0.0.1:8081:8080"   # for curl checks on the server only (8080 is taken by mr-salih-web)
+    networks: [dino-app]
+    # The image's own HEALTHCHECK polls /healthz.
+
+networks:
+  dino-app:
+    name: dino-app
+    external: true   # created by the planner compose project, which must be running
