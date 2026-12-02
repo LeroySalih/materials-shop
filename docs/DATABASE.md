@@ -1,7 +1,8 @@
 # The database
 
 The game's API (`server/`) keeps everything shared between devices in one **SQLite** database:
-today the flagged answers, later the class leaderboard and saved games. It uses Node's built-in
+the flagged answers and the class leaderboard (class games, players and their games; deleted
+after 30 days, see [LEADERBOARD.md](LEADERBOARD.md)). It uses Node's built-in
 `node:sqlite`, so the API has no dependencies to install or update.
 
 | What | Where |
@@ -18,6 +19,7 @@ is never exposed to the internet or the tunnel.
 ```bash
 # Look at data (read-only)
 docker compose exec api node query.mjs "SELECT count(*) AS flags FROM flags"
+docker compose exec api node query.mjs "SELECT code, title, created_at FROM sessions ORDER BY created_at DESC LIMIT 10"
 
 # Back up: writes /data/backup-<date-time>.db, a consistent copy even while the game runs
 docker compose exec api node backup.mjs

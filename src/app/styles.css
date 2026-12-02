@@ -166,3 +166,38 @@ input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; accent-
 .flaglist > li.done { border-style: dashed; }
 .flaglist p { margin: 0 0 6px; }
 .flaglist .comments { margin: 0 0 8px; }
+
+/* Class leaderboard */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.classgame { padding: 10px 12px; border-radius: 12px; background: var(--bg); margin: 0 0 12px; }
+.classgame p { margin: 0 0 6px; }
+.joinrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
+.joinrow .field { flex: 1 1 160px; margin: 0; }
+.code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.08em; }
+.sessions { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.sessions li { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.sessions small { color: var(--muted); }
+
+/* The board goes on the classroom screen: big type that scales with the window. */
+.board { max-width: 1200px; margin: 0 auto; padding: 16px 16px 32px; font-size: clamp(16px, 2.2vw, 28px); }
+.board h1 { font-size: 1.6em; margin: 0; }
+.board .hint { font-size: 0.7em; }
+.board-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+.join { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.join .code.big { font-size: 2.4em; font-weight: 800; line-height: 1; color: var(--brand); }
+.board-status { margin: 12px 0; }
+.board-empty { font-size: 1.3em; text-align: center; padding: 1.5em 0; color: var(--muted); }
+.ranks { width: 100%; border-collapse: collapse; background: var(--card); border: 2px solid var(--line); border-radius: 16px; overflow: hidden; }
+.ranks th, .ranks td { padding: 0.35em 0.6em; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ranks thead th { font-size: 0.7em; color: var(--muted); }
+.ranks tbody th { font-weight: 700; }
+.ranks td:first-child { width: 2.5em; font-weight: 800; }
+.ranks .status { font-size: 0.7em; color: var(--muted); }
+.ranks .linkbtn { font-size: 0.6em; color: var(--muted); }
+.ranks tr.top1 td:first-child { color: var(--gold); }
+.ranks tr.top { background: var(--warn-bg); }
+.board-tools { font-size: 16px; }
+.hidden-players { margin-top: 12px; font-size: 16px; }
+@media (max-width: 520px) {
+  .join { align-items: flex-start; text-align: left; }
+}

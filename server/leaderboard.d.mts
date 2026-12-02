@@ -1,0 +1,13 @@
+import type { DatabaseSync } from "node:sqlite";
+export const CODE_ALPHABET: string;
+export const CODE_LENGTH: number;
+export const OPEN_HOURS: number;
+export const GRACE_MINUTES: number;
+export const KEEP_DAYS: number;
+export function newCode(): string;
+export function normaliseCode(raw: unknown): string | null;
+export function parseSettings(raw: unknown): { error: string; settings?: undefined } | { settings: Record<string, unknown>; error?: undefined };
+export function shortName(full: unknown): string;
+export function cleanNickname(raw: unknown): string | null;
+export function parseProgress(raw: unknown, settings: { mode: string }): { error: string; progress?: undefined } | { progress: { money: number; served: number; full: number; finished: boolean }; error?: undefined };
+export function purgeOldSessions(db: DatabaseSync, now?: Date): number;

@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { isStaff } from "../auth/dino";
 import type { Auth } from "../auth/useAuth";
 import { pendingCount } from "../results/callback";
+import { describeSettings, formatCode, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { isAllowedCallbackUrl } from "./config";
 import { CONTENT } from "../content";
 import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
@@ -20,6 +21,11 @@ export function Home({
   defaultCallbackUrl,
   onCallbackUrl,
   sendsResults,
+  membership,
+  joinCode,
+  onJoined,
+  onLeave,
+  onClassGames,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
@@ -33,6 +39,12 @@ export function Home({
   defaultCallbackUrl: string;
   onCallbackUrl: (url: string) => void;
   sendsResults: boolean;
+  membership: Membership | null;
+  /** A code from the game link (?join=CODE). */
+  joinCode: string;
+  onJoined: (m: Membership) => void;
+  onLeave: () => void;
+  onClassGames: () => void;
 }) {
   const id = useId();
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v });
@@ -61,6 +73,7 @@ export function Home({
         </p>
 
         <Account auth={auth} sendsResults={sendsResults} />
+        {auth.config.leaderboard && auth.ready && <ClassGame auth={auth} membership={membership} joinCode={joinCode} onJoined={onJoined} onLeave={onLeave} />}
 
         <form
           className="settings"
@@ -69,6 +82,8 @@ export function Home({
             onStart();
           }}
         >
+          {!membership && (
+            <>
           <fieldset>
             <legend>Game</legend>
             <label className="choice">
@@ -150,9 +165,17 @@ export function Home({
               </label>
             ))}
           </fieldset>
+            </>
+          )}
 
           {auth.user && isStaff(auth.user.roles) && (
-            <TeacherSettings value={callbackUrl} fallback={defaultCallbackUrl} onChange={onCallbackUrl} onFlags={auth.config.flags ? onFlags : null} />
+            <TeacherSettings
+              value={callbackUrl}
+              fallback={defaultCallbackUrl}
+              onChange={onCallbackUrl}
+              onFlags={auth.config.flags ? onFlags : null}
+              onClassGames={auth.config.leaderboard ? onClassGames : null}
+            />
           )}
 
           <div className="row center">
@@ -217,11 +240,13 @@ function TeacherSettings({
   fallback,
   onChange,
   onFlags,
+  onClassGames,
 }: {
   value: string;
   fallback: string;
   onChange: (url: string) => void;
   onFlags: (() => void) | null;
+  onClassGames: (() => void) | null;
 }) {
   const [draft, setDraft] = useState(value);
   const id = useId();
@@ -254,11 +279,123 @@ function TeacherSettings({
               : "Leave empty to send nothing."}
         {pending > 0 ? ` ${pending} result${pending === 1 ? " is" : "s are"} waiting to be sent.` : ""}
       </p>
-      {onFlags && (
-        <button type="button" className="btn ghost" onClick={onFlags}>
-          Flagged answers
-        </button>
-      )}
+      <div className="row">
+        {onClassGames && (
+          <button type="button" className="btn ghost" onClick={onClassGames}>
+            Class leaderboard
+          </button>
+        )}
+        {onFlags && (
+          <button type="button" className="btn ghost" onClick={onFlags}>
+            Flagged answers
+          </button>
+        )}
+      </div>
     </fieldset>
+  );
+}
+
+/** Joining a teacher's class game with a code, or the class game this pupil is in. */
+function ClassGame({
+  auth,
+  membership,
+  joinCode,
+  onJoined,
+  onLeave,
+}: {
+  auth: Auth;
+  membership: Membership | null;
+  joinCode: string;
+  onJoined: (m: Membership) => void;
+  onLeave: () => void;
+}) {
+  const id = useId();
+  const [code, setCode] = useState(joinCode);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [finished, setFinished] = useState(false);
+
+  // Say so when the class game this pupil joined has stopped taking games.
+  useEffect(() => {
+    if (!membership) return setFinished(false);
+    let live = true;
+    getSession(membership.code)
+      .then((s) => live && setFinished(!s.open))
+      .catch((e: { status?: number }) => live && setFinished(e.status === 404));
+    return () => {
+      live = false;
+    };
+  }, [membership]);
+
+  if (membership) {
+    return (
+      <div className="classgame" role="group" aria-labelledby={`${id}-in`}>
+        <p id={`${id}-in`}>
+          <b>Class game{membership.title ? `: ${membership.title}` : ""}</b> (code {formatCode(membership.code)}). You're on the
+          leaderboard as <b>{membership.name}</b>.
+        </p>
+        <p className="hint">Your teacher has set the game: {describeSettings(membership.settings)}.</p>
+        {finished && (
+          <p className="notice" role="status">
+            This class game has finished, so new games won't go on its leaderboard.
+          </p>
+        )}
+        <button type="button" className="btn ghost" onClick={onLeave}>
+          Leave the class game
+        </button>
+      </div>
+    );
+  }
+
+  const signedIn = Boolean(auth.user);
+  const join = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const dinoToken = signedIn ? await auth.dinoToken() : null;
+      if (signedIn && !dinoToken) throw new Error("Your DINO sign-in has ended. Sign in again, or sign out and join as a guest.");
+      onJoined(await joinSession(code, signedIn ? { dinoToken } : { name }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't join.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="classgame"
+      aria-labelledby={`${id}-h`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void join();
+      }}
+    >
+      <p id={`${id}-h`}>
+        <b>Playing in class?</b> Type the code from the board to join your class leaderboard.
+      </p>
+      <div className="joinrow">
+        <label className="field">
+          Class code
+          <input value={code} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={9} onChange={(e) => setCode(e.target.value)} />
+        </label>
+        {!signedIn && (
+          <label className="field">
+            Your name on the board
+            <input value={name} maxLength={20} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+          </label>
+        )}
+        <button type="submit" className="btn" disabled={busy || code.trim().length < 6 || (!signedIn && !name.trim())}>
+          {busy ? "Joining…" : "Join"}
+        </button>
+      </div>
+      {!signedIn && <p className="hint small">Use your first name, or a nickname your teacher will recognise.</p>}
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

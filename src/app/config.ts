@@ -10,16 +10,18 @@ export interface AppConfig {
   callbackUrl: string;
   /** Whether this deployment runs the flags service at /api/flags (pupils can flag answers). */
   flags: boolean;
+  /** Whether this deployment runs the class leaderboard at /api/sessions (join codes, the teacher's board). */
+  leaderboard: boolean;
 }
 
-export const DEFAULT_CONFIG: AppConfig = { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "", flags: false };
+export const DEFAULT_CONFIG: AppConfig = { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "", flags: false, leaderboard: false };
 
 const trimSlash = (s: string) => s.replace(/\/+$/, "");
 
 export function parseConfig(raw: unknown): AppConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const str = (k: "dinoOrigin" | "dinoClientId" | "callbackUrl") => (typeof r[k] === "string" ? (r[k] as string).trim() : DEFAULT_CONFIG[k]);
-  return { dinoOrigin: trimSlash(str("dinoOrigin")), dinoClientId: str("dinoClientId") || DEFAULT_CONFIG.dinoClientId, callbackUrl: str("callbackUrl"), flags: r.flags === true };
+  return { dinoOrigin: trimSlash(str("dinoOrigin")), dinoClientId: str("dinoClientId") || DEFAULT_CONFIG.dinoClientId, callbackUrl: str("callbackUrl"), flags: r.flags === true, leaderboard: r.leaderboard === true };
 }
 
 export async function loadConfig(): Promise<AppConfig> {

@@ -3,11 +3,12 @@ import { DEFAULT_CONFIG, isAllowedCallbackUrl, parseConfig } from "./config";
 
 describe("parseConfig", () => {
   it("trims values and the origin's trailing slash", () => {
-    expect(parseConfig({ dinoOrigin: " https://dino.example.org/ ", callbackUrl: "https://r.example.org/x", flags: true })).toEqual({
+    expect(parseConfig({ dinoOrigin: " https://dino.example.org/ ", callbackUrl: "https://r.example.org/x", flags: true, leaderboard: true })).toEqual({
       dinoOrigin: "https://dino.example.org",
       dinoClientId: "materials_shop",
       callbackUrl: "https://r.example.org/x",
       flags: true,
+      leaderboard: true,
     });
   });
 

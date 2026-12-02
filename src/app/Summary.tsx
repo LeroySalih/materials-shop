@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { CONTENT } from "../content";
 import { START_STARS, type GameSummary } from "../engine/game";
 import type { SendOutcome } from "../results/callback";
+import { ordinal, type ReportResult } from "../results/leaderboard";
 import { Scene } from "./Scene";
 
 const SENT_TEXT: Record<SendOutcome | "sending", string> = {
@@ -18,12 +19,14 @@ export function Summary({
   summary,
   newBest,
   sent,
+  classResult = null,
   onAgain,
   onHome,
 }: {
   summary: GameSummary;
   newBest: boolean;
   sent: SendOutcome | "sending" | null;
+  classResult?: ReportResult | "sending" | null;
   onAgain: () => void;
   onHome: () => void;
 }) {
@@ -70,6 +73,17 @@ export function Summary({
         {sent && (
           <p className={`sent ${sent}`} role="status">
             {SENT_TEXT[sent]}
+          </p>
+        )}
+        {classResult && (
+          <p className={`sent ${classResult === "sending" ? "" : classResult.ok ? "sent" : "rejected"}`} role="status">
+            {classResult === "sending"
+              ? "Sending your score to the class leaderboard…"
+              : !classResult.ok
+                ? `Your score couldn't go on the class leaderboard: ${classResult.error}`
+                : classResult.rank
+                  ? `You're ${ordinal(classResult.rank)} of ${classResult.of} on the class leaderboard.`
+                  : "Your score is on the class leaderboard."}
           </p>
         )}
         {newBest && (

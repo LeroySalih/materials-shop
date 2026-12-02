@@ -9,7 +9,8 @@ Pupils can sign in with DINO or play as guests. When a game ends it can be sent 
 server, secured by a token (the pupil's DINO token, or a startup token in the game link).
 See [docs/DINO-LOGIN.md](docs/DINO-LOGIN.md) and [docs/CALLBACK.md](docs/CALLBACK.md).
 Pupils can flag an answer they think is wrong; teachers see every flag in one list
-([docs/FLAGS.md](docs/FLAGS.md)).
+([docs/FLAGS.md](docs/FLAGS.md)). A teacher can start a class game with a join code and put a live
+leaderboard on the classroom screen ([docs/LEADERBOARD.md](docs/LEADERBOARD.md)).
 
 ## Layout
 
@@ -21,8 +22,8 @@ Pupils can flag an answer they think is wrong; teachers see every flag in one li
 | `src/app/` | The React app: screens, shop scene, device storage, runtime config. |
 | `src/auth/` | DINO sign-in (OAuth 2 + PKCE). |
 | `src/results/` | The completion callback, startup token and retry queue. |
-| `server/` | The game's API and its SQLite database: flagged answers now, leaderboard and saved games later (plain Node, no dependencies). |
-| `docs/` | DINO setup, the callback format, flagged answers, the database. |
+| `server/` | The game's API and its SQLite database: flagged answers and the class leaderboard (plain Node, no dependencies). |
+| `docs/` | DINO setup, the callback format, flagged answers, the class leaderboard, the database. |
 | `tests/e2e/` | Playwright end-to-end and accessibility (axe) tests, desktop and phone. |
 | `tests/parity.test.ts` | Proves the engine and content give the prototype's exact results. |
 | `prototype/materials-shop.html` | The original single-file prototype, kept for reference. |
@@ -59,7 +60,7 @@ First time:
 
 ```bash
 git clone https://github.com/LeroySalih/materials-shop.git && cd materials-shop
-cp .env.example .env   # set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL
+cp .env.example .env   # set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL (FLAGS, LEADERBOARD default on)
 docker compose up -d --build
 curl -s http://127.0.0.1:8081/healthz   # ok
 curl -s http://127.0.0.1:8081/api/health   # {"ok":true} (the API and its database)
@@ -75,7 +76,10 @@ turn DINO sign-in or the callback off. The DINO compose project must be running 
 it creates the `dino-app` network.
 
 The stack has two containers: `materials-shop-web` (nginx: the game, and `/api/` passed on) and
-`materials-shop-api` (Node + SQLite). The database lives in the `api-data` volume; see
+`materials-shop-api` (Node + SQLite: flags and the class leaderboard). Nothing new goes on the
+tunnel for the leaderboard: pupils and the teacher's board reach it through `/api/` on the game's
+own hostname. An update that changes `server/` rebuilds both images with the same
+`git pull && docker compose up -d --build`; the database schema upgrades itself when the API starts. The database lives in the `api-data` volume; see
 [docs/DATABASE.md](docs/DATABASE.md) for backups. Never use `docker compose down -v`.
 
 The app is a PWA: after the first visit it works offline, and a new deploy is picked up on the

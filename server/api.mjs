@@ -1,9 +1,10 @@
 // The game's API: plain Node and its built-in SQLite (db.mjs), no dependencies.
-// Today it holds flagged answers; the leaderboard and saved games will live here too.
+// It holds flagged answers and the class leaderboard (leaderboard.mjs, docs/LEADERBOARD.md).
 //
 //   POST /api/flags                 anyone (guests too); rate-limited per address
 //   GET  /api/flags                 teachers: Bearer DINO token with the teacher or admin role
 //   POST /api/flags/<id>/checked    teachers: marks a flag as checked ({"checked": false} undoes it)
+//   /api/sessions…                  the class leaderboard: see leaderboard.mjs
 //
 // Run: node server/api.mjs   (env: PORT=3000, DATA_DIR=/data, DINO_ORIGIN=https://dino…)
 import { createServer } from "node:http";
@@ -12,6 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openDb } from "./db.mjs";
+import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
@@ -43,8 +45,8 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
      FROM flags ORDER BY at DESC LIMIT 5000`,
   );
   const checkFlag = db.prepare("UPDATE flags SET checked_at = ? WHERE id = ?");
-  const hits = new Map(); // address -> timestamps this hour
-  const staffCache = new Map(); // token hash -> { ok, until }
+  const hits = new Map(); // "<bucket>:<address>" -> timestamps this hour
+  const userCache = new Map(); // token hash -> { user, until }
 
   const send = (res, status, body) => {
     res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -66,36 +68,46 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
     }
   }
 
-  function limited(address) {
+  /** True when `key` (a bucket and an address) has gone over `max` requests this hour. */
+  function limited(key, max = RATE_LIMIT) {
     const t = now().getTime();
-    const recent = (hits.get(address) ?? []).filter((x) => t - x < 3_600_000);
+    const recent = (hits.get(key) ?? []).filter((x) => t - x < 3_600_000);
     recent.push(t);
-    hits.set(address, recent);
+    hits.set(key, recent);
     if (hits.size > 10_000) hits.clear();
-    return recent.length > RATE_LIMIT;
+    return recent.length > max;
   }
 
-  /** True when the bearer token belongs to a DINO teacher or admin (checked with DINO's userinfo). */
-  async function isStaff(req) {
+  /**
+   * The DINO user the bearer token belongs to, checked with DINO's userinfo: { sub, name, staff },
+   * or null. Cached for a minute per token, so a board refreshing every few seconds costs DINO little.
+   */
+  async function dinoUser(req) {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
-    if (!m || !dinoOrigin) return false;
+    if (!m || !dinoOrigin) return null;
     const key = createHash("sha256").update(m[1]).digest("hex");
-    const hit = staffCache.get(key);
-    if (hit && hit.until > Date.now()) return hit.ok;
-    let ok = false;
+    const hit = userCache.get(key);
+    if (hit && hit.until > Date.now()) return hit.user;
+    let user = null;
     try {
       const r = await fetchImpl(`${dinoOrigin}/oauth/userinfo`, { headers: { Authorization: `Bearer ${m[1]}` } });
       if (r.ok) {
         const u = await r.json();
-        ok = Array.isArray(u.roles) && u.roles.some((x) => STAFF.includes(x));
+        if (typeof u.sub === "string" && u.sub) {
+          const roles = Array.isArray(u.roles) ? u.roles : [];
+          user = { sub: u.sub, name: typeof u.name === "string" ? u.name : "", staff: roles.some((x) => STAFF.includes(x)) };
+        }
       }
     } catch {
-      ok = false;
+      user = null;
     }
-    staffCache.set(key, { ok, until: Date.now() + 60_000 });
-    if (staffCache.size > 1000) staffCache.clear();
-    return ok;
+    userCache.set(key, { user, until: Date.now() + 60_000 });
+    if (userCache.size > 1000) userCache.clear();
+    return user;
   }
+  const isStaff = async (req) => Boolean((await dinoUser(req))?.staff);
+
+  const leaderboard = createLeaderboard(db, { send, readBody, dinoUser, limited, now });
 
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://x");
@@ -107,7 +119,7 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
 
     if (path === "/api/flags" && req.method === "POST") {
       const address = String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
-      if (limited(address)) return send(res, 429, { error: "Too many flags. Try again later." });
+      if (limited(`flag:${address}`)) return send(res, 429, { error: "Too many flags. Try again later." });
       const parsed = parseFlag(await readBody(req));
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const flag = { id: randomUUID(), at: now().toISOString(), ...parsed.flag };
@@ -130,6 +142,11 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
       return send(res, 200, { id: m[1], checked });
     }
 
+    if (path.startsWith("/api/sessions")) {
+      const handled = await leaderboard(req, res, path);
+      if (handled !== null) return handled;
+    }
+
     return send(res, 404, { error: "Not found." });
   }
 
@@ -143,6 +160,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, "materials-shop.db");
   const db = openDb(file);
+  purgeOldSessions(db);
+  setInterval(() => purgeOldSessions(db), 6 * 3_600_000).unref();
   const port = Number(process.env.PORT ?? 3000);
   const dinoOrigin = (process.env.DINO_ORIGIN ?? "").replace(/\/+$/, "");
   const server = createApiServer({ db, dinoOrigin }).listen(port, () => {

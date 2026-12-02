@@ -19,6 +19,42 @@ const MIGRATIONS = [
    );
    CREATE INDEX flags_answer ON flags (job_id, mat_id, prop_id);
    CREATE INDEX flags_at ON flags (at);`,
+
+  // 2: class leaderboard. A teacher's session has a join code; each pupil who joins is a player,
+  // and each game a player starts in the session is a play. Deleted 30 days after the session starts.
+  `CREATE TABLE sessions (
+     id          TEXT PRIMARY KEY,
+     code        TEXT NOT NULL UNIQUE,
+     owner_sub   TEXT NOT NULL,
+     title       TEXT NOT NULL DEFAULT '',
+     settings    TEXT NOT NULL,
+     created_at  TEXT NOT NULL,
+     closes_at   TEXT NOT NULL,
+     closed_at   TEXT
+   );
+   CREATE INDEX sessions_owner ON sessions (owner_sub, created_at);
+   CREATE TABLE players (
+     id          TEXT PRIMARY KEY,
+     session_id  TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+     token_hash  TEXT NOT NULL,
+     dino_sub    TEXT,
+     name        TEXT NOT NULL,
+     joined_at   TEXT NOT NULL,
+     hidden      INTEGER NOT NULL DEFAULT 0,
+     UNIQUE (session_id, dino_sub)
+   );
+   CREATE INDEX players_session ON players (session_id);
+   CREATE TABLE plays (
+     player_id   TEXT NOT NULL REFERENCES players (id) ON DELETE CASCADE,
+     game_id     TEXT NOT NULL,
+     started_at  TEXT NOT NULL,
+     updated_at  TEXT NOT NULL,
+     money       INTEGER NOT NULL DEFAULT 0,
+     served      INTEGER NOT NULL DEFAULT 0,
+     full        INTEGER NOT NULL DEFAULT 0,
+     finished    INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (player_id, game_id)
+   );`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

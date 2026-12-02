@@ -1,0 +1,178 @@
+// The class leaderboard (docs/LEADERBOARD.md): talks to /api/sessions on this site's own API.
+// A pupil who joins with a code keeps their place in sessionStorage, so it ends when the tab closes,
+// like DINO sign-in.
+import { CONTENT } from "../content";
+import { DIFFICULTY, type Settings } from "../engine/game";
+
+export const SESSIONS_PATH = "/api/sessions";
+
+export interface ClassSession {
+  code: string;
+  title: string;
+  settings: Settings;
+  /** Takes new pupils and games. */
+  open: boolean;
+  createdAt: string;
+  closesAt: string;
+  /** In a teacher's list only. */
+  players?: number;
+}
+
+export interface BoardPlayer {
+  id: string;
+  name: string;
+  hidden: boolean;
+  /** Null until they have a score, or when hidden. */
+  rank: number | null;
+  money: number | null;
+  served: number | null;
+  full: number | null;
+  games: number;
+  playing: boolean;
+  finished: boolean;
+}
+
+export interface Board {
+  session: ClassSession;
+  players: BoardPlayer[];
+}
+
+/** A pupil's place in a class game on this device. */
+export interface Membership {
+  code: string;
+  title: string;
+  settings: Settings;
+  playerId: string;
+  playerToken: string;
+  name: string;
+}
+
+export interface Progress {
+  money: number;
+  served: number;
+  full: number;
+  finished: boolean;
+}
+
+export type ReportResult = { ok: true; rank: number | null; of: number } | { ok: false; error: string };
+
+const KEY = "materials-shop.class";
+
+export function loadMembership(): Membership | null {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as Membership | null;
+    return m && typeof m.playerToken === "string" && m.settings ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMembership(m: Membership | null): void {
+  try {
+    if (m) sessionStorage.setItem(KEY, JSON.stringify(m));
+    else sessionStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Codes look like "K7Q-M2X" on screen; pupils may type them any way. */
+export function normaliseCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+export const formatCode = (code: string) => (code.length === 6 ? `${code.slice(0, 3)}-${code.slice(3)}` : code);
+
+/** "A day in the shop · Standard · All topics". */
+export function describeSettings(s: Settings): string {
+  const mode = s.mode === "day" ? "A day in the shop" : `Against the clock, ${s.minutes} minute${s.minutes === 1 ? "" : "s"}`;
+  const topics = s.categories.length === 0 ? "All topics" : CONTENT.categories.filter((c) => s.categories.includes(c.id)).map((c) => c.name).join(", ");
+  return [mode, DIFFICULTY[s.difficulty].label, topics, s.pastPapersOnly ? "Past-paper customers only" : null].filter(Boolean).join(" · ");
+}
+
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${suffix}`;
+}
+
+async function request<T>(path: string, init: RequestInit & { token?: string | null; body?: string } = {}, fetchImpl: typeof fetch = fetch): Promise<T> {
+  const { token, ...rest } = init;
+  let res: Response;
+  try {
+    res = await fetchImpl(path, {
+      ...rest,
+      cache: "no-store",
+      headers: { ...(rest.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+  } catch {
+    throw new Error("Couldn't reach the game's server. Check you're online.");
+  }
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw Object.assign(new Error(body.error ?? `Something went wrong (${res.status}).`), { status: res.status });
+  return body as T;
+}
+
+const at = (code: string) => `${SESSIONS_PATH}/${encodeURIComponent(code)}`;
+
+export const startSession = (token: string, settings: Settings, title: string, f?: typeof fetch) =>
+  request<ClassSession>(SESSIONS_PATH, { method: "POST", token, body: JSON.stringify({ settings, title }) }, f);
+
+export const listSessions = async (token: string, f?: typeof fetch) => (await request<{ sessions: ClassSession[] }>(SESSIONS_PATH, { token }, f)).sessions;
+
+export const getSession = (code: string, f?: typeof fetch) => request<ClassSession>(at(code), {}, f);
+
+export const getBoard = (token: string, code: string, f?: typeof fetch) => request<Board>(`${at(code)}/board`, { token }, f);
+
+export const setOpen = (token: string, code: string, open: boolean, f?: typeof fetch) =>
+  request<ClassSession>(`${at(code)}/open`, { method: "POST", token, body: JSON.stringify({ open }) }, f);
+
+export const setHidden = (token: string, code: string, playerId: string, hidden: boolean, f?: typeof fetch) =>
+  request<unknown>(`${at(code)}/players/${playerId}/hidden`, { method: "POST", token, body: JSON.stringify({ hidden }) }, f);
+
+/** Joins with a DINO token (the board shows the pupil's first name and initial) or as a guest with a name. */
+export async function joinSession(code: string, opts: { dinoToken?: string | null; name?: string }, f?: typeof fetch): Promise<Membership> {
+  const r = await request<{ playerId: string; playerToken: string; name: string; session: ClassSession }>(
+    `${at(normaliseCode(code))}/join`,
+    { method: "POST", token: opts.dinoToken, body: JSON.stringify(opts.name ? { name: opts.name } : {}) },
+    f,
+  );
+  return { code: r.session.code, title: r.session.title, settings: r.session.settings, playerId: r.playerId, playerToken: r.playerToken, name: r.name };
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Sends one game's progress to the class leaderboard as it goes. Reports go one at a time and only
+ * the newest matters, so a report that is overtaken is dropped. Network failures are retried a few times.
+ */
+export function createReporter(m: Membership, gameId: string, fetchImpl: typeof fetch = fetch, retryMs = 1000) {
+  let latest: Progress | null = null;
+  let chain: Promise<unknown> = Promise.resolve();
+  const url = `${at(m.code)}/players/${m.playerId}/plays/${gameId}`;
+
+  async function post(p: Progress): Promise<ReportResult | null> {
+    for (let attempt = 0; ; attempt++) {
+      if (latest !== p) return null;
+      try {
+        const r = await request<{ rank: number | null; of: number }>(url, { method: "POST", token: m.playerToken, body: JSON.stringify(p), keepalive: true }, fetchImpl);
+        return { ok: true, rank: r.rank, of: r.of };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        const retry = (status === undefined || status >= 500 || status === 429) && attempt < 3;
+        if (!retry) return { ok: false, error: e instanceof Error ? e.message : "Couldn't send." };
+        await wait(retryMs * 3 ** attempt);
+      }
+    }
+  }
+
+  return {
+    /** Resolves with the result, or null when a newer report overtook this one. */
+    send(p: Progress): Promise<ReportResult | null> {
+      latest = p;
+      const next = chain.then(() => post(p));
+      chain = next;
+      return next;
+    },
+  };
+}
