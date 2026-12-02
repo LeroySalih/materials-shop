@@ -1,0 +1,491 @@
+[
+  {
+    "id": "oak",
+    "name": "Oak",
+    "cat": "timber",
+    "sub": "Hardwood",
+    "color": "#a67c3d",
+    "props": [
+      "hardness",
+      "toughness",
+      "durability",
+      "strength",
+      "weather-resistance"
+    ]
+  },
+  {
+    "id": "mahogany",
+    "name": "Mahogany",
+    "cat": "timber",
+    "sub": "Hardwood",
+    "color": "#7a3b24",
+    "props": [
+      "hardness",
+      "durability",
+      "weather-resistance",
+      "smooth-finish",
+      "toughness"
+    ]
+  },
+  {
+    "id": "beech",
+    "name": "Beech",
+    "cat": "timber",
+    "sub": "Hardwood",
+    "color": "#d9b27c",
+    "props": [
+      "hardness",
+      "toughness",
+      "strength",
+      "smooth-finish",
+      "durability",
+      "hygienic"
+    ]
+  },
+  {
+    "id": "balsa",
+    "name": "Balsa",
+    "cat": "timber",
+    "sub": "Hardwood",
+    "color": "#f0dcae",
+    "props": [
+      "lightweight",
+      "easy-to-work",
+      "softness"
+    ]
+  },
+  {
+    "id": "pine",
+    "name": "Pine",
+    "cat": "timber",
+    "sub": "Softwood",
+    "color": "#e2bb77",
+    "props": [
+      "low-cost",
+      "easy-to-work"
+    ]
+  },
+  {
+    "id": "cedar",
+    "name": "Cedar",
+    "cat": "timber",
+    "sub": "Softwood",
+    "color": "#c4793f",
+    "props": [
+      "weather-resistance",
+      "durability",
+      "lightweight",
+      "easy-to-work",
+      "waterproof"
+    ]
+  },
+  {
+    "id": "plywood",
+    "name": "Plywood",
+    "cat": "timber",
+    "sub": "Manufactured",
+    "color": "#d6a95f",
+    "props": [
+      "strength",
+      "stable-flat",
+      "toughness",
+      "flexibility",
+      "waterproof"
+    ]
+  },
+  {
+    "id": "mdf",
+    "name": "MDF",
+    "cat": "timber",
+    "sub": "Manufactured",
+    "color": "#b08a5e",
+    "props": [
+      "smooth-finish",
+      "stable-flat",
+      "low-cost",
+      "easy-to-work"
+    ]
+  },
+  {
+    "id": "mild-steel",
+    "name": "Mild steel",
+    "cat": "metal",
+    "sub": "Ferrous",
+    "color": "#6d7378",
+    "props": [
+      "toughness",
+      "malleability",
+      "ductility",
+      "strength",
+      "low-cost"
+    ]
+  },
+  {
+    "id": "stainless-steel",
+    "name": "Stainless steel",
+    "cat": "metal",
+    "sub": "Ferrous",
+    "color": "#b9c1c7",
+    "props": [
+      "corrosion-resistance",
+      "hardness",
+      "durability",
+      "strength",
+      "toughness",
+      "waterproof",
+      "hygienic"
+    ]
+  },
+  {
+    "id": "cast-iron",
+    "name": "Cast iron",
+    "cat": "metal",
+    "sub": "Ferrous",
+    "color": "#3b3f44",
+    "props": [
+      "hardness",
+      "durability",
+      "heat-conductor"
+    ]
+  },
+  {
+    "id": "aluminium",
+    "name": "Aluminium",
+    "cat": "metal",
+    "sub": "Non-ferrous",
+    "color": "#d3d8dc",
+    "props": [
+      "lightweight",
+      "corrosion-resistance",
+      "malleability",
+      "ductility",
+      "heat-conductor",
+      "electrical-conductor",
+      "waterproof",
+      "hygienic"
+    ]
+  },
+  {
+    "id": "copper",
+    "name": "Copper",
+    "cat": "metal",
+    "sub": "Non-ferrous",
+    "color": "#c4733b",
+    "props": [
+      "electrical-conductor",
+      "heat-conductor",
+      "malleability",
+      "ductility",
+      "corrosion-resistance",
+      "waterproof",
+      "strength"
+    ]
+  },
+  {
+    "id": "brass",
+    "name": "Brass",
+    "cat": "metal",
+    "sub": "Non-ferrous",
+    "color": "#d4af37",
+    "props": [
+      "corrosion-resistance",
+      "hardness",
+      "durability",
+      "electrical-conductor",
+      "malleability"
+    ]
+  },
+  {
+    "id": "acrylic",
+    "name": "Acrylic",
+    "cat": "polymer",
+    "sub": "Thermoforming",
+    "color": "#9fd8ee",
+    "props": [
+      "transparent",
+      "weather-resistance",
+      "heat-insulator",
+      "electrical-insulator",
+      "hardness",
+      "smooth-finish",
+      "waterproof",
+      "toughness",
+      "durability"
+    ]
+  },
+  {
+    "id": "hips",
+    "name": "HIPS",
+    "cat": "polymer",
+    "sub": "Thermoforming",
+    "color": "#f2f2ee",
+    "props": [
+      "toughness",
+      "easy-to-mould",
+      "low-cost",
+      "lightweight",
+      "electrical-insulator",
+      "heat-insulator",
+      "waterproof",
+      "hygienic"
+    ]
+  },
+  {
+    "id": "biopol",
+    "name": "Biopol",
+    "cat": "polymer",
+    "sub": "Thermoforming",
+    "color": "#9ec27a",
+    "props": [
+      "biodegradability",
+      "easy-to-mould"
+    ]
+  },
+  {
+    "id": "polyester-resin",
+    "name": "Polyester resin",
+    "cat": "polymer",
+    "sub": "Thermosetting",
+    "color": "#e6c46d",
+    "props": [
+      "hardness",
+      "weather-resistance",
+      "electrical-insulator",
+      "heat-insulator",
+      "rigidity"
+    ]
+  },
+  {
+    "id": "urea-formaldehyde",
+    "name": "Urea formaldehyde",
+    "cat": "polymer",
+    "sub": "Thermosetting",
+    "color": "#efe6d2",
+    "props": [
+      "heat-insulator",
+      "electrical-insulator",
+      "hardness",
+      "durability",
+      "rigidity",
+      "hygienic"
+    ]
+  },
+  {
+    "id": "wool",
+    "name": "Wool",
+    "cat": "textile",
+    "sub": "Natural fibre",
+    "color": "#e8dcc4",
+    "props": [
+      "heat-insulator",
+      "absorbency",
+      "elasticity",
+      "resilience",
+      "biodegradability",
+      "softness",
+      "breathable"
+    ]
+  },
+  {
+    "id": "cotton",
+    "name": "Cotton",
+    "cat": "textile",
+    "sub": "Natural fibre",
+    "color": "#f7f4ec",
+    "props": [
+      "absorbency",
+      "biodegradability",
+      "low-cost",
+      "durability",
+      "softness",
+      "breathable"
+    ]
+  },
+  {
+    "id": "polyester",
+    "name": "Polyester",
+    "cat": "textile",
+    "sub": "Synthetic fibre",
+    "color": "#7aa6d6",
+    "props": [
+      "durability",
+      "resilience",
+      "strength",
+      "low-cost",
+      "waterproof",
+      "crease-resistance"
+    ]
+  },
+  {
+    "id": "acrylic-fibre",
+    "name": "Acrylic fibre",
+    "cat": "textile",
+    "sub": "Synthetic fibre",
+    "color": "#e58fa8",
+    "props": [
+      "heat-insulator",
+      "lightweight",
+      "low-cost",
+      "resilience"
+    ]
+  },
+  {
+    "id": "calico",
+    "name": "Calico",
+    "cat": "textile",
+    "sub": "Woven (plain)",
+    "color": "#e9dfc7",
+    "props": [
+      "low-cost",
+      "absorbency",
+      "biodegradability"
+    ]
+  },
+  {
+    "id": "denim",
+    "name": "Denim",
+    "cat": "textile",
+    "sub": "Woven (twill)",
+    "color": "#3d5a8a",
+    "props": [
+      "durability",
+      "strength"
+    ]
+  },
+  {
+    "id": "felted-wool",
+    "name": "Felted wool",
+    "cat": "textile",
+    "sub": "Non-woven",
+    "color": "#b9a487",
+    "props": [
+      "heat-insulator",
+      "absorbency",
+      "biodegradability",
+      "softness",
+      "breathable"
+    ]
+  },
+  {
+    "id": "bonded-fibres",
+    "name": "Bonded fibres",
+    "cat": "textile",
+    "sub": "Non-woven",
+    "color": "#f4f4f4",
+    "props": [
+      "low-cost",
+      "lightweight",
+      "absorbency"
+    ]
+  },
+  {
+    "id": "weft-knit",
+    "name": "Weft-knitted fabric",
+    "cat": "textile",
+    "sub": "Knitted",
+    "color": "#d98c5f",
+    "props": [
+      "elasticity",
+      "flexibility"
+    ]
+  },
+  {
+    "id": "warp-knit",
+    "name": "Warp-knitted fabric",
+    "cat": "textile",
+    "sub": "Knitted",
+    "color": "#8fb8a0",
+    "props": [
+      "durability",
+      "resilience"
+    ]
+  },
+  {
+    "id": "copier-paper",
+    "name": "Copier paper",
+    "cat": "paper",
+    "sub": "Paper",
+    "color": "#ffffff",
+    "props": [
+      "printability",
+      "low-cost",
+      "flexibility",
+      "smooth-finish",
+      "biodegradability"
+    ]
+  },
+  {
+    "id": "cartridge-paper",
+    "name": "Cartridge paper",
+    "cat": "paper",
+    "sub": "Paper",
+    "color": "#f6efd8",
+    "props": [
+      "absorbency",
+      "strength",
+      "flexibility",
+      "biodegradability",
+      "opaque",
+      "textured-surface"
+    ]
+  },
+  {
+    "id": "tracing-paper",
+    "name": "Tracing paper",
+    "cat": "paper",
+    "sub": "Paper",
+    "color": "#e5ebef",
+    "props": [
+      "transparent",
+      "flexibility",
+      "biodegradability",
+      "smooth-finish"
+    ]
+  },
+  {
+    "id": "folding-boxboard",
+    "name": "Folding boxboard",
+    "cat": "paper",
+    "sub": "Board",
+    "color": "#ece2c8",
+    "props": [
+      "printability",
+      "smooth-finish",
+      "lightweight",
+      "flexibility",
+      "biodegradability",
+      "rigidity",
+      "hygienic"
+    ]
+  },
+  {
+    "id": "corrugated-board",
+    "name": "Corrugated board",
+    "cat": "paper",
+    "sub": "Board",
+    "color": "#c9a06a",
+    "props": [
+      "strength",
+      "lightweight",
+      "toughness",
+      "heat-insulator",
+      "biodegradability",
+      "hygienic"
+    ]
+  },
+  {
+    "id": "solid-white-board",
+    "name": "Solid white board",
+    "cat": "paper",
+    "sub": "Board",
+    "color": "#fbfbfb",
+    "props": [
+      "printability",
+      "smooth-finish",
+      "strength",
+      "biodegradability",
+      "rigidity",
+      "hygienic"
+    ]
+  }
+]

@@ -1,0 +1,1389 @@
+[
+  {
+    "id": "bench",
+    "customer": "Mrs Patel",
+    "text": "I'm building a garden bench that has to stay outside all year round.",
+    "needs": [
+      "weather-resistance",
+      "durability"
+    ],
+    "good": [
+      "oak",
+      "cedar"
+    ],
+    "ok": [
+      "mahogany"
+    ],
+    "bad": [
+      "mdf",
+      "balsa"
+    ],
+    "why": {
+      "mdf": "MDF swells and breaks down when it gets wet."
+    }
+  },
+  {
+    "id": "model-plane",
+    "customer": "Tom",
+    "text": "I need wood for a model aeroplane. It has to be light and easy to cut.",
+    "needs": [
+      "lightweight",
+      "easy-to-work"
+    ],
+    "good": [
+      "balsa"
+    ],
+    "ok": [
+      "cedar"
+    ],
+    "bad": [
+      "oak",
+      "cast-iron"
+    ]
+  },
+  {
+    "id": "toy-blocks",
+    "customer": "Ms Ahmed",
+    "text": "I'm making toy blocks for toddlers. They'll be dropped, chewed and bashed about.",
+    "needs": [
+      "hardness",
+      "toughness",
+      "smooth-finish"
+    ],
+    "good": [
+      "beech"
+    ],
+    "ok": [
+      "oak"
+    ],
+    "bad": [
+      "balsa",
+      "mdf"
+    ],
+    "why": {
+      "balsa": "Balsa is far too soft and would dent and splinter."
+    }
+  },
+  {
+    "id": "cupboard-doors",
+    "customer": "Dave the decorator",
+    "text": "I need cheap, smooth kitchen cupboard doors that I'm going to paint.",
+    "needs": [
+      "smooth-finish",
+      "low-cost",
+      "stable-flat"
+    ],
+    "good": [
+      "mdf"
+    ],
+    "ok": [
+      "plywood"
+    ],
+    "bad": [
+      "oak",
+      "balsa"
+    ]
+  },
+  {
+    "id": "wardrobe-panel",
+    "customer": "Mr Lopez",
+    "text": "I want a strong, flat panel for the back and base of a wardrobe.",
+    "needs": [
+      "strength",
+      "stable-flat"
+    ],
+    "good": [
+      "plywood"
+    ],
+    "ok": [
+      "mdf"
+    ],
+    "bad": [
+      "balsa",
+      "pine"
+    ]
+  },
+  {
+    "id": "cheap-shelf",
+    "customer": "Priya",
+    "text": "I'm a student and need cheap wood for a bookshelf I can cut myself.",
+    "needs": [
+      "low-cost",
+      "easy-to-work"
+    ],
+    "good": [
+      "pine",
+      "mdf"
+    ],
+    "ok": [],
+    "bad": [
+      "mahogany",
+      "oak"
+    ]
+  },
+  {
+    "id": "dining-table",
+    "customer": "Lady Harrington",
+    "text": "I'd like a luxury dining table with a hard, hard-wearing, beautiful finish.",
+    "needs": [
+      "hardness",
+      "durability",
+      "smooth-finish"
+    ],
+    "good": [
+      "mahogany",
+      "oak",
+      "beech"
+    ],
+    "ok": [],
+    "bad": [
+      "pine",
+      "balsa"
+    ]
+  },
+  {
+    "id": "shed-cladding",
+    "customer": "Mr Okafor",
+    "text": "My garden shed needs light cladding that resists rain and rot.",
+    "needs": [
+      "weather-resistance",
+      "durability",
+      "lightweight"
+    ],
+    "good": [
+      "cedar"
+    ],
+    "ok": [
+      "oak"
+    ],
+    "bad": [
+      "mdf",
+      "pine"
+    ],
+    "why": {
+      "pine": "Untreated pine will rot outdoors without regular treatment."
+    }
+  },
+  {
+    "id": "pan-base",
+    "customer": "Chef Marco",
+    "text": "I need metal for the base of a pan so heat spreads quickly to the food.",
+    "needs": [
+      "heat-conductor"
+    ],
+    "good": [
+      "copper",
+      "aluminium"
+    ],
+    "ok": [
+      "cast-iron"
+    ],
+    "bad": [
+      "acrylic",
+      "pine"
+    ]
+  },
+  {
+    "id": "car-panel",
+    "customer": "Gary",
+    "text": "I'm pressing car body panels. The metal must be cheap and shape easily under the press.",
+    "needs": [
+      "malleability",
+      "low-cost",
+      "strength"
+    ],
+    "good": [
+      "mild-steel"
+    ],
+    "ok": [
+      "aluminium"
+    ],
+    "bad": [
+      "cast-iron",
+      "brass"
+    ],
+    "why": {
+      "cast-iron": "Cast iron is hard but brittle, so it would crack when pressed."
+    }
+  },
+  {
+    "id": "cable",
+    "customer": "Sparky Sue",
+    "text": "I need metal to draw into wire for electrical cables.",
+    "needs": [
+      "ductility",
+      "electrical-conductor"
+    ],
+    "good": [
+      "copper"
+    ],
+    "ok": [
+      "aluminium"
+    ],
+    "bad": [
+      "mild-steel",
+      "cast-iron"
+    ]
+  },
+  {
+    "id": "surgical-tray",
+    "customer": "Dr Chen",
+    "text": "I need trays for an operating theatre that are hard, clean and will never rust.",
+    "needs": [
+      "corrosion-resistance",
+      "hardness"
+    ],
+    "good": [
+      "stainless-steel"
+    ],
+    "ok": [
+      "brass"
+    ],
+    "bad": [
+      "mild-steel",
+      "cast-iron"
+    ],
+    "why": {
+      "mild-steel": "Mild steel rusts unless it is coated."
+    }
+  },
+  {
+    "id": "aircraft",
+    "customer": "Captain Reed",
+    "text": "I'm building a light aircraft part that must weigh little and resist corrosion.",
+    "needs": [
+      "lightweight",
+      "corrosion-resistance"
+    ],
+    "good": [
+      "aluminium"
+    ],
+    "ok": [],
+    "bad": [
+      "cast-iron",
+      "brass"
+    ]
+  },
+  {
+    "id": "taps",
+    "customer": "Plumber Pete",
+    "text": "I need metal for taps and fittings that stay water-tight and don't corrode.",
+    "needs": [
+      "corrosion-resistance",
+      "hardness",
+      "durability"
+    ],
+    "good": [
+      "brass"
+    ],
+    "ok": [
+      "stainless-steel"
+    ],
+    "bad": [
+      "mild-steel"
+    ]
+  },
+  {
+    "id": "vice",
+    "customer": "Mr Brown",
+    "text": "I need a heavy, hard machine base for my workshop that will last for decades.",
+    "needs": [
+      "hardness",
+      "durability"
+    ],
+    "good": [
+      "cast-iron"
+    ],
+    "ok": [
+      "stainless-steel",
+      "brass"
+    ],
+    "bad": [
+      "copper",
+      "aluminium"
+    ]
+  },
+  {
+    "id": "girder",
+    "customer": "Site manager Jo",
+    "text": "I need metal for a frame that must be strong and tough and not shatter under load.",
+    "needs": [
+      "strength",
+      "toughness"
+    ],
+    "good": [
+      "mild-steel"
+    ],
+    "ok": [
+      "stainless-steel"
+    ],
+    "bad": [
+      "cast-iron",
+      "copper"
+    ],
+    "why": {
+      "cast-iron": "Cast iron is brittle. It can snap suddenly under shock loads."
+    }
+  },
+  {
+    "id": "roof-flashing",
+    "customer": "Roofer Rob",
+    "text": "I need metal sheet for a roof that can be bent round corners and won't corrode.",
+    "needs": [
+      "malleability",
+      "corrosion-resistance"
+    ],
+    "good": [
+      "copper"
+    ],
+    "ok": [
+      "aluminium"
+    ],
+    "bad": [
+      "mild-steel",
+      "cast-iron"
+    ]
+  },
+  {
+    "id": "display-case",
+    "customer": "Museum curator Ines",
+    "text": "I need a clear case for a museum display that you can see through.",
+    "needs": [
+      "transparent",
+      "weather-resistance"
+    ],
+    "good": [
+      "acrylic"
+    ],
+    "ok": [],
+    "bad": [
+      "hips",
+      "urea-formaldehyde"
+    ]
+  },
+  {
+    "id": "yoghurt-tray",
+    "customer": "Factory boss Kim",
+    "text": "I need to vacuum form lots of cheap, light food trays.",
+    "needs": [
+      "easy-to-mould",
+      "low-cost",
+      "lightweight"
+    ],
+    "good": [
+      "hips"
+    ],
+    "ok": [
+      "biopol"
+    ],
+    "bad": [
+      "polyester-resin",
+      "urea-formaldehyde"
+    ],
+    "why": {
+      "urea-formaldehyde": "Thermosetting polymers can't be re-heated and reshaped."
+    }
+  },
+  {
+    "id": "seed-pots",
+    "customer": "Gardener Grace",
+    "text": "I'm selling seedling pots that can be planted straight into the ground to rot away.",
+    "needs": [
+      "biodegradability"
+    ],
+    "good": [
+      "biopol"
+    ],
+    "ok": [],
+    "bad": [
+      "hips",
+      "acrylic",
+      "polyester-resin"
+    ]
+  },
+  {
+    "id": "plug-socket",
+    "customer": "Electrician Eli",
+    "text": "I need a material to make plug and socket casings. It must be safe and hard.",
+    "needs": [
+      "electrical-insulator",
+      "heat-insulator",
+      "hardness"
+    ],
+    "good": [
+      "urea-formaldehyde"
+    ],
+    "ok": [
+      "acrylic"
+    ],
+    "bad": [
+      "aluminium",
+      "brass"
+    ]
+  },
+  {
+    "id": "boat-hull",
+    "customer": "Sailor Sam",
+    "text": "I'm repairing a boat hull and need a hard resin that resists the weather.",
+    "needs": [
+      "weather-resistance",
+      "hardness"
+    ],
+    "good": [
+      "polyester-resin"
+    ],
+    "ok": [],
+    "bad": [
+      "biopol",
+      "hips"
+    ]
+  },
+  {
+    "id": "kettle-handle",
+    "customer": "Mrs Jones",
+    "text": "I need a handle for a kettle that won't burn my hand and is hard-wearing.",
+    "needs": [
+      "heat-insulator",
+      "hardness",
+      "durability"
+    ],
+    "good": [
+      "urea-formaldehyde"
+    ],
+    "ok": [
+      "polyester-resin"
+    ],
+    "bad": [
+      "brass",
+      "copper"
+    ]
+  },
+  {
+    "id": "jumper",
+    "customer": "Gran",
+    "text": "I want a warm winter jumper that stretches and keeps its shape.",
+    "needs": [
+      "heat-insulator",
+      "elasticity",
+      "resilience"
+    ],
+    "good": [
+      "wool"
+    ],
+    "ok": [
+      "acrylic-fibre",
+      "weft-knit"
+    ],
+    "bad": [
+      "denim",
+      "calico"
+    ]
+  },
+  {
+    "id": "blanket",
+    "customer": "Student Sasha",
+    "text": "I need a cheap, light, warm blanket that I can throw in the wash.",
+    "needs": [
+      "heat-insulator",
+      "low-cost",
+      "lightweight"
+    ],
+    "good": [
+      "acrylic-fibre"
+    ],
+    "ok": [
+      "wool"
+    ],
+    "bad": [
+      "denim"
+    ]
+  },
+  {
+    "id": "workwear",
+    "customer": "Builder Bill",
+    "text": "I need fabric for work trousers that will take years of rough use.",
+    "needs": [
+      "durability",
+      "strength"
+    ],
+    "good": [
+      "denim",
+      "polyester"
+    ],
+    "ok": [
+      "warp-knit"
+    ],
+    "bad": [
+      "bonded-fibres",
+      "calico"
+    ]
+  },
+  {
+    "id": "towels",
+    "customer": "Hotel manager Hana",
+    "text": "I need soft towels that soak up water and can rot away at the end of their life.",
+    "needs": [
+      "absorbency",
+      "biodegradability"
+    ],
+    "good": [
+      "cotton"
+    ],
+    "ok": [
+      "wool",
+      "felted-wool"
+    ],
+    "bad": [
+      "polyester"
+    ],
+    "why": {
+      "polyester": "Polyester doesn't absorb water well, and it isn't biodegradable."
+    }
+  },
+  {
+    "id": "toile",
+    "customer": "Fashion student Fran",
+    "text": "I'm testing a dress pattern first. I need a really cheap fabric to make a trial version.",
+    "needs": [
+      "low-cost"
+    ],
+    "good": [
+      "calico"
+    ],
+    "ok": [
+      "cotton"
+    ],
+    "bad": [
+      "wool"
+    ]
+  },
+  {
+    "id": "wipes",
+    "customer": "Nurse Nia",
+    "text": "I need light, cheap, disposable wipes for hospital use.",
+    "needs": [
+      "low-cost",
+      "lightweight",
+      "absorbency"
+    ],
+    "good": [
+      "bonded-fibres"
+    ],
+    "ok": [],
+    "bad": [
+      "denim"
+    ]
+  },
+  {
+    "id": "socks",
+    "customer": "Runner Rav",
+    "text": "I'm making sports socks that must stretch to fit any foot.",
+    "needs": [
+      "elasticity",
+      "flexibility"
+    ],
+    "good": [
+      "weft-knit"
+    ],
+    "ok": [
+      "wool"
+    ],
+    "bad": [
+      "calico",
+      "denim"
+    ]
+  },
+  {
+    "id": "team-shirt",
+    "customer": "Coach Carter",
+    "text": "I need hard-wearing, crease-resistant shirts for a whole football team.",
+    "needs": [
+      "durability",
+      "resilience",
+      "strength"
+    ],
+    "good": [
+      "polyester"
+    ],
+    "ok": [
+      "warp-knit"
+    ],
+    "bad": [
+      "calico",
+      "bonded-fibres"
+    ]
+  },
+  {
+    "id": "tights",
+    "customer": "Designer Dina",
+    "text": "I'm making tights that mustn't ladder and should keep their shape.",
+    "needs": [
+      "durability",
+      "resilience"
+    ],
+    "good": [
+      "warp-knit"
+    ],
+    "ok": [
+      "polyester"
+    ],
+    "bad": [
+      "weft-knit"
+    ],
+    "why": {
+      "weft-knit": "Weft-knitted fabric can ladder when a loop breaks."
+    }
+  },
+  {
+    "id": "felt-mat",
+    "customer": "Cafe owner Cal",
+    "text": "I need felt coasters and mats that insulate and soak up spills.",
+    "needs": [
+      "heat-insulator",
+      "absorbency"
+    ],
+    "good": [
+      "felted-wool"
+    ],
+    "ok": [
+      "wool"
+    ],
+    "bad": [
+      "polyester"
+    ]
+  },
+  {
+    "id": "flyers",
+    "customer": "Printer Pam",
+    "text": "I'm printing hundreds of cheap flyers that need sharp, clear text.",
+    "needs": [
+      "printability",
+      "low-cost"
+    ],
+    "good": [
+      "copier-paper"
+    ],
+    "ok": [],
+    "bad": [
+      "tracing-paper",
+      "corrugated-board"
+    ]
+  },
+  {
+    "id": "sketching",
+    "customer": "Artist Ali",
+    "text": "I want paper to sketch on, strong enough to take pencil and watercolour.",
+    "needs": [
+      "absorbency",
+      "strength"
+    ],
+    "good": [
+      "cartridge-paper"
+    ],
+    "ok": [],
+    "bad": [
+      "tracing-paper",
+      "corrugated-board"
+    ]
+  },
+  {
+    "id": "overlay",
+    "customer": "Architect Amy",
+    "text": "I need paper to trace a plan so I can see the drawing underneath.",
+    "needs": [
+      "transparent"
+    ],
+    "good": [
+      "tracing-paper"
+    ],
+    "ok": [],
+    "bad": [
+      "cartridge-paper",
+      "copier-paper"
+    ]
+  },
+  {
+    "id": "cereal-box",
+    "customer": "Mr Kellogg",
+    "text": "I'm packaging cereal. The box must be light, fold well and print brightly.",
+    "needs": [
+      "printability",
+      "lightweight",
+      "flexibility"
+    ],
+    "good": [
+      "folding-boxboard"
+    ],
+    "ok": [
+      "solid-white-board"
+    ],
+    "bad": [
+      "corrugated-board"
+    ]
+  },
+  {
+    "id": "postal-box",
+    "customer": "Posty Pat",
+    "text": "I need a box to post heavy parcels. It must be light but protect what's inside.",
+    "needs": [
+      "strength",
+      "lightweight",
+      "toughness"
+    ],
+    "good": [
+      "corrugated-board"
+    ],
+    "ok": [],
+    "bad": [
+      "tracing-paper",
+      "copier-paper"
+    ]
+  },
+  {
+    "id": "menu-cover",
+    "customer": "Restaurant owner Rita",
+    "text": "I'd like stiff, high-quality menu covers with a smooth surface for sharp printing.",
+    "needs": [
+      "printability",
+      "smooth-finish",
+      "strength"
+    ],
+    "good": [
+      "solid-white-board"
+    ],
+    "ok": [
+      "folding-boxboard"
+    ],
+    "bad": [
+      "corrugated-board",
+      "tracing-paper"
+    ]
+  },
+  {
+    "id": "takeaway-box",
+    "customer": "Green Gina",
+    "text": "My takeaway shop wants packaging that will rot away after use, not plastic.",
+    "needs": [
+      "biodegradability"
+    ],
+    "good": [
+      "folding-boxboard",
+      "corrugated-board",
+      "solid-white-board"
+    ],
+    "ok": [],
+    "bad": [
+      "acrylic",
+      "hips"
+    ]
+  },
+  {
+    "id": "greeting-card",
+    "customer": "Card seller Clare",
+    "text": "I'm making greetings cards that must fold cleanly and print well.",
+    "needs": [
+      "flexibility",
+      "printability"
+    ],
+    "good": [
+      "folding-boxboard"
+    ],
+    "ok": [
+      "cartridge-paper"
+    ],
+    "bad": [
+      "tracing-paper"
+    ]
+  },
+  {
+    "id": "pp-roof-tiles",
+    "paper": "June 2019",
+    "customer": "Roofer Rhys",
+    "text": "I'm tiling a roof with natural wood tiles. They must keep out rain, resist rot and last for years.",
+    "needs": [
+      "weather-resistance",
+      "durability",
+      "waterproof"
+    ],
+    "good": [
+      "cedar"
+    ],
+    "ok": [
+      "oak"
+    ],
+    "bad": [
+      "mdf",
+      "pine"
+    ]
+  },
+  {
+    "id": "pp-raincoat",
+    "paper": "June 2019",
+    "customer": "Hiker Hattie",
+    "text": "I need fabric for a raincoat that keeps me dry and doesn't crumple in my rucksack.",
+    "needs": [
+      "waterproof",
+      "durability",
+      "crease-resistance"
+    ],
+    "good": [
+      "polyester"
+    ],
+    "ok": [],
+    "bad": [
+      "cotton",
+      "felted-wool",
+      "calico"
+    ],
+    "why": {
+      "cotton": "Cotton soaks up water, so it isn't suited to a raincoat."
+    }
+  },
+  {
+    "id": "pp-burger-package",
+    "paper": "June 2019",
+    "customer": "Burger bar boss Ben",
+    "text": "We want a stiff, food-safe board for burger packaging that prints our logo well.",
+    "needs": [
+      "rigidity",
+      "hygienic",
+      "printability"
+    ],
+    "good": [
+      "solid-white-board",
+      "folding-boxboard"
+    ],
+    "ok": [
+      "corrugated-board"
+    ],
+    "bad": [
+      "tracing-paper",
+      "copier-paper"
+    ]
+  },
+  {
+    "id": "pp-garden-light-lens",
+    "paper": "June 2019",
+    "customer": "Lighting designer Lola",
+    "text": "I'm making the cover for a solar garden light. You must see the light through it, and rain can't harm it.",
+    "needs": [
+      "transparent",
+      "waterproof",
+      "toughness"
+    ],
+    "good": [
+      "acrylic"
+    ],
+    "ok": [],
+    "bad": [
+      "hips",
+      "urea-formaldehyde"
+    ]
+  },
+  {
+    "id": "pp-garden-light-support",
+    "paper": "June 2019",
+    "customer": "Landscaper Leo",
+    "text": "I need a metal post to hold a garden light just above the soil. It will stand in rain for years.",
+    "needs": [
+      "corrosion-resistance",
+      "strength",
+      "waterproof"
+    ],
+    "good": [
+      "stainless-steel"
+    ],
+    "ok": [
+      "aluminium"
+    ],
+    "bad": [
+      "mild-steel",
+      "cast-iron"
+    ],
+    "why": {
+      "mild-steel": "Mild steel rusts outdoors unless it is protected."
+    }
+  },
+  {
+    "id": "pp-drinks-can",
+    "paper": "June 2022",
+    "customer": "Soft drinks boss Dina",
+    "text": "We're canning a fizzy drink. The metal must be light, safe for drinks and never rust.",
+    "needs": [
+      "lightweight",
+      "corrosion-resistance",
+      "hygienic",
+      "malleability"
+    ],
+    "good": [
+      "aluminium"
+    ],
+    "ok": [],
+    "bad": [
+      "cast-iron",
+      "mild-steel"
+    ]
+  },
+  {
+    "id": "pp-felt-hat",
+    "paper": "June 2022",
+    "customer": "Milliner Mona",
+    "text": "I'm making a winter hat that's soft, warm and lets the head breathe.",
+    "needs": [
+      "heat-insulator",
+      "softness",
+      "breathable"
+    ],
+    "good": [
+      "felted-wool",
+      "wool"
+    ],
+    "ok": [],
+    "bad": [
+      "denim",
+      "polyester"
+    ]
+  },
+  {
+    "id": "pp-salad-servers",
+    "paper": "June 2022",
+    "customer": "Cook Carla",
+    "text": "I'm making salad servers from thin layered wood. They need a little bend and must cope with washing up.",
+    "needs": [
+      "flexibility",
+      "toughness",
+      "waterproof"
+    ],
+    "good": [
+      "plywood"
+    ],
+    "ok": [
+      "beech"
+    ],
+    "bad": [
+      "mdf",
+      "balsa"
+    ],
+    "why": {
+      "mdf": "MDF swells when it gets wet."
+    }
+  },
+  {
+    "id": "pp-plug-pins",
+    "paper": "June 2022",
+    "customer": "Electrician Ela",
+    "text": "I need metal for the pins of a mains plug. It must carry current and not corrode in a damp house.",
+    "needs": [
+      "electrical-conductor",
+      "corrosion-resistance"
+    ],
+    "good": [
+      "brass",
+      "copper"
+    ],
+    "ok": [
+      "aluminium"
+    ],
+    "bad": [
+      "urea-formaldehyde",
+      "mild-steel"
+    ]
+  },
+  {
+    "id": "pp-copper-pipe",
+    "paper": "Sample (additional) 2018",
+    "customer": "Plumber Pia",
+    "text": "I need metal pipe for hot water that bends round corners, doesn't corrode and carries heat well.",
+    "needs": [
+      "malleability",
+      "ductility",
+      "corrosion-resistance",
+      "heat-conductor"
+    ],
+    "good": [
+      "copper"
+    ],
+    "ok": [
+      "brass"
+    ],
+    "bad": [
+      "cast-iron",
+      "mild-steel"
+    ]
+  },
+  {
+    "id": "pp-chopping-board",
+    "paper": "Sample (additional) 2018",
+    "customer": "Chef Chidi",
+    "text": "I want a hard-wearing wooden chopping board that is safe for food.",
+    "needs": [
+      "hardness",
+      "durability",
+      "hygienic"
+    ],
+    "good": [
+      "beech"
+    ],
+    "ok": [
+      "oak"
+    ],
+    "bad": [
+      "balsa",
+      "mdf"
+    ]
+  },
+  {
+    "id": "pp-pizza-box",
+    "paper": "Sample (additional) 2018",
+    "customer": "Pizza shop owner Pete",
+    "text": "Our pizza boxes must keep the pizza hot, survive being stacked and be safe for food.",
+    "needs": [
+      "heat-insulator",
+      "toughness",
+      "hygienic"
+    ],
+    "good": [
+      "corrugated-board"
+    ],
+    "ok": [],
+    "bad": [
+      "tracing-paper",
+      "copier-paper"
+    ]
+  },
+  {
+    "id": "pp-pcb",
+    "paper": "June 2023",
+    "customer": "Electronics maker Eli",
+    "text": "I'm making the base board for a circuit. It must be stiff, hard and must not conduct electricity or soften with heat.",
+    "needs": [
+      "electrical-insulator",
+      "rigidity",
+      "heat-insulator",
+      "hardness"
+    ],
+    "good": [
+      "polyester-resin",
+      "urea-formaldehyde"
+    ],
+    "ok": [],
+    "bad": [
+      "copper",
+      "aluminium"
+    ]
+  },
+  {
+    "id": "pp-scissors",
+    "paper": "June 2023",
+    "customer": "Tailor Tara",
+    "text": "I'm buying blades for kitchen scissors. They must be hard, tough, rust-free and wash safely.",
+    "needs": [
+      "hardness",
+      "toughness",
+      "corrosion-resistance",
+      "durability"
+    ],
+    "good": [
+      "stainless-steel"
+    ],
+    "ok": [
+      "brass"
+    ],
+    "bad": [
+      "mild-steel",
+      "copper"
+    ]
+  },
+  {
+    "id": "pp-book-cover",
+    "paper": "June 2023",
+    "customer": "Publisher Pru",
+    "text": "I need a stiff board for hardback book covers that prints sharp colour.",
+    "needs": [
+      "rigidity",
+      "printability"
+    ],
+    "good": [
+      "solid-white-board",
+      "folding-boxboard"
+    ],
+    "ok": [],
+    "bad": [
+      "tracing-paper",
+      "copier-paper"
+    ]
+  },
+  {
+    "id": "pp-tshirt",
+    "paper": "June 2023",
+    "customer": "Kit designer Kai",
+    "text": "I'm making soft, breathable T-shirts that soak up sweat.",
+    "needs": [
+      "softness",
+      "breathable",
+      "absorbency"
+    ],
+    "good": [
+      "cotton"
+    ],
+    "ok": [
+      "wool"
+    ],
+    "bad": [
+      "polyester",
+      "denim"
+    ]
+  },
+  {
+    "id": "pp-soap-tray",
+    "paper": "November 2020",
+    "customer": "Bathroom shop owner Bea",
+    "text": "I'm making a clear, shiny soap tray that is waterproof, tough and long-lasting.",
+    "needs": [
+      "waterproof",
+      "toughness",
+      "durability"
+    ],
+    "good": [
+      "acrylic"
+    ],
+    "ok": [
+      "hips"
+    ],
+    "bad": [
+      "biopol"
+    ]
+  },
+  {
+    "id": "pp-kitchen-steps",
+    "paper": "November 2020",
+    "customer": "Carpenter Cal",
+    "text": "I'm building kitchen steps from wood that is hard, tough and strong under a person's weight.",
+    "needs": [
+      "hardness",
+      "toughness",
+      "strength",
+      "durability"
+    ],
+    "good": [
+      "beech",
+      "oak"
+    ],
+    "ok": [],
+    "bad": [
+      "balsa",
+      "pine"
+    ]
+  },
+  {
+    "id": "pp-school-tie",
+    "paper": "November 2020",
+    "customer": "School uniform buyer Uma",
+    "text": "We need cheap ties that don't crumple and wear well through a school year.",
+    "needs": [
+      "low-cost",
+      "crease-resistance",
+      "durability"
+    ],
+    "good": [
+      "polyester"
+    ],
+    "ok": [
+      "warp-knit"
+    ],
+    "bad": [
+      "felted-wool",
+      "bonded-fibres"
+    ]
+  },
+  {
+    "id": "pp-dining-chair",
+    "paper": "November 2021",
+    "customer": "Furniture maker Fay",
+    "text": "I'm making dining chairs from a rich red-brown wood that is hard, tough and lasts.",
+    "needs": [
+      "hardness",
+      "toughness",
+      "durability"
+    ],
+    "good": [
+      "mahogany",
+      "oak",
+      "beech"
+    ],
+    "ok": [],
+    "bad": [
+      "balsa",
+      "pine"
+    ]
+  },
+  {
+    "id": "pp-drinking-cup",
+    "paper": "November 2021",
+    "customer": "Party shop owner Pam",
+    "text": "I'm making cheap, light drinking cups that are waterproof, food safe and moulded by heat.",
+    "needs": [
+      "lightweight",
+      "waterproof",
+      "hygienic",
+      "easy-to-mould"
+    ],
+    "good": [
+      "hips"
+    ],
+    "ok": [
+      "biopol"
+    ],
+    "bad": [
+      "polyester-resin",
+      "cast-iron"
+    ]
+  },
+  {
+    "id": "pp-scarf",
+    "paper": "November 2021",
+    "customer": "Winter shop owner Wes",
+    "text": "I need a soft, warm, breathable yarn for scarves.",
+    "needs": [
+      "heat-insulator",
+      "softness",
+      "breathable"
+    ],
+    "good": [
+      "wool"
+    ],
+    "ok": [
+      "acrylic-fibre"
+    ],
+    "bad": [
+      "denim",
+      "calico"
+    ]
+  },
+  {
+    "id": "pp-sketch-book",
+    "paper": "November 2021",
+    "customer": "Art teacher Ms Ray",
+    "text": "I need paper for pupil sketch books. It should be opaque and have a slightly rough surface that grips pencil.",
+    "needs": [
+      "opaque",
+      "textured-surface",
+      "absorbency"
+    ],
+    "good": [
+      "cartridge-paper"
+    ],
+    "ok": [],
+    "bad": [
+      "tracing-paper",
+      "corrugated-board"
+    ]
+  },
+  {
+    "id": "pp-paint-tube",
+    "paper": "Sample 2016",
+    "customer": "Art supplier Ari",
+    "text": "I'm packing paint into squeezable tubes. The metal must be light, rust-free and easy to squeeze flat.",
+    "needs": [
+      "malleability",
+      "lightweight",
+      "corrosion-resistance"
+    ],
+    "good": [
+      "aluminium"
+    ],
+    "ok": [
+      "copper"
+    ],
+    "bad": [
+      "cast-iron",
+      "mild-steel"
+    ]
+  },
+  {
+    "id": "pp-floorboards",
+    "paper": "June 2025",
+    "customer": "Home owner Olu",
+    "text": "I want floorboards that are tough, hard and survive foot traffic for years.",
+    "needs": [
+      "toughness",
+      "hardness",
+      "durability"
+    ],
+    "good": [
+      "oak"
+    ],
+    "ok": [
+      "beech"
+    ],
+    "bad": [
+      "balsa",
+      "pine"
+    ]
+  },
+  {
+    "id": "pp-picnic-plate",
+    "paper": "June 2025",
+    "customer": "Camping shop owner Cass",
+    "text": "I'm selling hard picnic plates that are stiff, food safe and don't melt from hot food.",
+    "needs": [
+      "rigidity",
+      "hygienic",
+      "heat-insulator",
+      "hardness"
+    ],
+    "good": [
+      "urea-formaldehyde"
+    ],
+    "ok": [
+      "polyester-resin"
+    ],
+    "bad": [
+      "cast-iron",
+      "copper"
+    ]
+  },
+  {
+    "id": "pp-burger-box",
+    "paper": "June 2025",
+    "customer": "Street food seller Sol",
+    "text": "My takeaway burger boxes must keep food warm, stand up to knocks and be safe for food.",
+    "needs": [
+      "heat-insulator",
+      "toughness",
+      "hygienic"
+    ],
+    "good": [
+      "corrugated-board"
+    ],
+    "ok": [
+      "folding-boxboard"
+    ],
+    "bad": [
+      "tracing-paper",
+      "copier-paper"
+    ]
+  },
+  {
+    "id": "pp-door-knob",
+    "paper": "June 2025",
+    "customer": "Hotel manager Hugo",
+    "text": "I'm fitting door knobs that never rust, can be cast into shape and last through heavy use.",
+    "needs": [
+      "corrosion-resistance",
+      "malleability",
+      "hardness",
+      "durability"
+    ],
+    "good": [
+      "brass"
+    ],
+    "ok": [
+      "stainless-steel"
+    ],
+    "bad": [
+      "mild-steel",
+      "cast-iron"
+    ]
+  }
+]

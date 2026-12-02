@@ -1,0 +1,27 @@
+[
+  {
+    "id": "timber",
+    "name": "Timbers",
+    "spec": "1.12"
+  },
+  {
+    "id": "metal",
+    "name": "Metals",
+    "spec": "1.8"
+  },
+  {
+    "id": "polymer",
+    "name": "Polymers",
+    "spec": "1.10"
+  },
+  {
+    "id": "textile",
+    "name": "Textiles",
+    "spec": "1.11"
+  },
+  {
+    "id": "paper",
+    "name": "Papers and boards",
+    "spec": "1.9"
+  }
+]

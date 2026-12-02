@@ -1,0 +1,13 @@
+:root {
+  --bg: #f6efe2;
+  --ink: #2b2a33;
+  --muted: #6b6676;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1f1d24; --ink: #f1ecf7; --muted: #aaa3b8; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 40px; }
+.muted { color: var(--muted); }
