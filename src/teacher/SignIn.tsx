@@ -1,5 +1,6 @@
 // Teachers sign in with an email and password (or DINO, for Leroy's school), make an account with
-// a 30-day free trial, or reset a forgotten password by email.
+// a 30-day free trial, or reset a forgotten password by email. With AUTH_PROVIDER=ums all of that is
+// replaced by the school account: one Sign in button; Keycloak's page has "Forgot password?".
 import { useEffect, useId, useRef, useState } from "react";
 import type { Auth } from "../auth/useAuth";
 import { forgotPassword, resetPassword, signIn, signUp, type Me } from "./api";
@@ -7,6 +8,52 @@ import { forgotPassword, resetPassword, signIn, signUp, type Me } from "./api";
 type Mode = "signin" | "signup" | "forgot";
 
 export function TeacherSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (token: string, me: Me) => void; onBack: () => void }) {
+  if (auth.provider === "ums") return <SchoolAccountSignIn auth={auth} onBack={onBack} />;
+  return <EmailSignIn auth={auth} onSignedIn={onSignedIn} onBack={onBack} />;
+}
+
+function SchoolAccountSignIn({ auth, onBack }: { auth: Auth; onBack: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const signedInNotTeacher = Boolean(auth.user);
+  return (
+    <main className="wrap">
+      <section className="panel" aria-labelledby="ums-signin-h">
+        <h2 id="ums-signin-h" ref={heading} tabIndex={-1}>
+          Teacher sign-in
+        </h2>
+        {signedInNotTeacher ? (
+          <p className="notice" role="status">
+            You're signed in{auth.user?.group ? ` to ${auth.user.group}` : ""}, but not as a teacher there. Ask your school to add you as a
+            teacher{auth.groups.length > 1 ? ", or pick another group on the start screen" : ""}.
+          </p>
+        ) : (
+          <p className="hint">
+            Sign in with your school account. Forgotten your password? Use "Forgot password?" on the sign-in page. Pupils don't need to
+            sign in: they can play as guests and join your class with its code.
+          </p>
+        )}
+        {auth.error && (
+          <p className="notice" role="alert">
+            {auth.error}
+          </p>
+        )}
+        <div className="row">
+          {!signedInNotTeacher && (
+            <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
+              {auth.signingIn ? "Opening sign-in…" : "Sign in"}
+            </button>
+          )}
+          <button type="button" className="btn ghost" onClick={onBack}>
+            Back to the start
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (token: string, me: Me) => void; onBack: () => void }) {
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

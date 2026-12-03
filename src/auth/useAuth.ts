@@ -1,33 +1,75 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_CONFIG, loadConfig, type AppConfig } from "../app/config";
 import { captureStartupToken, flushQueue } from "../results/callback";
 import { flushFlags } from "../results/flags";
-import { CALLBACK_PATH, currentAccessToken, fetchUser, finishSignIn, signOut, startSignIn, type DinoUser } from "./dino";
+import { CALLBACK_PATH, currentAccessToken, fetchUser, finishSignIn, signOut, startSignIn } from "./dino";
+import { chooseGroup, createTokenKeeper, rolesOf, startUmsSignIn, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
+
+/** The signed-in person. Under UMS `roles` lists one entry per capacity (teacher, guardian …). */
+export interface SignedInUser {
+  sub: string;
+  roles: string[];
+  name: string | null;
+  /** UMS only: the capacities, each checked on its own. */
+  caps?: UmsCap[];
+  /** UMS only: the group they are signed in to, its id and name. */
+  groupId?: string;
+  group?: string;
+}
 
 export interface Auth {
   config: AppConfig;
   ready: boolean;
-  user: DinoUser | null;
+  user: SignedInUser | null;
+  /** Which sign-in this site uses, or null when there is none (guest play only). */
+  provider: "dino" | "ums" | null;
+  /** How to name the sign-in to people: "DINO" or "school account". */
+  providerName: string;
   /** The token the game was launched with, if any. */
   startupToken: string | null;
   error: string | null;
   signIn: () => void;
-  /** True from pressing Sign in until the browser leaves for DINO (or it fails). */
+  /** True from pressing Sign in until the browser leaves for the sign-in page (or it fails). */
   signingIn: boolean;
   signOut: () => void;
-  /** The bearer token for the callback: the startup token, else a fresh DINO token, else null. */
+  /**
+   * The bearer token for the results callback: the startup token, else (DINO only) a fresh DINO
+   * token, else null. A UMS token is never sent to the callback URL (docs/UMS-LOGIN.md).
+   */
   callbackToken: () => Promise<string | null>;
-  /** A fresh DINO access token for the signed-in user, else null. */
-  dinoToken: () => Promise<string | null>;
+  /** A fresh token for this site's API for the signed-in user (DINO's, or the UMS context token), else null. */
+  userToken: () => Promise<string | null>;
+  /** UMS: the groups to choose from right after sign-in, else null. */
+  groupChoice: UmsGroup[] | null;
+  /** UMS: the person's groups when they have several (to switch), else []. */
+  groups: UmsGroup[];
+  pickGroup: (groupId: string) => Promise<void>;
 }
+
+const umsUser = (s: UmsSession): SignedInUser | null =>
+  s.state === "signed_in" ? { sub: s.user.sub, roles: rolesOf(s.user.caps), name: s.user.name || null, caps: s.user.caps, groupId: s.user.grp, group: s.user.group } : null;
 
 export function useAuth(): Auth {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [ready, setReady] = useState(false);
-  const [user, setUser] = useState<DinoUser | null>(null);
+  const [user, setUser] = useState<SignedInUser | null>(null);
   const [startupToken] = useState<string | null>(() => captureStartupToken());
   const [error, setError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [groupChoice, setGroupChoice] = useState<UmsGroup[] | null>(null);
+  const [groups, setGroups] = useState<UmsGroup[]>([]);
+
+  const keeper = useMemo(
+    () =>
+      createTokenKeeper((s) => {
+        setUser(umsUser(s));
+        setGroupChoice(s.state === "pick_group" ? s.groups : null);
+        setGroups(s.state === "signed_in" ? s.groups : []);
+        if (s.state === "no_group") setError("Your account isn't in a school or group that uses Materials Shop yet. Ask your teacher.");
+        if (s.state === "signed_out" && s.ended) setError("Your sign-in has ended. Sign in again.");
+      }),
+    [],
+  );
 
   useEffect(() => {
     let live = true;
@@ -36,7 +78,11 @@ export function useAuth(): Auth {
       const cfg = await loadConfig();
       if (!live) return;
       setConfig(cfg);
-      if (cfg.dinoOrigin) {
+      if (cfg.authProvider === "ums") {
+        const problem = takeSignInError();
+        if (problem) setError(problem);
+        await keeper.token(); // loads the session, if any
+      } else if (cfg.dinoOrigin) {
         const url = new URL(window.location.href);
         try {
           await finishSignIn(cfg.dinoOrigin, cfg.dinoClientId, url);
@@ -63,33 +109,71 @@ export function useAuth(): Auth {
       live = false;
       window.removeEventListener("online", online);
     };
-  }, []);
+  }, [keeper]);
+
+  const ums = config.authProvider === "ums";
+  const provider = ums ? "ums" : config.dinoOrigin ? "dino" : null;
 
   const signIn = useCallback(() => {
-    if (!config.dinoOrigin) return;
     setError(null);
     setSigningIn(true);
+    if (ums) return startUmsSignIn();
+    if (!config.dinoOrigin) return setSigningIn(false);
     startSignIn(config.dinoOrigin, config.dinoClientId).catch((e: unknown) => {
       setError(e instanceof Error ? e.message : "Sign-in couldn't start.");
       setSigningIn(false);
     });
-  }, [config]);
+  }, [config, ums]);
 
   const doSignOut = useCallback(() => {
     setUser(null);
-    if (config.dinoOrigin) void signOut(config.dinoOrigin, config.dinoClientId);
-  }, [config]);
+    if (ums) {
+      keeper.clear();
+      void umsSignOut();
+    } else if (config.dinoOrigin) void signOut(config.dinoOrigin, config.dinoClientId);
+  }, [config, ums, keeper]);
+
+  const userToken = useCallback(async () => {
+    if (!user) return null;
+    if (ums) return keeper.token();
+    if (!config.dinoOrigin) return null;
+    return currentAccessToken(config.dinoOrigin, config.dinoClientId);
+  }, [config, user, ums, keeper]);
 
   const callbackToken = useCallback(async () => {
     if (startupToken) return startupToken;
-    if (!config.dinoOrigin || !user) return null;
-    return currentAccessToken(config.dinoOrigin, config.dinoClientId);
-  }, [config, user, startupToken]);
+    if (ums) return null;
+    return userToken();
+  }, [startupToken, ums, userToken]);
 
-  const dinoToken = useCallback(async () => {
-    if (!config.dinoOrigin || !user) return null;
-    return currentAccessToken(config.dinoOrigin, config.dinoClientId);
-  }, [config, user]);
+  const pickGroup = useCallback(
+    async (groupId: string) => {
+      setError(null);
+      try {
+        keeper.take(await chooseGroup(groupId));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Couldn't switch group.");
+        if ((e as { status?: number }).status === 401) keeper.take({ state: "signed_out", ended: true });
+      }
+    },
+    [keeper],
+  );
 
-  return { config, ready, user, startupToken, error, signIn, signingIn, signOut: doSignOut, callbackToken, dinoToken };
+  return {
+    config,
+    ready,
+    user,
+    provider,
+    providerName: ums ? "school account" : "DINO",
+    startupToken,
+    error,
+    signIn,
+    signingIn,
+    signOut: doSignOut,
+    callbackToken,
+    userToken,
+    groupChoice,
+    groups,
+    pickGroup,
+  };
 }

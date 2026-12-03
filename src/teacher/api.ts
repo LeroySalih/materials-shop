@@ -1,7 +1,7 @@
 // Teacher accounts, licences, classes and paying, against this site's own API (server/accounts.mjs,
 // server/classes.mjs, server/billing.mjs; docs/SUBSCRIPTIONS.md and docs/CLASSES.md).
 // A teacher with an email account keeps their sign-in in localStorage (their own device); a DINO
-// teacher uses their DINO token instead.
+// teacher uses their DINO token instead, and under UMS every teacher uses their UMS context token.
 import type { Settings } from "../engine/game";
 
 export interface Licence {
@@ -18,7 +18,7 @@ export interface Me {
   id: string;
   name: string;
   email: string | null;
-  via: "email" | "dino";
+  via: "email" | "dino" | "ums";
   admin: boolean;
   createdAt: string;
   licence: Licence;

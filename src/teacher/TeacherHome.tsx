@@ -171,7 +171,7 @@ export function TeacherHome({
           <button type="button" className="btn ghost" onClick={onAccount}>
             Your account and licence
           </button>
-          {flags && me.via === "dino" && (
+          {flags && me.via !== "email" && (
             <button type="button" className="btn ghost" onClick={onFlags}>
               Flagged answers
             </button>

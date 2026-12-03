@@ -5,9 +5,11 @@ material and says why. Two ways to play (a day of 8 customers, or against the cl
 difficulty levels, a topic picker and a study mode. Works offline and installs on phones and
 Chromebooks. Progress is saved on the device only.
 
-Pupils can sign in with DINO or play as guests. When a game ends it can be sent to a results
-server, secured by a token (the pupil's DINO token, or a startup token in the game link).
-See [docs/DINO-LOGIN.md](docs/DINO-LOGIN.md) and [docs/CALLBACK.md](docs/CALLBACK.md).
+Pupils can sign in or play as guests. Sign-in is DINO (`AUTH_PROVIDER=legacy`, the default) or
+the school account through UMS and Keycloak (`AUTH_PROVIDER=ums`, being tested). When a game ends
+it can be sent to a results server, secured by a token (a startup token in the game link, or with
+DINO the pupil's DINO token). See [docs/UMS-LOGIN.md](docs/UMS-LOGIN.md),
+[docs/DINO-LOGIN.md](docs/DINO-LOGIN.md) and [docs/CALLBACK.md](docs/CALLBACK.md).
 Pupils can flag an answer they think is wrong; teachers see every flag in one list
 ([docs/FLAGS.md](docs/FLAGS.md)). A teacher can start a class game with a join code and put a live
 leaderboard on the classroom screen ([docs/LEADERBOARD.md](docs/LEADERBOARD.md)).
@@ -24,7 +26,7 @@ pupil's games and to run class leaderboards ([docs/SUBSCRIPTIONS.md](docs/SUBSCR
 | `src/content/` | Content schemas (`schema.ts`) and the cross-checks (`validate.ts`). |
 | `src/engine/` | Pure game logic: scoring, reason choices, job picking (`index.ts`) and the game state machine (`game.ts`). No React, no storage. |
 | `src/app/` | The React app: screens, shop scene, device storage, runtime config. |
-| `src/auth/` | DINO sign-in (OAuth 2 + PKCE). |
+| `src/auth/` | Sign-in in the browser: DINO (OAuth 2 + PKCE) or UMS (`ums.ts`; the server side is `server/oidc.mjs` and `server/ums.mjs`). |
 | `src/results/` | The completion callback, startup token and retry queue. |
 | `server/` | The game's API and its SQLite database: flagged answers, the class leaderboard, teacher accounts, licences, Paddle, classes (Node; nodemailer for reset emails). |
 | `src/teacher/` | The teacher area: sign-in, classes, account and licence, Paddle checkout, admin codes. |

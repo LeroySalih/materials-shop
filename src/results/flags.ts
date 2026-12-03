@@ -75,7 +75,7 @@ export async function flushFlags(fetchImpl: typeof fetch = fetch): Promise<numbe
 
 export async function listFlags(token: string, fetchImpl: typeof fetch = fetch): Promise<StoredFlag[]> {
   const res = await fetchImpl(FLAGS_PATH, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-  if (res.status === 401) throw new Error("Only teachers signed in with DINO can see flagged answers.");
+  if (res.status === 401) throw new Error("Only signed-in teachers can see flagged answers.");
   if (!res.ok) throw new Error(`Couldn't load flagged answers (${res.status}).`);
   const body = (await res.json()) as { flags?: StoredFlag[] };
   return Array.isArray(body.flags) ? body.flags : [];

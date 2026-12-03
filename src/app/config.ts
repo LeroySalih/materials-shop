@@ -2,6 +2,8 @@
 // On the VPS, mount your own config.json over the default (see compose.yml).
 
 export interface AppConfig {
+  /** Who signs people in: "legacy" (DINO, and teachers' own email accounts) or "ums" (the school account). */
+  authProvider: "legacy" | "ums";
   /** DINO's origin, e.g. "https://dino.example.org". Empty turns DINO sign-in off. */
   dinoOrigin: string;
   /** The OAuth client registered in DINO at /admin/oauth. */
@@ -14,14 +16,14 @@ export interface AppConfig {
   leaderboard: boolean;
 }
 
-export const DEFAULT_CONFIG: AppConfig = { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "", flags: false, leaderboard: false };
+export const DEFAULT_CONFIG: AppConfig = { authProvider: "legacy", dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "", flags: false, leaderboard: false };
 
 const trimSlash = (s: string) => s.replace(/\/+$/, "");
 
 export function parseConfig(raw: unknown): AppConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const str = (k: "dinoOrigin" | "dinoClientId" | "callbackUrl") => (typeof r[k] === "string" ? (r[k] as string).trim() : DEFAULT_CONFIG[k]);
-  return { dinoOrigin: trimSlash(str("dinoOrigin")), dinoClientId: str("dinoClientId") || DEFAULT_CONFIG.dinoClientId, callbackUrl: str("callbackUrl"), flags: r.flags === true, leaderboard: r.leaderboard === true };
+  return { authProvider: r.authProvider === "ums" ? "ums" : "legacy", dinoOrigin: trimSlash(str("dinoOrigin")), dinoClientId: str("dinoClientId") || DEFAULT_CONFIG.dinoClientId, callbackUrl: str("callbackUrl"), flags: r.flags === true, leaderboard: r.leaderboard === true };
 }
 
 export async function loadConfig(): Promise<AppConfig> {

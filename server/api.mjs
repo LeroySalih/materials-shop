@@ -3,8 +3,12 @@
 // accounts and licences (accounts.mjs), paying with Paddle (billing.mjs) and classes (classes.mjs);
 // see docs/SUBSCRIPTIONS.md and docs/CLASSES.md.
 //
+// Who is signed in depends on AUTH_PROVIDER: "legacy" (DINO tokens, plus email-and-password teachers)
+// or "ums" (UMS context tokens from a Keycloak sign-in, oidc.mjs and ums.mjs; docs/UMS-LOGIN.md).
+//
+//   /api/auth…                      sign-in with UMS (AUTH_PROVIDER=ums only): see oidc.mjs
 //   POST /api/flags                 anyone (guests too); rate-limited per address
-//   GET  /api/flags                 teachers: Bearer DINO token with the teacher or admin role
+//   GET  /api/flags                 teachers: a DINO teacher/admin, or under UMS a teacher or school_admin capacity
 //   POST /api/flags/<id>/checked    teachers: marks a flag as checked ({"checked": false} undoes it)
 //   /api/sessions…                  the class leaderboard: see leaderboard.mjs
 //   /api/teacher…, /api/admin…      teacher accounts, licences, codes: see accounts.mjs
@@ -23,6 +27,8 @@ import { createBilling } from "./billing.mjs";
 import { createClasses } from "./classes.mjs";
 import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
 import { createMailer } from "./mailer.mjs";
+import { createOidc } from "./oidc.mjs";
+import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextToken } from "./ums.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
@@ -56,6 +62,9 @@ export function billingConfigFromEnv(env = process.env) {
 
 const NO_BILLING = billingConfigFromEnv({});
 
+/** "legacy" (DINO sign-in and email teachers, the default until UMS is tested) or "ums". */
+export const authProviderFromEnv = (env = process.env) => (String(env.AUTH_PROVIDER ?? "").trim().toLowerCase() === "ums" ? "ums" : "legacy");
+
 /**
  * `db` is an open database from openDb(). The rest default to "off" for tests: no Paddle, no email,
  * no admins.
@@ -70,7 +79,15 @@ export function createApiServer({
   appOrigin = "",
   adminEmails = [],
   trialDays,
+  authProvider = "legacy",
+  ums: umsCfg = null,
+  umsJwks = null,
 }) {
+  const useUms = authProvider === "ums";
+  if (useUms && !umsCfg) throw new Error("AUTH_PROVIDER=ums needs the UMS settings.");
+  const jwks = useUms ? (umsJwks ?? createJwks(`${umsCfg.umsOrigin}/.well-known/jwks.json`, { fetchImpl })) : null;
+  const oidc = useUms ? createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks }, umsCfg) : null;
+  const umsAdmins = new Set(umsCfg?.adminPersonIds ?? []);
   const insertFlag = db.prepare(
     `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, comment, game_id)
      VALUES (:id, :at, :jobId, :matId, :propId, :outcome, :contentVersion, :comment, :gameId)`,
@@ -146,10 +163,49 @@ export function createApiServer({
     if (userCache.size > 1000) userCache.clear();
     return user;
   }
-  const isStaff = async (req) => Boolean((await dinoUser(req))?.staff);
+
+  /**
+   * Under UMS: the person a context token (Bearer) belongs to, checked against UMS's keys:
+   * { sub, name, staff, reviewer, admin, caps, grp }, or null. `staff` is the teacher capacity
+   * (the teacher area) and `reviewer` the capacity that may read flags, each found on its own.
+   * The name comes from UMS and is kept in memory only.
+   */
+  async function umsUser(req) {
+    const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
+    if (!m) return null;
+    const key = createHash("sha256").update(m[1]).digest("hex");
+    const hit = userCache.get(key);
+    if (hit && hit.until > now().getTime()) return hit.user;
+    let claims;
+    try {
+      claims = await verifyContextToken(m[1], { jwks, issuer: umsCfg.umsIssuer, audience: umsCfg.audience, nowMs: now().getTime() });
+    } catch (e) {
+      if (e instanceof TokenError) return null;
+      throw e; // UMS's keys couldn't be fetched: a 500, not "signed out"
+    }
+    const user = {
+      sub: claims.sub,
+      name: await oidc.nameOf(claims.sub, m[1]),
+      staff: Boolean(capacityFor(claims.caps, "teach")),
+      reviewer: Boolean(capacityFor(claims.caps, "review_flags")),
+      admin: umsAdmins.has(claims.sub),
+      caps: claims.caps,
+      grp: claims.grp,
+    };
+    userCache.set(key, { user, until: Math.min(now().getTime() + 60_000, claims.exp * 1000) });
+    if (userCache.size > 1000) userCache.clear();
+    return user;
+  }
+
+  /** The signed-in user behind a request's Bearer token, whichever sign-in this server uses. */
+  const signedInUser = useUms ? umsUser : dinoUser;
+  const isStaff = async (req) => {
+    const u = await signedInUser(req);
+    return Boolean(useUms ? u?.reviewer : u?.staff);
+  };
 
   const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
-  const helpers = { send, readBody, readRaw, dinoUser, limited, now, address, fetchImpl, mailer, appOrigin, adminEmails, trialDays };
+  const helpers = { send, readBody, readRaw, dinoUser: signedInUser, provider: authProvider, limited, now, address, fetchImpl, mailer, appOrigin, adminEmails, trialDays };
   const accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
   const billing = createBilling(db, helpers, accounts, billingCfg);
@@ -174,18 +230,24 @@ export function createApiServer({
     }
 
     if (path === "/api/flags" && req.method === "GET") {
-      if (!(await isStaff(req))) return send(res, 401, { error: "Sign in with DINO as a teacher." });
+      if (!(await isStaff(req))) return send(res, 401, { error: "Sign in as a teacher." });
       return send(res, 200, { flags: selectFlags.all().map((r) => ({ ...r })) });
     }
 
     const m = /^\/api\/flags\/([0-9a-f-]{36})\/checked$/.exec(path);
     if (m && req.method === "POST") {
-      if (!(await isStaff(req))) return send(res, 401, { error: "Sign in with DINO as a teacher." });
+      if (!(await isStaff(req))) return send(res, 401, { error: "Sign in as a teacher." });
       const body = await readBody(req).catch(() => null);
       const checked = !(body && body.checked === false);
       const { changes } = checkFlag.run(checked ? now().toISOString() : null, m[1]);
       if (!changes) return send(res, 404, { error: "No such flag." });
       return send(res, 200, { id: m[1], checked });
+    }
+
+    if (path.startsWith("/api/auth/")) {
+      if (!oidc) return send(res, 404, { error: "Sign-in here is off (AUTH_PROVIDER is not ums)." });
+      const handled = await oidc.handle(req, res, path);
+      if (handled !== null) return handled;
     }
 
     if (path.startsWith("/api/sessions")) {
@@ -217,6 +279,7 @@ export function createApiServer({
   /** Daily tidy-up: expired sign-ins, and classes of teachers whose licence ended over 12 months ago. */
   server.purge = () => {
     accounts.purge();
+    oidc?.purge();
     return classes.purge();
   };
   return server;
@@ -234,7 +297,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const appOrigin = (process.env.APP_ORIGIN ?? "").replace(/\/+$/, "");
   const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const trialDays = Number(process.env.TRIAL_DAYS) > 0 ? Math.round(Number(process.env.TRIAL_DAYS)) : undefined;
-  const server = createApiServer({ db, dinoOrigin, billing, mailer, appOrigin, adminEmails, trialDays });
+  const authProvider = authProviderFromEnv();
+  const ums = authProvider === "ums" ? umsConfigFromEnv() : null;
+  if (ums && !ums.clientSecret) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but MATERIAL_SHOP_OIDC_SECRET is empty: nobody can sign in");
+  if (ums && !ums.appOrigin) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but APP_ORIGIN is empty: the redirect URI can't be built");
+  const server = createApiServer({ db, dinoOrigin, billing, mailer, appOrigin, adminEmails, trialDays, authProvider, ums });
   const tidy = () => {
     purgeOldSessions(db);
     server.purge();
@@ -243,7 +310,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   setInterval(tidy, 6 * 3_600_000).unref();
   server.listen(port, () => {
     console.log(
-      `materials-shop api: listening on ${port}, database ${file}, DINO ${dinoOrigin || "off"}, ` +
+      `materials-shop api: listening on ${port}, database ${file}, sign-in ${authProvider}` +
+        (ums ? ` (UMS ${ums.umsOrigin}, redirect URI ${ums.appOrigin}/api/auth/callback), ` : `, DINO ${dinoOrigin || "off"}, `) +
         `Paddle ${billing.clientToken && billing.webhookSecret && billing.prices.teacher ? billing.environment : "off"}, ` +
         `email ${mailer.configured ? "on" : "off"}, admins ${adminEmails.length}${appOrigin ? "" : ", WARNING APP_ORIGIN not set (reset links won't work)"}`,
     );

@@ -203,7 +203,7 @@ export function App() {
       callbackUrl={saved.callbackUrl}
       defaultCallbackUrl={auth.config.callbackUrl}
       onCallbackUrl={(callbackUrl) => update({ ...saved, callbackUrl })}
-      sendsResults={Boolean(effectiveCallbackUrl(saved, auth) && (auth.startupToken || auth.user))}
+      sendsResults={Boolean(effectiveCallbackUrl(saved, auth) && (auth.startupToken || (auth.provider === "dino" && auth.user)))}
       membership={membership}
       joinCode={joinCode}
       onJoined={joined}

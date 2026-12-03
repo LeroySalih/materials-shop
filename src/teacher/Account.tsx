@@ -88,7 +88,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
         </div>
         <p>
           {me.name}
-          {me.email ? ` · ${me.email}` : " · signed in with DINO"}
+          {me.email ? ` · ${me.email}` : me.via === "ums" ? " · signed in with your school account" : " · signed in with DINO"}
         </p>
         <div className={`licence ${l.active ? "ok" : "ended"}`} role="status">
           <p>{describeLicence(l)}</p>
@@ -252,7 +252,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
           )}
         </fieldset>
 
-        {me.via === "email" && (
+        {me.via !== "dino" && (
           <p className="row">
             <button type="button" className="btn ghost" onClick={teacher.signOut}>
               Sign out

@@ -12,6 +12,7 @@ services:
     restart: unless-stopped
     environment:
       # Set these in a .env file next to this one (see .env.example).
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-legacy}   # "ums": sign in with the school account (docs/UMS-LOGIN.md)
       DINO_ORIGIN: ${DINO_ORIGIN:-}
       DINO_CLIENT_ID: ${DINO_CLIENT_ID:-materials_shop}
       CALLBACK_URL: ${CALLBACK_URL:-}
@@ -28,7 +29,16 @@ services:
     container_name: materials-shop-api
     restart: unless-stopped
     environment:
-      # DINO teachers are checked against DINO (flags, class games, classes).
+      # Sign-in: "legacy" (DINO + email teachers) or "ums" (docs/UMS-LOGIN.md).
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-legacy}
+      MATERIAL_SHOP_OIDC_SECRET: ${MATERIAL_SHOP_OIDC_SECRET:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-https://auth.mr-salih.org/realms/mrsalih}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-material-shop}
+      UMS_ORIGIN: ${UMS_ORIGIN:-https://ums.mr-salih.org}
+      UMS_ISSUER: ${UMS_ISSUER:-}
+      UMS_AUDIENCE: ${UMS_AUDIENCE:-material-shop}
+      ADMIN_PERSON_IDS: ${ADMIN_PERSON_IDS:-}
+      # DINO teachers are checked against DINO (flags, class games, classes) when AUTH_PROVIDER=legacy.
       DINO_ORIGIN: ${DINO_ORIGIN:-}
       # Teacher accounts and licences: see docs/SUBSCRIPTIONS.md.
       APP_ORIGIN: ${APP_ORIGIN:-}

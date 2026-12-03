@@ -39,8 +39,8 @@ export function Flags({ auth, onBack }: { auth: Auth; onBack: () => void }) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const token = await auth.dinoToken();
-      if (!token) throw new Error("Sign in with DINO as a teacher to see flagged answers.");
+      const token = await auth.userToken();
+      if (!token) throw new Error(`Sign in with your ${auth.providerName} as a teacher to see flagged answers.`);
       setFlags(await listFlags(token));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load flagged answers.");
@@ -54,8 +54,8 @@ export function Flags({ auth, onBack }: { auth: Auth; onBack: () => void }) {
 
   const mark = async (g: Group, checked: boolean) => {
     try {
-      const token = await auth.dinoToken();
-      if (!token) throw new Error("Your DINO sign-in has ended. Sign in again.");
+      const token = await auth.userToken();
+      if (!token) throw new Error("Your sign-in has ended. Sign in again.");
       const at = new Date().toISOString();
       for (const f of g.flags) if (Boolean(f.checkedAt) !== checked) await setChecked(token, f.id, checked);
       setFlags((all) => all?.map((f) => (g.flags.some((x) => x.id === f.id) ? { ...f, checkedAt: checked ? at : null } : f)) ?? null);

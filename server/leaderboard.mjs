@@ -5,7 +5,7 @@
 //   POST /api/sessions                                  teacher with a live licence: start a session {settings, title, live, classId?}
 //   GET  /api/sessions                                  teacher: their sessions from the last 30 days
 //   GET  /api/sessions/<code>                           anyone: title, settings, whether it is open
-//   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO Bearer token;
+//   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO (or, under UMS, context) Bearer token;
 //                                                       a class game's pupils: {classPupilId, classPupilToken}
 //   GET  /api/sessions/<code>/players/<id>             the player (Bearer player token): has the live game started?
 //   POST /api/sessions/<code>/players/<id>/plays/<gameId>  the player (Bearer player token): {money, served, full, finished}
@@ -322,7 +322,7 @@ export function createLeaderboard(db, h) {
         name = p.name;
       } else if (signedIn) {
         const u = await h.dinoUser(req);
-        if (!u) return send(res, 401, { error: "Couldn't check your DINO sign-in. Sign in again, or sign out and join as a guest." });
+        if (!u) return send(res, 401, { error: "Couldn't check your sign-in. Sign in again, or sign out and join as a guest." });
         sub = u.sub;
         const existing = q.playerBySub.get(s.id, sub);
         if (existing && takesUpdates(s)) {

@@ -1,0 +1,141 @@
+# Sign-in with the school account (UMS)
+
+Material-Shop can sign people in with **UMS**, the school identity service
+(`https://ums.mr-salih.org`), instead of DINO and its own email accounts. Design:
+`LeroySalih/dino-ums`, `docs/design/02-auth-and-tokens.md` and `03-api.md`.
+
+It is behind a switch while it is tested:
+
+| `AUTH_PROVIDER` | Who signs in |
+| --- | --- |
+| `legacy` (default) | DINO sign-in, plus teachers' own email-and-password accounts with reset emails (as before; [DINO-LOGIN.md](DINO-LOGIN.md), [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)) |
+| `ums` | Everyone signs in with their school account through Keycloak. No email accounts or reset emails here |
+
+Guests and pupils who don't sign in play exactly as before in both modes.
+
+## How it works
+
+1. **Sign in** sends the browser to `/api/auth/login` on this site. The API (`server/oidc.mjs`)
+   starts an OIDC authorization code + PKCE sign-in against Keycloak
+   (issuer `https://auth.mr-salih.org/realms/mrsalih`, client `material-shop`, scope `openid`)
+   as a **confidential client**: the client secret and Keycloak's tokens stay on the server.
+2. Keycloak returns to **`https://materials.mr-salih.org/api/auth/callback`**. The API swaps the
+   code for tokens and calls `GET /v1/me/groups` on UMS.
+3. One group: it is used. Several: the start screen shows a picker (and, once signed in, a
+   *Group* menu to switch). Switching needs no new Keycloak sign-in.
+4. The API calls `POST /v1/context {"group_id": …}` and gets a 15-minute **context token**
+   (RS256 JWT, `aud` `material-shop`). It checks it against
+   `https://ums.mr-salih.org/.well-known/jwks.json` (signature, `iss`, `aud`, `exp`, `nbf`, 30 s
+   clock leeway; `server/ums.mjs`).
+5. The browser asks `/api/auth/session` for the current context token, keeps it **in memory
+   only**, and sends it as `Authorization: Bearer` to the rest of the API, which checks it the
+   same way. About two minutes before it ends the server renews it with the Keycloak refresh
+   token and `POST /v1/context`. If Keycloak refuses (the session ended, the account was
+   suspended), the app session ends too.
+6. **Sign out** (`POST /api/auth/logout`) ends the Keycloak session from the server
+   (`end_session_endpoint` with the refresh token), deletes the app session and its cookie, then
+   sends the browser to Keycloak's `end_session_endpoint` (with `id_token_hint`) so Keycloak's
+   own cookie goes too, which matters on shared school devices. Keycloak sends it back to
+   `https://materials.mr-salih.org/`.
+
+The browser's only sign-in state is an HttpOnly, Secure, SameSite=Lax cookie (`ms_session`,
+path `/api/auth`) that lasts until the browser closes. The session row
+(`ums_sessions`, migration 6) keeps Keycloak's tokens encrypted with AES-256-GCM under a key derived
+from `MATERIAL_SHOP_OIDC_SECRET`; changing the secret simply signs everyone out.
+
+**Passwords**: Keycloak's own *Forgot password?* link resets them; Material-Shop has no reset
+flow under UMS (`/api/teacher/signup|signin|forgot|reset` answer 410, and old email sign-ins on a
+device are ignored). Pupils without email use Keycloak's *pupil card* page (school code, pupil ID,
+PIN); nothing here is different for them.
+
+## Who may do what
+
+All data is keyed on the token's `sub`, the UMS **person_id**. It is stored in the existing
+`dino_sub` columns (`teachers`, `class_pupils`, `players`): DINO user ids became person_ids, so
+rows made with DINO sign-in match as they are.
+
+`caps` lists one capacity per entry. Every check takes **one capacity at a time** and uses the
+first that allows the action; capacities are never merged (`capacityFor`, `capacityForClass`,
+`guardianOf` in `server/ums.mjs`, tests in `tests/ums-auth.test.ts`):
+
+| Action | Capacities tried, in order |
+| --- | --- |
+| Teacher area (classes, class and live games, licence) | `teacher` |
+| Flagged answers | `teacher`, then `school_admin` |
+| Licence codes (site admin) | the person ids in `ADMIN_PERSON_IDS` |
+
+A guardian, group admin or pupil capacity never opens the teacher area. Material-Shop's own
+classes and licences are unchanged; `capacityForClass` is there for when they are linked to UMS
+classes.
+
+The token has no names or emails. The name is fetched from UMS (`GET /v1/me/person`, falling back
+to `GET /v1/persons/{id}`) when someone signs in, joins a class or game, or opens the teacher area,
+and kept in memory for an hour. As before, boards and classes store pupils as "Sam T.".
+
+## Set-up
+
+On the server's `.env` (see `.env.example`), then `./scripts/deploy.sh`:
+
+```
+AUTH_PROVIDER=ums
+APP_ORIGIN=https://materials.mr-salih.org
+MATERIAL_SHOP_OIDC_SECRET=…        # from Keycloak, client material-shop, Credentials tab; never commit it
+ADMIN_PERSON_IDS=…                 # your UMS person_id (comma-separated for more admins)
+# Defaults, only if they change:
+# OIDC_ISSUER=https://auth.mr-salih.org/realms/mrsalih
+# OIDC_CLIENT_ID=material-shop
+# UMS_ORIGIN=https://ums.mr-salih.org
+# UMS_ISSUER=https://ums.mr-salih.org      (the context token's iss, if it differs from UMS_ORIGIN)
+# UMS_AUDIENCE=material-shop
+```
+
+In Keycloak (client `material-shop`), tighten:
+
+- **Valid redirect URIs**: `https://materials.mr-salih.org/api/auth/callback` (exactly this)
+- **Valid post logout redirect URIs**: `https://materials.mr-salih.org/`
+- **Web origins**: none needed (the browser never calls Keycloak's APIs directly)
+- Client authentication **on**, standard flow **on**, PKCE method `S256`.
+
+UMS must map the Keycloak client `material-shop` to the app code `material-shop`
+(`UMS_APPS` in the testbed) so `/v1/context` issues tokens with that audience.
+
+To go back, set `AUTH_PROVIDER=legacy` and deploy: nothing is deleted either way.
+
+## Existing users
+
+Before switching, match existing teachers to UMS people (run on the server):
+
+```bash
+# 1. On the UMS server (in KSA), export person ids and emails. The file holds personal data:
+#    copy it straight to the Material-Shop server and delete both copies when done.
+psql "$UMS_DATABASE_URL" -c "\copy (select p.id as person_id, lower(a.email) as email from person p join account a on a.id = p.account_id where p.status = 'active') to 'ums-people.csv' csv header"
+
+# 2. On the Material-Shop server:
+docker compose cp ums-people.csv api:/data/ums-people.csv
+docker compose exec api node map-ums-users.mjs /data/ums-people.csv            # dry run: the report
+docker compose exec api node map-ums-users.mjs /data/ums-people.csv --apply    # write the email matches
+docker compose exec api rm /data/ums-people.csv
+```
+
+The script (`server/map-ums-users.mjs`) matches each teacher **by id first** (a DINO id that is a
+UMS person id), **then by email** for teachers with their own email account, and reports everyone
+not matched by id: email matches (check them), *AMBIGUOUS* (several UMS people share the email),
+*CONFLICT* (the person already has another teacher row here: two accounts, merge by hand) and
+*UNMATCHED*. It also counts pupils and players whose DINO id is not in UMS. `--apply` writes only
+the email matches (`dino_sub` = person id, `ums_mapped_at`), in one transaction. Take a backup first
+(`./scripts/deploy.sh` does, or `docker compose exec api node backup.mjs`).
+
+A teacher not matched gets a new teacher row (and a new free trial) the first time they sign in
+with UMS; their old classes stay on the old row.
+
+## Data residency
+
+Tokens and user data go only to Keycloak and UMS. Under UMS:
+
+- the context token is **not** sent to the results callback URL (`CALLBACK_URL`); only a token the
+  game was launched with (`#token=`) is, as before;
+- the teacher's email is not passed to Paddle's checkout;
+- no reset emails are sent (no SMTP);
+- logs carry ids and status codes only, never tokens, names or emails.
+
+See the report in the project thread for the parts outside this code (hosting, Cloudflare, Paddle).

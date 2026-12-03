@@ -6,7 +6,7 @@ import { getMe, loadTeacherToken, saveTeacherToken, signOutTeacher, type Me } fr
 export interface Teacher {
   /** The signed-in teacher, or null. Undefined while it is being looked up. */
   me: Me | null | undefined;
-  /** A token for the teacher API: the email account's, else a DINO teacher's DINO token. */
+  /** A token for the teacher API: the email account's (legacy only), else the signed-in teacher's DINO or UMS token. */
   token: () => Promise<string>;
   /** After signing in with an email account. */
   signedIn: (token: string, me: Me) => void;
@@ -17,7 +17,9 @@ export interface Teacher {
 }
 
 export function useTeacher(auth: Auth): Teacher {
-  const [own, setOwn] = useState<string | null>(loadTeacherToken);
+  const [stored, setOwn] = useState<string | null>(loadTeacherToken);
+  // Under UMS there are no email accounts: an email sign-in left on this device is ignored.
+  const own = auth.config.authProvider === "ums" ? null : stored;
   // The current email sign-in, so a slow reply for an older one can't sign out a newer one.
   const current = useRef(own);
   current.current = own;
@@ -28,16 +30,16 @@ export function useTeacher(auth: Auth): Teacher {
   // auth is a new object on every render; its dinoToken only changes with the sign-in. Depending on
   // auth itself made token, refresh and the effect below change on every render, so the teacher's
   // account was fetched again and again and screens that load with the token kept reloading.
-  const { dinoToken } = auth;
+  const { userToken } = auth;
   const token = useCallback(async () => {
     if (own) return own;
     if (dinoStaff) {
-      const t = await dinoToken();
+      const t = await userToken();
       if (t) return t;
-      throw new Error("Your DINO sign-in has ended. Go back to the start and sign in again.");
+      throw new Error("Your sign-in has ended. Go back to the start and sign in again.");
     }
     throw new Error("Sign in as a teacher first.");
-  }, [own, dinoStaff, dinoToken]);
+  }, [own, dinoStaff, userToken]);
 
   const refresh = useCallback(async () => {
     if (!own && !dinoStaff) {
@@ -75,12 +77,15 @@ export function useTeacher(auth: Auth): Teacher {
     setMe(m);
   }, []);
 
+  const { signOut: endSignIn } = auth;
+  const ums = auth.config.authProvider === "ums";
   const signOut = useCallback(() => {
+    if (ums) endSignIn(); // ends the Keycloak session too
     if (own) void signOutTeacher(own).catch(() => undefined);
     saveTeacherToken(null);
     setOwn(null);
     setMe(null);
-  }, [own]);
+  }, [own, ums, endSignIn]);
 
   return { me, token, signedIn, setMe, refresh, signOut, error };
 }

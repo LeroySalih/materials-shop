@@ -1,7 +1,9 @@
 // Teacher accounts and licences (docs/SUBSCRIPTIONS.md).
 //
 // A teacher is either a DINO teacher (signed in with DINO; a row is made on first sight) or has an
-// email and password here. Every teacher gets a free trial from their first sign-in. After it they
+// email and password here. With AUTH_PROVIDER=ums every teacher signs in with their school account
+// instead (a UMS teacher capacity; the row is found by person id in dino_sub, made on first sight),
+// and the email sign-in, sign-up and password reset below are switched off: Keycloak resets passwords. Every teacher gets a free trial from their first sign-in. After it they
 // are licensed by a code Leroy issues, their own yearly subscription, or their school's. When the
 // licence ends they can still see their data for VIEW_DAYS, but cannot start class games or track
 // pupils; after that their classes are deleted.
@@ -172,6 +174,8 @@ export function createAccounts(db, h) {
   const nowIso = () => h.now().toISOString();
   const trialDays = h.trialDays ?? TRIAL_DAYS;
   const adminEmails = new Set((h.adminEmails ?? []).map((e) => e.toLowerCase()));
+  const umsOnly = h.provider === "ums";
+  const EMAIL_PATHS = new Set(["/api/teacher/signup", "/api/teacher/signin", "/api/teacher/forgot", "/api/teacher/reset"]);
 
   function licenceOf(t) {
     const school = t.school_id ? q.school.get(t.school_id) : null;
@@ -200,6 +204,7 @@ export function createAccounts(db, h) {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
     if (!m) return null;
     if (m[1].startsWith("ms_")) {
+      if (umsOnly) return null; // email sign-ins from before the switch no longer count
       const tok = q.token.get(hashToken(m[1]), nowIso());
       const row = tok ? q.byId.get(tok.teacher_id) : null;
       if (!row) return null;
@@ -223,7 +228,7 @@ export function createAccounts(db, h) {
     } else if (!row.last_seen_at || nowMs() - Date.parse(row.last_seen_at) > 3_600_000) {
       q.seen.run(nowIso(), u.name, u.name, row.id);
     }
-    return { row, admin: Boolean(u.admin), via: "dino" };
+    return { row, admin: Boolean(u.admin), via: umsOnly ? "ums" : "dino" };
   }
 
   function me(t) {
@@ -286,6 +291,10 @@ export function createAccounts(db, h) {
   async function handle(req, res, path) {
     const { send, readBody } = h;
     const address = h.address(req);
+
+    if (umsOnly && EMAIL_PATHS.has(path)) {
+      return send(res, 410, { error: "Teachers sign in with their school account now. Use Sign in; a forgotten password is reset on that page." });
+    }
 
     if (path === "/api/teacher/signup" && req.method === "POST") {
       if (h.limited(`signup:${address}`, 10)) return send(res, 429, { error: "Too many new accounts from here. Try again later." });

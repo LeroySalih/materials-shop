@@ -16,7 +16,7 @@
 //   DELETE /api/classes/<id>/pupils/<pid>     removes the pupil and their games
 // Pupils:
 //   GET    /api/class/<code>                  the class's name, teacher, settings, whether it takes pupils
-//   POST   /api/class/<code>/join             {name} as a guest, or a DINO Bearer token
+//   POST   /api/class/<code>/join             {name} as a guest, or a DINO (or, under UMS, context) Bearer token
 //   GET    /api/class/<code>/pupils/<pid>     (Bearer pupil token) still in the class?
 //   POST   /api/class/<code>/pupils/<pid>/plays/<gameId>  (Bearer pupil token) {settings, money, served, full, finished, session?}
 //          `session` is the code of the class game it was played in, if any.
@@ -266,7 +266,7 @@ export function createClasses(db, h, accounts) {
       let name;
       if (/^Bearer /.test(req.headers.authorization ?? "")) {
         const u = await h.dinoUser(req);
-        if (!u) return send(res, 401, { error: "Couldn't check your DINO sign-in. Sign in again, or sign out and join as a guest." });
+        if (!u) return send(res, 401, { error: "Couldn't check your sign-in. Sign in again, or sign out and join as a guest." });
         sub = u.sub;
         const existing = q.pupilBySub.get(c.id, sub);
         if (existing) {

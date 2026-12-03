@@ -131,7 +131,8 @@ export function createBilling(db, h, accounts, cfg) {
       if (plan === "school" && !schoolName) return send(res, 400, { error: "Type your school's name." });
       return send(res, 200, {
         priceId,
-        email: t.row.email ?? null,
+        // Under UMS no user data from here goes to Paddle (outside KSA): the payer types it into Paddle themselves.
+        email: h.provider === "ums" ? null : (t.row.email ?? null),
         customData: { teacher_id: t.row.id, plan, ...(plan === "school" ? { school_name: schoolName } : {}) },
       });
     }

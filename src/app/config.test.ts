@@ -4,6 +4,7 @@ import { DEFAULT_CONFIG, isAllowedCallbackUrl, parseConfig } from "./config";
 describe("parseConfig", () => {
   it("trims values and the origin's trailing slash", () => {
     expect(parseConfig({ dinoOrigin: " https://dino.example.org/ ", callbackUrl: "https://r.example.org/x", flags: true, leaderboard: true })).toEqual({
+      authProvider: "legacy",
       dinoOrigin: "https://dino.example.org",
       dinoClientId: "materials_shop",
       callbackUrl: "https://r.example.org/x",
@@ -14,7 +15,12 @@ describe("parseConfig", () => {
 
   it("falls back to defaults for missing or wrong types", () => {
     expect(parseConfig(null)).toEqual(DEFAULT_CONFIG);
-    expect(parseConfig({ dinoOrigin: 5, dinoClientId: "", flags: "yes" })).toEqual(DEFAULT_CONFIG);
+    expect(parseConfig({ dinoOrigin: 5, dinoClientId: "", flags: "yes", authProvider: "keycloak" })).toEqual(DEFAULT_CONFIG);
+  });
+
+  it("reads the sign-in provider", () => {
+    expect(parseConfig({ authProvider: "ums" }).authProvider).toBe("ums");
+    expect(parseConfig({ authProvider: "legacy" }).authProvider).toBe("legacy");
   });
 });
 

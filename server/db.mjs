@@ -185,6 +185,37 @@ const MIGRATIONS = [
   `ALTER TABLE sessions ADD COLUMN class_id TEXT REFERENCES classes (id) ON DELETE SET NULL;
    ALTER TABLE players ADD COLUMN class_pupil_id TEXT;
    CREATE INDEX sessions_class ON sessions (class_id, created_at);`,
+
+  // 6: sign-in with UMS (AUTH_PROVIDER=ums, server/oidc.mjs, docs/UMS-LOGIN.md). A browser's sign-in
+  // is a row here, found by the hash of its HttpOnly cookie. Keycloak's tokens are encrypted
+  // (AES-GCM, key from MATERIAL_SHOP_OIDC_SECRET) and never sent to the browser. ums_logins holds a
+  // sign-in that has gone to Keycloak and not come back yet (10 minutes).
+  // The person ids UMS gives (the token's sub) go in the existing dino_sub columns of teachers,
+  // players and class_pupils: DINO user ids became UMS person_ids, so DINO rows match as they are.
+  // teachers.ums_mapped_at records when scripts/map-ums-users.mjs matched an email teacher.
+  `CREATE TABLE ums_logins (
+     state_hash  TEXT PRIMARY KEY,
+     verifier    TEXT NOT NULL,
+     return_to   TEXT NOT NULL DEFAULT '/',
+     created_at  TEXT NOT NULL
+   );
+   CREATE TABLE ums_sessions (
+     id_hash             TEXT PRIMARY KEY,
+     created_at          TEXT NOT NULL,
+     last_used_at        TEXT NOT NULL,
+     kc_sid              TEXT,
+     refresh_token       TEXT,
+     access_token        TEXT,
+     access_expires_at   TEXT,
+     id_token            TEXT,
+     groups              TEXT NOT NULL DEFAULT '[]',
+     group_id            TEXT,
+     person_id           TEXT,
+     context_token       TEXT,
+     context_expires_at  TEXT
+   );
+   CREATE INDEX ums_sessions_used ON ums_sessions (last_used_at);
+   ALTER TABLE teachers ADD COLUMN ums_mapped_at TEXT;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

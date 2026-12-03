@@ -25,7 +25,10 @@ Every request carries `Authorization: Bearer <token>`. The token is one of:
   and removes it from the address bar at once, so it is not bookmarked or shared on. The
   fragment never reaches the game's own server or its logs. Your results server issues these
   tokens and decides what they mean (a class, a lesson, a homework).
-- **Otherwise, the pupil's DINO access token**, when they are signed in.
+- **Otherwise, the pupil's DINO access token**, when they are signed in with DINO
+  (`AUTH_PROVIDER=legacy`). With `AUTH_PROVIDER=ums` the pupil's UMS token is **never** sent to the
+  callback URL (data residency, [UMS-LOGIN.md](UMS-LOGIN.md)): only a startup token is, and
+  without one a signed-in pupil's games are not sent.
 
 A startup token wins when both exist.
 

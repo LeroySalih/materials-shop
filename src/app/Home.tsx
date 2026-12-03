@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { isStaff } from "../auth/dino";
+import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
 import { pendingCount } from "../results/callback";
 import { checkClassMembership, getClassPublic, joinClass, type ClassMembership, type LiveGameOffer } from "../results/classroom";
@@ -245,23 +246,70 @@ export function Home({
   );
 }
 
+/** After a school-account sign-in, for people in several groups (schools): which one to use now. */
+function GroupPicker({ auth, groups }: { auth: Auth; groups: UmsGroup[] }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  return (
+    <div className="account" role="group" aria-labelledby="group-pick-h">
+      <p id="group-pick-h">
+        <b>Which school or group are you playing for?</b>
+      </p>
+      <div className="row">
+        {groups.map((g) => (
+          <button
+            key={g.group_id}
+            type="button"
+            className="btn"
+            disabled={busy !== null}
+            onClick={() => {
+              setBusy(g.group_id);
+              void auth.pickGroup(g.group_id).finally(() => setBusy(null));
+            }}
+          >
+            {busy === g.group_id ? "Please wait…" : g.name || g.schools.join(", ") || "Unnamed group"}
+          </button>
+        ))}
+      </div>
+      <button type="button" className="linkbtn" onClick={auth.signOut}>
+        Sign out
+      </button>
+    </div>
+  );
+}
+
 function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) {
   if (!auth.ready) return null;
   return (
     <>
       {auth.error && (
         <p className="notice" role="alert">
-          DINO sign-in didn't work: {auth.error}
+          {auth.providerName === "DINO" ? "DINO sign-in didn't work: " : ""}
+          {auth.error}
         </p>
       )}
-      {auth.config.dinoOrigin && (
+      {auth.groupChoice && <GroupPicker auth={auth} groups={auth.groupChoice} />}
+      {auth.provider && !auth.groupChoice && (
         <div className="account">
           {auth.user ? (
             <>
               <p>
-                Signed in with DINO{auth.user.name ? ` as ${auth.user.name}` : ""}.
+                Signed in with {auth.provider === "ums" ? "your school account" : "DINO"}
+                {auth.user.name ? ` as ${auth.user.name}` : ""}
+                {auth.user.group && auth.groups.length > 1 ? ` (${auth.user.group})` : ""}.
                 {sendsResults ? " Your results go to your teacher." : ""}
               </p>
+              {auth.groups.length > 1 && (
+                <label className="field">
+                  Group
+                  <select value={auth.user.groupId ?? ""} onChange={(e) => void auth.pickGroup(e.target.value)}>
+                    {auth.groups.map((g) => (
+                      <option key={g.group_id} value={g.group_id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button type="button" className="btn ghost" onClick={auth.signOut}>
                 Sign out
               </button>
@@ -270,7 +318,7 @@ function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) 
             <>
               <p>Sign in so your teacher sees your results, or just play as a guest.</p>
               <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
-                {auth.signingIn ? "Opening DINO…" : "Sign in with DINO"}
+                {auth.provider === "ums" ? (auth.signingIn ? "Opening sign-in…" : "Sign in") : auth.signingIn ? "Opening DINO…" : "Sign in with DINO"}
               </button>
             </>
           )}
@@ -319,7 +367,7 @@ function TeacherSettings({
         {!valid
           ? "Use an https:// address."
           : draft
-            ? "Games played on this device are sent here, with the pupil's DINO token or the game link's token."
+            ? "Games played on this device are sent here, with the game link's token (or, with DINO sign-in, the pupil's DINO token)."
             : fallback
               ? `Leave empty to use the school default: ${fallback}`
               : "Leave empty to send nothing."}
@@ -576,8 +624,8 @@ function ClassGame({
     setError(null);
     setBusy(true);
     try {
-      const dinoToken = signedIn ? await auth.dinoToken() : null;
-      if (signedIn && !dinoToken) throw new Error("Your DINO sign-in has ended. Sign in again, or sign out and join as a guest.");
+      const dinoToken = signedIn ? await auth.userToken() : null;
+      if (signedIn && !dinoToken) throw new Error("Your sign-in has ended. Sign in again, or sign out and join as a guest.");
       const who = signedIn ? { dinoToken } : { name };
       // The code is a class game's or a class's: try the class game first.
       const game = await getSession(code).catch((e: { status?: number }) => (e.status === 404 ? null : Promise.reject(e)));

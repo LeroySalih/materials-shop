@@ -1,0 +1,441 @@
+// Sign-in with UMS (AUTH_PROVIDER=ums): OIDC authorization code + PKCE against Keycloak, done here
+// on the server as the confidential client "material-shop", then a UMS context token per group.
+// The Keycloak refresh token never leaves this server (it is stored encrypted in SQLite); the
+// browser holds only an HttpOnly session cookie and, in memory, the current context token, which
+// it sends as a Bearer token to the rest of the API. See docs/UMS-LOGIN.md.
+//
+//   GET  /api/auth/login              starts sign-in: redirects to Keycloak
+//   GET  /api/auth/callback           Keycloak returns here (the redirect URI to register)
+//   GET  /api/auth/session            {state: "signed_out" | "no_group" | "pick_group" | "signed_in", …};
+//                                     renews the context token when it is near its end
+//   POST /api/auth/group {group_id}   picks (or switches) the group; a new context token
+//   POST /api/auth/logout             ends the Keycloak session, then this one; {redirect} for the browser
+//
+// Nothing here logs tokens, names or emails: only ids and status codes.
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
+import { TokenError, verifyContextToken } from "./ums.mjs";
+
+const COOKIE = "ms_session";
+const LOGIN_MINUTES = 10;
+/** Renew the context token when it has less than this left. */
+export const RENEW_EARLY_MS = 2 * 60_000;
+/** Use the Keycloak access token only while it has at least this left. */
+const ACCESS_EARLY_MS = 30_000;
+/** Sessions not used for this long are deleted. */
+const IDLE_DAYS = 30;
+const DAY = 86_400_000;
+const NAME_TTL_MS = 60 * 60_000;
+
+const sha256 = (s) => createHash("sha256").update(s).digest("hex");
+const b64url = (b) => Buffer.from(b).toString("base64url");
+
+/** Reads one cookie from a Cookie header. */
+export function readCookie(header, name) {
+  for (const part of String(header ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+
+/** Encrypts small secrets (refresh tokens) at rest with a key derived from the client secret. */
+export function sealer(secret) {
+  const key = Buffer.from(hkdfSync("sha256", Buffer.from(secret || "unset"), Buffer.from("materials-shop"), Buffer.from("ums-session-tokens"), 32));
+  return {
+    seal(plain) {
+      if (plain == null) return null;
+      const iv = randomBytes(12);
+      const c = createCipheriv("aes-256-gcm", key, iv);
+      const body = Buffer.concat([c.update(String(plain), "utf8"), c.final()]);
+      return `v1.${b64url(iv)}.${b64url(body)}.${b64url(c.getAuthTag())}`;
+    },
+    open(sealed) {
+      if (!sealed) return null;
+      try {
+        const [v, iv, body, tag] = String(sealed).split(".");
+        if (v !== "v1") return null;
+        const d = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
+        d.setAuthTag(Buffer.from(tag, "base64url"));
+        return Buffer.concat([d.update(Buffer.from(body, "base64url")), d.final()]).toString("utf8");
+      } catch {
+        return null; // the secret changed: the session just ends
+      }
+    },
+  };
+}
+
+/**
+ * `cfg` from umsConfigFromEnv(); `h`: send, readBody, now, fetchImpl, jwks (createJwks of UMS).
+ * Returns { handle, purge, redirectUri }.
+ */
+export function createOidc(db, h, cfg) {
+  const q = {
+    insertLogin: db.prepare("INSERT INTO ums_logins (state_hash, verifier, return_to, created_at) VALUES (?, ?, ?, ?)"),
+    login: db.prepare("SELECT * FROM ums_logins WHERE state_hash = ?"),
+    dropLogin: db.prepare("DELETE FROM ums_logins WHERE state_hash = ?"),
+    oldLogins: db.prepare("DELETE FROM ums_logins WHERE created_at < ?"),
+    insert: db.prepare(
+      `INSERT INTO ums_sessions (id_hash, created_at, last_used_at, kc_sid, refresh_token, access_token, access_expires_at, id_token, groups)
+       VALUES (:idHash, :now, :now, :sid, :refresh, :access, :accessExp, :idToken, :groups)`,
+    ),
+    get: db.prepare("SELECT * FROM ums_sessions WHERE id_hash = ?"),
+    tokens: db.prepare("UPDATE ums_sessions SET refresh_token = :refresh, access_token = :access, access_expires_at = :accessExp, id_token = coalesce(:idToken, id_token) WHERE id_hash = :idHash"),
+    groups: db.prepare("UPDATE ums_sessions SET groups = ? WHERE id_hash = ?"),
+    context: db.prepare("UPDATE ums_sessions SET group_id = :groupId, person_id = :personId, context_token = :token, context_expires_at = :exp WHERE id_hash = :idHash"),
+    used: db.prepare("UPDATE ums_sessions SET last_used_at = ? WHERE id_hash = ?"),
+    drop: db.prepare("DELETE FROM ums_sessions WHERE id_hash = ?"),
+    idle: db.prepare("DELETE FROM ums_sessions WHERE last_used_at < ?"),
+  };
+  const box = sealer(cfg.clientSecret);
+  const nowMs = () => h.now().getTime();
+  const nowIso = () => h.now().toISOString();
+  const redirectUri = `${cfg.appOrigin}/api/auth/callback`;
+  const secureCookie = cfg.appOrigin.startsWith("https://");
+  const locks = new Map(); // session id hash -> the renewal in progress
+  const names = new Map(); // person id -> { name, until }; memory only, never stored
+
+  let discovery = null;
+  let discoveredAt = 0;
+  async function oidc() {
+    if (discovery && nowMs() - discoveredAt < 3_600_000) return discovery;
+    const r = await h.fetchImpl(`${cfg.issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`OIDC discovery ${r.status}`);
+    const d = await r.json();
+    if (d.issuer !== cfg.issuer) throw new Error("OIDC discovery: issuer does not match OIDC_ISSUER");
+    discovery = d;
+    discoveredAt = nowMs();
+    return d;
+  }
+
+  const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
+
+  /** The Keycloak token endpoint, as the confidential client (client_secret_basic). */
+  async function tokenRequest(form) {
+    const d = await oidc();
+    const basic = Buffer.from(`${encodeURIComponent(cfg.clientId)}:${encodeURIComponent(cfg.clientSecret)}`).toString("base64");
+    const r = await h.fetchImpl(d.token_endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` },
+      body: new URLSearchParams(form),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const json = await r.json().catch(() => ({}));
+    if (!r.ok || typeof json.access_token !== "string") {
+      const err = fail(r.status === 400 || r.status === 401 ? 401 : 502, "Sign-in with your school account didn't work. Try again.", String(json.error ?? r.status));
+      throw err;
+    }
+    return json;
+  }
+
+  async function ums(path, token, init = {}) {
+    const r = await h.fetchImpl(`${cfg.umsOrigin}${path}`, {
+      ...init,
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const json = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(`UMS ${path} ${r.status} ${json?.error ?? ""}`.trim()), { umsStatus: r.status, umsError: json?.error });
+    return json;
+  }
+
+  function cookie(res, value) {
+    const attrs = [`${COOKIE}=${value ?? ""}`, "Path=/api/auth", "HttpOnly", "SameSite=Lax"];
+    if (secureCookie) attrs.push("Secure");
+    if (value == null) attrs.push("Max-Age=0"); // otherwise a browser-session cookie: closing the browser signs out
+    res.setHeader("Set-Cookie", attrs.join("; "));
+  }
+
+  function redirect(res, location) {
+    res.writeHead(302, { Location: location, "Cache-Control": "no-store" });
+    res.end();
+  }
+
+  const sessionOf = (req) => {
+    const raw = readCookie(req.headers.cookie, COOKIE);
+    if (!raw) return null;
+    const row = q.get.get(sha256(raw));
+    return row ? { ...row } : null;
+  };
+
+  /** POSTs must come from this site (SameSite=Lax already stops most cross-site ones). */
+  function sameOrigin(req) {
+    const origin = req.headers.origin;
+    return !origin || !cfg.appOrigin || origin === cfg.appOrigin;
+  }
+
+  function storeTokens(idHash, t) {
+    q.tokens.run({
+      idHash,
+      refresh: box.seal(t.refresh_token ?? null),
+      access: box.seal(t.access_token),
+      accessExp: new Date(nowMs() + (Number(t.expires_in) || 300) * 1000).toISOString(),
+      idToken: t.id_token ? box.seal(t.id_token) : null,
+    });
+  }
+
+  /** A Keycloak access token for this session, refreshed with the refresh token when needed. */
+  async function keycloakAccess(s) {
+    if (s.access_token && Date.parse(s.access_expires_at) - nowMs() > ACCESS_EARLY_MS) {
+      const a = box.open(s.access_token);
+      if (a) return a;
+    }
+    const refresh = box.open(s.refresh_token);
+    if (!refresh) throw fail(401, "Your sign-in has ended.", "no_refresh");
+    let t;
+    try {
+      t = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
+    } catch (e) {
+      if (e.status === 401) throw fail(401, "Your sign-in has ended.", "refresh_refused");
+      throw e;
+    }
+    // Keycloak rotates refresh tokens; keep the old one only if it didn't send a new one.
+    storeTokens(s.id_hash, { ...t, refresh_token: t.refresh_token ?? refresh });
+    Object.assign(s, q.get.get(s.id_hash));
+    return t.access_token;
+  }
+
+  /** Asks UMS for a context token for `groupId` and stores it. */
+  async function issueContext(s, groupId) {
+    const access = await keycloakAccess(s);
+    let reply;
+    try {
+      reply = await ums("/v1/context", access, { method: "POST", body: JSON.stringify({ group_id: groupId }) });
+    } catch (e) {
+      if (e.umsStatus === 401 || e.umsStatus === 403) throw fail(401, "Your school account can't use Materials Shop in that group.", e.umsError ?? "context_refused");
+      throw fail(502, "Couldn't reach the school sign-in service. Try again.", "ums_unreachable");
+    }
+    const claims = await verifyContextToken(reply.context_token, { jwks: h.jwks, issuer: cfg.umsIssuer, audience: cfg.audience, nowMs: nowMs() });
+    if (claims.grp !== groupId) throw fail(502, "The school sign-in service sent the wrong group.", "wrong_group");
+    q.context.run({ idHash: s.id_hash, groupId, personId: claims.sub, token: reply.context_token, exp: new Date(claims.exp * 1000).toISOString() });
+    Object.assign(s, q.get.get(s.id_hash));
+    return claims;
+  }
+
+  /** Runs `fn` with no other renewal of the same session at the same time (refresh tokens rotate). */
+  async function locked(idHash, fn) {
+    while (locks.has(idHash)) await locks.get(idHash).catch(() => undefined);
+    const p = fn();
+    locks.set(idHash, p);
+    try {
+      return await p;
+    } finally {
+      locks.delete(idHash);
+    }
+  }
+
+  /** The person's name from UMS, cached in memory only ("" if UMS won't say). Boards shorten it to "Sam T.". */
+  async function nameOf(personId, contextToken) {
+    const hit = names.get(personId);
+    if (hit && hit.until > nowMs()) return hit.name;
+    let name = "";
+    for (const path of ["/v1/me/person", `/v1/persons/${encodeURIComponent(personId)}`]) {
+      try {
+        const p = await ums(path, contextToken);
+        if (p && (p.id === undefined || p.id === personId)) {
+          name = [p.given_name, p.family_name].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ").slice(0, 80);
+          break;
+        }
+      } catch {
+        /* try the next */
+      }
+    }
+    names.set(personId, { name, until: nowMs() + NAME_TTL_MS });
+    if (names.size > 5000) names.clear();
+    return name;
+  }
+
+  const groupsOf = (s) => {
+    try {
+      return JSON.parse(s.groups ?? "[]");
+    } catch {
+      return [];
+    }
+  };
+
+  /** What the browser is told about its session. */
+  async function view(s) {
+    const groups = groupsOf(s);
+    if (!s.context_token) {
+      if (!groups.length) return { state: "no_group" };
+      return { state: "pick_group", groups };
+    }
+    const claims = await verifyContextToken(s.context_token, { jwks: h.jwks, issuer: cfg.umsIssuer, audience: cfg.audience, nowMs: nowMs() });
+    const group = groups.find((g) => g.group_id === claims.grp);
+    return {
+      state: "signed_in",
+      token: s.context_token,
+      expiresAt: new Date(claims.exp * 1000).toISOString(),
+      user: { sub: claims.sub, grp: claims.grp, caps: claims.caps, name: await nameOf(claims.sub, s.context_token), group: group?.name ?? "" },
+      groups: groups.length > 1 ? groups : [],
+    };
+  }
+
+  function endSession(res, s) {
+    if (s) q.drop.run(s.id_hash);
+    cookie(res, null);
+  }
+
+  async function handle(req, res, path) {
+    const { send } = h;
+    const url = new URL(req.url ?? "/", "http://x");
+
+    if (path === "/api/auth/login" && req.method === "GET") {
+      if (!cfg.clientSecret || !cfg.appOrigin) return send(res, 503, { error: "Sign-in isn't set up on this server yet." });
+      const d = await oidc().catch(() => null);
+      if (!d) return redirect(res, "/?signin_error=unreachable");
+      const state = b64url(randomBytes(24));
+      const verifier = b64url(randomBytes(48));
+      const back = url.searchParams.get("return") ?? "/";
+      const returnTo = /^\/(?!\/)[\w\-./?=&%]*$/.test(back) ? back : "/";
+      q.insertLogin.run(sha256(state), box.seal(verifier), returnTo, nowIso());
+      const auth = new URLSearchParams({
+        response_type: "code",
+        client_id: cfg.clientId,
+        redirect_uri: redirectUri,
+        scope: "openid",
+        state,
+        code_challenge: b64url(createHash("sha256").update(verifier).digest()),
+        code_challenge_method: "S256",
+      });
+      return redirect(res, `${d.authorization_endpoint}?${auth}`);
+    }
+
+    if (path === "/api/auth/callback" && req.method === "GET") {
+      const state = url.searchParams.get("state") ?? "";
+      const login = state ? q.login.get(sha256(state)) : null;
+      if (login) q.dropLogin.run(login.state_hash);
+      if (url.searchParams.get("error")) return redirect(res, `/?signin_error=${url.searchParams.get("error") === "access_denied" ? "cancelled" : "failed"}`);
+      const code = url.searchParams.get("code");
+      if (!login || !code || Date.parse(login.created_at) < nowMs() - LOGIN_MINUTES * 60_000) return redirect(res, "/?signin_error=expired");
+      let t;
+      try {
+        t = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: box.open(login.verifier) ?? "" });
+      } catch (e) {
+        console.error(`[auth] code exchange failed: ${e.code ?? e.message}`);
+        return redirect(res, "/?signin_error=failed");
+      }
+      let groups;
+      try {
+        const g = await ums("/v1/me/groups", t.access_token);
+        groups = (Array.isArray(g.groups) ? g.groups : [])
+          .filter((x) => typeof x?.group_id === "string")
+          .map((x) => ({ group_id: x.group_id, name: String(x.name ?? ""), schools: (Array.isArray(x.schools) ? x.schools : []).map((s) => String(s?.name ?? "")).filter(Boolean) }));
+      } catch (e) {
+        console.error(`[auth] /v1/me/groups failed: ${e.umsStatus ?? e.message}`);
+        return redirect(res, `/?signin_error=${e.umsStatus === 403 ? "no_account" : "unreachable"}`);
+      }
+      const raw = b64url(randomBytes(32));
+      const idHash = sha256(raw);
+      const sid = (() => {
+        try {
+          return JSON.parse(Buffer.from(String(t.access_token).split(".")[1], "base64url").toString("utf8")).sid ?? null;
+        } catch {
+          return null;
+        }
+      })();
+      q.insert.run({ idHash, now: nowIso(), sid, refresh: null, access: null, accessExp: null, idToken: null, groups: JSON.stringify(groups) });
+      storeTokens(idHash, t);
+      cookie(res, raw);
+      const s = q.get.get(idHash);
+      if (groups.length === 1) {
+        try {
+          await issueContext({ ...s }, groups[0].group_id);
+        } catch (e) {
+          console.error(`[auth] context failed: ${e.code ?? e.message}`);
+          return redirect(res, "/?signin_error=context");
+        }
+      }
+      return redirect(res, login.return_to || "/");
+    }
+
+    if (path === "/api/auth/session" && req.method === "GET") {
+      const s = sessionOf(req);
+      if (!s) return send(res, 200, { state: "signed_out" });
+      try {
+        return send(
+          res,
+          200,
+          await locked(s.id_hash, async () => {
+            const cur = q.get.get(s.id_hash);
+            if (!cur) return { state: "signed_out" };
+            const row = { ...cur };
+            if (row.context_token && Date.parse(row.context_expires_at) - nowMs() < RENEW_EARLY_MS) await issueContext(row, row.group_id);
+            q.used.run(nowIso(), row.id_hash);
+            return view(row);
+          }),
+        );
+      } catch (e) {
+        if (e.status === 401 || e instanceof TokenError) {
+          endSession(res, s);
+          return send(res, 200, { state: "signed_out", ended: true });
+        }
+        throw e;
+      }
+    }
+
+    if (path === "/api/auth/group" && req.method === "POST") {
+      if (!sameOrigin(req)) return send(res, 403, { error: "Not from this site." });
+      const s = sessionOf(req);
+      if (!s) return send(res, 401, { error: "Sign in first." });
+      const body = await h.readBody(req);
+      const groupId = typeof body?.group_id === "string" ? body.group_id : "";
+      if (!groupsOf(s).some((g) => g.group_id === groupId)) return send(res, 400, { error: "Pick one of your groups." });
+      try {
+        return send(
+          res,
+          200,
+          await locked(s.id_hash, async () => {
+            const row = { ...q.get.get(s.id_hash) };
+            await issueContext(row, groupId);
+            return view(row);
+          }),
+        );
+      } catch (e) {
+        if (e.code === "refresh_refused" || e.code === "no_refresh") {
+          endSession(res, s);
+          return send(res, 401, { error: "Your sign-in has ended. Sign in again." });
+        }
+        throw e;
+      }
+    }
+
+    if (path === "/api/auth/logout" && req.method === "POST") {
+      if (!sameOrigin(req)) return send(res, 403, { error: "Not from this site." });
+      const s = sessionOf(req);
+      const d = await oidc().catch(() => null);
+      let redirectTo = "/";
+      if (s && d?.end_session_endpoint) {
+        const idToken = box.open(s.id_token);
+        const refresh = box.open(s.refresh_token);
+        // 1. End the Keycloak session from here, so it ends even if the browser never gets there.
+        if (refresh) {
+          const basic = Buffer.from(`${encodeURIComponent(cfg.clientId)}:${encodeURIComponent(cfg.clientSecret)}`).toString("base64");
+          await h
+            .fetchImpl(d.end_session_endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` },
+              body: new URLSearchParams({ refresh_token: refresh }),
+              signal: AbortSignal.timeout(8000),
+            })
+            .catch(() => undefined);
+        }
+        // 3. Then send the browser there too, so Keycloak's own cookie goes (shared school devices).
+        const p = new URLSearchParams({ client_id: cfg.clientId, post_logout_redirect_uri: `${cfg.appOrigin}/` });
+        if (idToken) p.set("id_token_hint", idToken);
+        redirectTo = `${d.end_session_endpoint}?${p}`;
+      }
+      // 2. End this app's session.
+      endSession(res, s);
+      return send(res, 200, { redirect: redirectTo });
+    }
+
+    return null;
+  }
+
+  function purge() {
+    q.oldLogins.run(new Date(nowMs() - LOGIN_MINUTES * 60_000).toISOString());
+    q.idle.run(new Date(nowMs() - IDLE_DAYS * DAY).toISOString());
+  }
+
+  return { handle, purge, nameOf, redirectUri, postLogoutRedirectUri: `${cfg.appOrigin}/` };
+}
