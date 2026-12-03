@@ -25,15 +25,19 @@ export function useTeacher(auth: Auth): Teacher {
   const [error, setError] = useState<string | null>(null);
   const dinoStaff = Boolean(auth.user && isStaff(auth.user.roles));
 
+  // auth is a new object on every render; its dinoToken only changes with the sign-in. Depending on
+  // auth itself made token, refresh and the effect below change on every render, so the teacher's
+  // account was fetched again and again and screens that load with the token kept reloading.
+  const { dinoToken } = auth;
   const token = useCallback(async () => {
     if (own) return own;
     if (dinoStaff) {
-      const t = await auth.dinoToken();
+      const t = await dinoToken();
       if (t) return t;
       throw new Error("Your DINO sign-in has ended. Go back to the start and sign in again.");
     }
     throw new Error("Sign in as a teacher first.");
-  }, [own, dinoStaff, auth]);
+  }, [own, dinoStaff, dinoToken]);
 
   const refresh = useCallback(async () => {
     if (!own && !dinoStaff) {

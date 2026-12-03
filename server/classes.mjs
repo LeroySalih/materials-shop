@@ -10,6 +10,7 @@
 //   POST   /api/classes/<id>                  {name?, settings?, joining?}     needs a live licence
 //   POST   /api/classes/<id>/code             a new join code                  needs a live licence
 //   DELETE /api/classes/<id>                  deletes the class and everything in it
+//   GET    /api/classes/<id>/games             every game every pupil has played, newest first
 //   GET    /api/classes/<id>/pupils/<pid>     one pupil's games
 //   POST   /api/classes/<id>/pupils/<pid>     {name}                           needs a live licence
 //   DELETE /api/classes/<id>/pupils/<pid>     removes the pupil and their games
@@ -17,9 +18,10 @@
 //   GET    /api/class/<code>                  the class's name, teacher, settings, whether it takes pupils
 //   POST   /api/class/<code>/join             {name} as a guest, or a DINO Bearer token
 //   GET    /api/class/<code>/pupils/<pid>     (Bearer pupil token) still in the class?
-//   POST   /api/class/<code>/pupils/<pid>/plays/<gameId>  (Bearer pupil token) {settings, money, served, full, finished}
+//   POST   /api/class/<code>/pupils/<pid>/plays/<gameId>  (Bearer pupil token) {settings, money, served, full, finished, session?}
+//          `session` is the code of the class game it was played in, if any.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { cleanNickname, newCode, normaliseCode, parseProgress, parseSettings, shortName } from "./leaderboard.mjs";
+import { cleanNickname, newCode, normaliseCode, parseProgress, parseSettings, percentOf, shortName } from "./leaderboard.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_CLASSES = 60;
@@ -51,6 +53,7 @@ export function createClasses(db, h, accounts) {
     pupils: db.prepare(
       `SELECT p.id, p.name, p.joined_at AS joinedAt, p.dino_sub IS NOT NULL AS dino,
               count(g.game_id) AS games, coalesce(sum(g.served), 0) AS served, coalesce(sum(g.full), 0) AS full,
+              coalesce(sum(g.money), 0) AS money,
               max(CASE WHEN json_extract(g.settings, '$.mode') = 'day' AND g.finished THEN g.money END) AS bestDay,
               max(g.updated_at) AS lastPlayed
        FROM class_pupils p LEFT JOIN class_plays g ON g.pupil_id = p.id
@@ -65,20 +68,36 @@ export function createClasses(db, h, accounts) {
     rename: db.prepare("UPDATE class_pupils SET name = ? WHERE id = ? AND class_id = ?"),
     removePupil: db.prepare("DELETE FROM class_pupils WHERE id = ? AND class_id = ?"),
     games: db.prepare(
-      `SELECT game_id AS gameId, settings, started_at AS startedAt, updated_at AS updatedAt, money, served, full, finished
-       FROM class_plays WHERE pupil_id = ? ORDER BY started_at DESC LIMIT 200`,
+      `SELECT g.game_id AS gameId, g.settings, g.started_at AS startedAt, g.updated_at AS updatedAt, g.money, g.served, g.full, g.finished,
+              g.session_code AS sessionCode, s.title AS sessionTitle, s.live AS sessionLive
+       FROM class_plays g LEFT JOIN sessions s ON s.code = g.session_code
+       WHERE g.pupil_id = ? ORDER BY g.started_at DESC LIMIT 500`,
+    ),
+    allGames: db.prepare(
+      `SELECT p.id AS pupilId, p.name AS pupil, g.game_id AS gameId, g.settings, g.started_at AS startedAt, g.updated_at AS updatedAt,
+              g.money, g.served, g.full, g.finished, g.session_code AS sessionCode, s.title AS sessionTitle, s.live AS sessionLive
+       FROM class_plays g JOIN class_pupils p ON p.id = g.pupil_id LEFT JOIN sessions s ON s.code = g.session_code
+       WHERE p.class_id = ? ORDER BY g.started_at DESC LIMIT 5000`,
     ),
     play: db.prepare("SELECT * FROM class_plays WHERE pupil_id = ? AND game_id = ?"),
     playCount: db.prepare("SELECT count(*) AS n FROM class_plays WHERE pupil_id = ?"),
     insertPlay: db.prepare(
-      `INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at, money, served, full, finished)
-       VALUES (:pupilId, :gameId, :settings, :at, :at, :money, :served, :full, :finished)`,
+      `INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at, money, served, full, finished, session_code)
+       VALUES (:pupilId, :gameId, :settings, :at, :at, :money, :served, :full, :finished, :sessionCode)`,
     ),
     updatePlay: db.prepare("UPDATE class_plays SET updated_at = :at, money = :money, served = :served, full = :full, finished = :finished WHERE pupil_id = :pupilId AND game_id = :gameId"),
     owners: db.prepare("SELECT DISTINCT t.* FROM teachers t JOIN classes c ON c.teacher_id = t.id"),
     removeAllOf: db.prepare("DELETE FROM classes WHERE teacher_id = ?"),
   };
   const nowIso = () => h.now().toISOString();
+  const gameView = (g) => ({
+    ...g,
+    settings: JSON.parse(g.settings),
+    finished: Boolean(g.finished),
+    percent: percentOf(g.money, g.served),
+    sessionTitle: g.sessionTitle ?? null,
+    sessionLive: g.sessionLive === null || g.sessionLive === undefined ? null : Boolean(g.sessionLive),
+  });
 
   function teacherView(c, licenceActive) {
     return {
@@ -194,6 +213,9 @@ export function createClasses(db, h, accounts) {
         q.setCode.run(freeCode(), c.id);
         return send(res, 200, teacherView({ ...q.byId.get(c.id), pupils: q.pupilCount.get(c.id).n }, true));
       }
+      if (rest === "/games" && req.method === "GET") {
+        return send(res, 200, { games: q.allGames.all(c.id).map(gameView) });
+      }
       const pm = /^\/pupils\/([0-9a-f-]{36})$/.exec(rest);
       if (pm) {
         const p = q.pupil.get(c.id, pm[1]);
@@ -201,7 +223,7 @@ export function createClasses(db, h, accounts) {
         if (req.method === "GET") {
           return send(res, 200, {
             pupil: { id: p.id, name: p.name, joinedAt: p.joined_at, dino: Boolean(p.dino_sub) },
-            games: q.games.all(p.id).map((g) => ({ ...g, settings: JSON.parse(g.settings), finished: Boolean(g.finished) })),
+            games: q.games.all(p.id).map(gameView),
           });
         }
         if (req.method === "POST") {
@@ -276,7 +298,8 @@ export function createClasses(db, h, accounts) {
         if (parsed.error) return send(res, 400, { error: parsed.error });
         const g = parsed.progress;
         const at = nowIso();
-        const row = { pupilId: p.id, gameId, settings: JSON.stringify(s.settings), at, money: g.money, served: g.served, full: g.full, finished: g.finished ? 1 : 0 };
+        const sessionCode = body?.session ? normaliseCode(body.session) : null;
+        const row = { pupilId: p.id, gameId, settings: JSON.stringify(s.settings), at, money: g.money, served: g.served, full: g.full, finished: g.finished ? 1 : 0, sessionCode };
         const old = q.play.get(p.id, gameId);
         if (!old) {
           if (q.playCount.get(p.id).n >= MAX_PLAYS) return send(res, 429, { error: "That's the most games the class can record for one pupil." });
@@ -289,7 +312,7 @@ export function createClasses(db, h, accounts) {
             if (old.finished || backwards) return send(res, 409, { error: "That doesn't follow from the game's last score." });
             const seconds = (Date.parse(at) - Date.parse(old.started_at)) / 1000;
             if (g.served > 3 + seconds / 1.5) return send(res, 409, { error: "Too fast." });
-            const { settings: _played, ...update } = row;
+            const { settings: _played, sessionCode: _session, ...update } = row;
             q.updatePlay.run(update);
           }
         }

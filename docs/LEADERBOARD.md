@@ -10,7 +10,14 @@ best game, live, ready to put on the classroom screen.
    free trial or a licence is needed to start one). On the start screen, set up the game you want
    (mode, minutes, topics, difficulty) as if you were going to play it.
 2. In the **Teacher area**, press **Class leaderboard**, give the game a name if you like (pupils
-   see it, for example "10D materials") and press **Start and show the leaderboard**.
+   see it, for example "10D materials") and choose how pupils start:
+   - **Live game** (the default): press **Open the lobby**. Pupils who join wait in a lobby, and the
+     board shows their names. Press **Start the game for everyone** and every pupil's game starts
+     at once, with the same settings and the same customers in the same order (one shared seed;
+     pupils' own past misses don't change the customers). Each pupil plays **one** game. Pupils
+     who join after the start begin straight away, with the same customers.
+   - **Pupils start when they're ready**: press **Start and show the leaderboard**. Pupils play as
+     many games as they like.
 3. Put the board on the classroom screen (**Full screen** helps). It shows the code in large type
    and refreshes every 3 seconds.
 
@@ -18,6 +25,11 @@ On the board:
 
 - Each pupil's **best** game counts: most takings first; equal takings, fewer customers first;
   still equal, whoever got there first. Pupils can play as many games as they like.
+- Columns: **Best day** (or **Best game** for timed games) is the best game's takings; **%** is
+  those takings as a share of the money on offer, £50 for every customer served (a full day of 8
+  is out of £400, so £300 is 75%); **Total sales** (not in live games) adds up all their games.
+  Click any column heading to sort by it (name, best day, %, total sales, customers); click
+  again to reverse. The ranks (#) stay by takings.
 - *Playing* means a game has reported in the last 3 minutes; *Joined* means no game yet.
 - **Remove** takes a pupil off the board (a silly nickname, a test entry). They can still play;
   **Removed from the board** at the bottom puts them back.

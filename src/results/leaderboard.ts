@@ -12,6 +12,10 @@ export interface ClassSession {
   settings: Settings;
   /** Takes new pupils and games. */
   open: boolean;
+  /** A live game: pupils wait in a lobby until the teacher starts it for everyone. */
+  live: boolean;
+  /** When the teacher started a live game; null while it waits. */
+  startedAt: string | null;
   createdAt: string;
   closesAt: string;
   /** In a teacher's list only. */
@@ -27,6 +31,10 @@ export interface BoardPlayer {
   money: number | null;
   served: number | null;
   full: number | null;
+  /** The best game's takings as a share of the money on offer (see percentOf). */
+  percent: number | null;
+  /** Takings from all their games in this class game. */
+  total: number;
   games: number;
   playing: boolean;
   finished: boolean;
@@ -45,6 +53,18 @@ export interface Membership {
   playerId: string;
   playerToken: string;
   name: string;
+  /** A live game, with its shared seed once the teacher has started it. */
+  live?: boolean;
+  seed?: number | null;
+  /** In a live game: this pupil has played their one game. */
+  played?: boolean;
+}
+
+/** A live game as one pupil sees it. */
+export interface PlayerState {
+  session: ClassSession;
+  seed?: number | null;
+  played?: boolean;
 }
 
 export interface Progress {
@@ -90,6 +110,14 @@ export function describeSettings(s: Settings): string {
   return [mode, DIFFICULTY[s.difficulty].label, topics, s.pastPapersOnly ? "Past-paper customers only" : null].filter(Boolean).join(" · ");
 }
 
+/**
+ * Takings as a share of the money on offer: every customer served could have paid £50 for a full
+ * sale, so a finished day of 8 customers is out of £400. Null before the first customer.
+ */
+export function percentOf(money: number, served: number): number | null {
+  return served > 0 ? Math.round((100 * money) / (50 * served)) : null;
+}
+
 export function ordinal(n: number): string {
   const tens = n % 100;
   const suffix = tens >= 11 && tens <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
@@ -115,8 +143,15 @@ async function request<T>(path: string, init: RequestInit & { token?: string | n
 
 const at = (code: string) => `${SESSIONS_PATH}/${encodeURIComponent(code)}`;
 
-export const startSession = (token: string, settings: Settings, title: string, f?: typeof fetch) =>
-  request<ClassSession>(SESSIONS_PATH, { method: "POST", token, body: JSON.stringify({ settings, title }) }, f);
+export const startSession = (token: string, settings: Settings, title: string, live = false, f?: typeof fetch) =>
+  request<ClassSession>(SESSIONS_PATH, { method: "POST", token, body: JSON.stringify({ settings, title, live }) }, f);
+
+/** Starts a live game for everyone in its lobby. */
+export const startLive = (token: string, code: string, f?: typeof fetch) => request<ClassSession>(`${at(code)}/start`, { method: "POST", token }, f);
+
+/** Has the live game started yet? Pupils in the lobby ask every few seconds. */
+export const getPlayerState = (m: Membership, f?: typeof fetch) =>
+  request<PlayerState>(`${at(m.code)}/players/${m.playerId}`, { token: m.playerToken }, f);
 
 export const listSessions = async (token: string, f?: typeof fetch) => (await request<{ sessions: ClassSession[] }>(SESSIONS_PATH, { token }, f)).sessions;
 
@@ -132,12 +167,22 @@ export const setHidden = (token: string, code: string, playerId: string, hidden:
 
 /** Joins with a DINO token (the board shows the pupil's first name and initial) or as a guest with a name. */
 export async function joinSession(code: string, opts: { dinoToken?: string | null; name?: string }, f?: typeof fetch): Promise<Membership> {
-  const r = await request<{ playerId: string; playerToken: string; name: string; session: ClassSession }>(
+  const r = await request<{ playerId: string; playerToken: string; name: string; session: ClassSession; seed?: number | null; played?: boolean }>(
     `${at(normaliseCode(code))}/join`,
     { method: "POST", token: opts.dinoToken, body: JSON.stringify(opts.name ? { name: opts.name } : {}) },
     f,
   );
-  return { code: r.session.code, title: r.session.title, settings: r.session.settings, playerId: r.playerId, playerToken: r.playerToken, name: r.name };
+  return {
+    code: r.session.code,
+    title: r.session.title,
+    settings: r.session.settings,
+    playerId: r.playerId,
+    playerToken: r.playerToken,
+    name: r.name,
+    live: r.session.live,
+    seed: r.seed ?? null,
+    played: r.played ?? false,
+  };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

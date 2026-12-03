@@ -2,13 +2,19 @@
 // pupils join with it, signed in with DINO or as guests with a nickname, and every game they play
 // in the session reports its takings as it goes. The teacher's board ranks each pupil's best game.
 //
-//   POST /api/sessions                                  teacher with a live licence: start a session {settings, title}
+//   POST /api/sessions                                  teacher with a live licence: start a session {settings, title, live}
 //   GET  /api/sessions                                  teacher: their sessions from the last 30 days
 //   GET  /api/sessions/<code>                           anyone: title, settings, whether it is open
 //   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO Bearer token
+//   GET  /api/sessions/<code>/players/<id>             the player (Bearer player token): has the live game started?
 //   POST /api/sessions/<code>/players/<id>/plays/<gameId>  the player (Bearer player token): {money, served, full, finished}
 //   GET  /api/sessions/<code>/board                     the session's teacher: the ranked board
 //   POST /api/sessions/<code>/open                      the session's teacher: {open: false} stops new games
+//   POST /api/sessions/<code>/start                     the session's teacher, live games: starts the game for everyone
+//
+// A live game waits in a lobby until the teacher starts it. Then every pupil plays one game with the
+// same settings and the same customers (one seed), starting together. Pupils who join after the start
+// begin straight away.
 //   POST /api/sessions/<code>/players/<id>/hidden       the session's teacher: {hidden: true} takes a pupil off the board
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
@@ -27,6 +33,15 @@ const DIFFICULTIES = new Set(["starter", "standard", "expert"]);
 const DAY_LENGTH = 8;
 const FULL = 50;
 const PARTIAL = 25;
+const MAX_SEED = 2 ** 31 - 1;
+
+/**
+ * Takings as a share of the money on offer: every customer served could have paid £50 for a full
+ * sale. A finished day of 8 customers is out of £400. Null before the first customer.
+ */
+export function percentOf(money, served) {
+  return served > 0 ? Math.round((100 * money) / (FULL * served)) : null;
+}
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const minutesAfter = (iso, m) => new Date(Date.parse(iso) + m * 60_000).toISOString();
@@ -87,11 +102,12 @@ export function parseProgress(raw, settings) {
 
 /** Each player's best game, best first: most money, then fewer customers for it, then whoever got there first. */
 export function rankPlayers(players, plays, nowMs) {
-  const byPlayer = new Map(players.map((p) => [p.id, { ...p, best: null, games: 0, playing: false, finished: false }]));
+  const byPlayer = new Map(players.map((p) => [p.id, { ...p, best: null, total: 0, games: 0, playing: false, finished: false }]));
   for (const g of plays) {
     const p = byPlayer.get(g.playerId);
     if (!p) continue;
     p.games++;
+    p.total += g.money;
     if (g.finished) p.finished = true;
     else if (nowMs - Date.parse(g.updatedAt) < PLAYING_MS) p.playing = true;
     const b = p.best;
@@ -126,14 +142,15 @@ export function purgeOldSessions(db, now = new Date()) {
 export function createLeaderboard(db, h) {
   const q = {
     insertSession: db.prepare(
-      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at)
-       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt)`,
+      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed)
+       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed)`,
     ),
     sessionByCode: db.prepare("SELECT * FROM sessions WHERE code = ?"),
     sessionsOf: db.prepare(
       `SELECT s.*, (SELECT count(*) FROM players p WHERE p.session_id = s.id) AS players
        FROM sessions s WHERE owner_sub = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 50`,
     ),
+    setStarted: db.prepare("UPDATE sessions SET started_at = ? WHERE id = ? AND started_at IS NULL"),
     setOpen: db.prepare("UPDATE sessions SET closed_at = :closedAt, closes_at = :closesAt WHERE id = :id"),
     playersOf: db.prepare("SELECT id, name, hidden, joined_at AS joinedAt FROM players WHERE session_id = ?"),
     namesOf: db.prepare("SELECT lower(name) AS n FROM players WHERE session_id = ?"),
@@ -170,6 +187,8 @@ export function createLeaderboard(db, h) {
     title: s.title,
     settings: JSON.parse(s.settings),
     open: isOpen(s),
+    live: Boolean(s.live),
+    startedAt: s.started_at ?? null,
     createdAt: s.created_at,
     closesAt: s.closed_at ?? s.closes_at,
   });
@@ -189,7 +208,7 @@ export function createLeaderboard(db, h) {
       q.playsOf.all(s.id).map((g) => ({ ...g, finished: Boolean(g.finished) })),
       h.now().getTime(),
     );
-    return ranked.map(({ id, name, hidden, rank, best, games, playing, finished }) => ({
+    return ranked.map(({ id, name, hidden, rank, best, total, games, playing, finished }) => ({
       id,
       name,
       hidden,
@@ -197,10 +216,26 @@ export function createLeaderboard(db, h) {
       money: best?.money ?? null,
       served: best?.served ?? null,
       full: best?.full ?? null,
+      percent: best ? percentOf(best.money, best.served) : null,
+      /** Takings from all their games in this class game. */
+      total,
       games,
       playing,
       finished,
     }));
+  }
+
+  /** The player a request's Bearer player token belongs to, or null. */
+  function playerOf(req, s, id) {
+    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    const player = bearer && UUID.test(id) ? q.playerById.get(s.id, id) : null;
+    return player && player.token_hash === hash(bearer) ? player : null;
+  }
+
+  /** What a pupil needs to play: in a live game, the shared seed once it has started, and whether they've played. */
+  function playerState(s, playerId) {
+    if (!s.live) return {};
+    return { seed: s.started_at ? s.seed : null, played: q.playCount.get(playerId).n > 0 };
   }
 
   /** The teacher who started this session, or null. */
@@ -224,11 +259,12 @@ export function createLeaderboard(db, h) {
       const parsed = parseSettings(body?.settings);
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+      const live = body?.live === true;
       const createdAt = nowIso();
       for (let tries = 0; tries < 10; tries++) {
         const code = newCode();
         if (h.codeTaken?.(code)) continue;
-        const s = { id: randomUUID(), code, ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60) };
+        const s = { id: randomUUID(), code, ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60), live: live ? 1 : 0, seed: live ? randomInt(1, MAX_SEED) : null };
         try {
           q.insertSession.run(s);
         } catch (e) {
@@ -265,7 +301,7 @@ export function createLeaderboard(db, h) {
         const existing = q.playerBySub.get(s.id, sub);
         if (existing && takesUpdates(s)) {
           q.setToken.run(hash(token), existing.id);
-          return send(res, 200, { playerId: existing.id, playerToken: token, name: existing.name, session: publicSession(s) });
+          return send(res, 200, { playerId: existing.id, playerToken: token, name: existing.name, session: publicSession(s), ...playerState(s, existing.id) });
         }
         name = shortName(u.name) || cleanNickname(body?.name) || "Pupil";
       } else {
@@ -275,15 +311,22 @@ export function createLeaderboard(db, h) {
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
       const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), dinoSub: sub, name: uniqueName(s.id, name), joinedAt: nowIso() };
       q.insertPlayer.run(player);
-      return send(res, 201, { playerId: player.id, playerToken: token, name: player.name, session: publicSession(s) });
+      return send(res, 201, { playerId: player.id, playerToken: token, name: player.name, session: publicSession(s), ...playerState(s, player.id) });
+    }
+
+    const me = /^\/players\/([0-9a-f-]{36})$/.exec(rest);
+    if (me && req.method === "GET") {
+      // Pupils in a lobby ask every few seconds, so this is not rate-limited; it needs their token.
+      const player = playerOf(req, s, me[1]);
+      if (!player) return send(res, 401, { error: "Join the class game again." });
+      return send(res, 200, { session: publicSession(s), ...playerState(s, player.id) });
     }
 
     const m2 = /^\/players\/([0-9a-f-]{36})\/plays\/([0-9a-f-]{36})$/.exec(rest);
     if (m2 && req.method === "POST") {
       const gameId = m2[2];
-      const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
-      const player = bearer && UUID.test(m2[1]) ? q.playerById.get(s.id, m2[1]) : null;
-      if (!player || player.token_hash !== hash(bearer)) return send(res, 401, { error: "Join the class game again." });
+      const player = playerOf(req, s, m2[1]);
+      if (!player) return send(res, 401, { error: "Join the class game again." });
       if (!UUID.test(gameId)) return send(res, 400, { error: "Bad game id." });
       const parsed = parseProgress(await readBody(req), JSON.parse(s.settings));
       if (parsed.error) return send(res, 400, { error: parsed.error });
@@ -293,6 +336,8 @@ export function createLeaderboard(db, h) {
       const old = q.play.get(player.id, gameId);
       if (!old) {
         if (!isOpen(s)) return send(res, 410, { error: "This class game has stopped taking new games." });
+        if (s.live && !s.started_at) return send(res, 409, { error: "Wait for your teacher to start the game." });
+        if (s.live && q.playCount.get(player.id).n >= 1) return send(res, 409, { error: "Everyone plays one game in a live game, and you've played yours." });
         if (q.playCount.get(player.id).n >= MAX_PLAYS) return send(res, 429, { error: "That's the most games one pupil can play in a class game." });
         if (p.served > 3) return send(res, 409, { error: "This game started before it joined the class game." });
         q.insertPlay.run(row);
@@ -327,6 +372,16 @@ export function createLeaderboard(db, h) {
       if (body.open) h.accounts.requireLicence(t, "reopen class games");
       if (body.open) q.setOpen.run({ id: s.id, closedAt: null, closesAt: minutesAfter(nowIso(), OPEN_HOURS * 60) });
       else if (isOpen(s)) q.setOpen.run({ id: s.id, closedAt: nowIso(), closesAt: s.closes_at });
+      return send(res, 200, publicSession(q.sessionByCode.get(s.code)));
+    }
+
+    if (rest === "/start" && req.method === "POST") {
+      const t = await owner(req, s);
+      if (!t) return send(res, 401, { error: "Only the teacher who started this class game can start it." });
+      if (!s.live) return send(res, 400, { error: "This class game isn't a live game: pupils start when they're ready." });
+      h.accounts.requireLicence(t, "start live games");
+      if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Start a new one." });
+      q.setStarted.run(nowIso(), s.id);
       return send(res, 200, publicSession(q.sessionByCode.get(s.code)));
     }
 

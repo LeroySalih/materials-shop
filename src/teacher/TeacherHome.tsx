@@ -60,7 +60,7 @@ export function TeacherHome({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load your classes.");
     }
-  }, [teacher]);
+  }, [teacher.token]);
 
   useEffect(() => {
     heading.current?.focus();

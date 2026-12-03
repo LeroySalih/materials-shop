@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { CONTENT } from "../content";
 import { START_STARS, type GameSummary } from "../engine/game";
 import type { SendOutcome } from "../results/callback";
-import { ordinal, type ReportResult } from "../results/leaderboard";
+import { ordinal, percentOf, type ReportResult } from "../results/leaderboard";
 import { Scene } from "./Scene";
 
 const SENT_TEXT: Record<SendOutcome | "sending", string> = {
@@ -69,6 +69,7 @@ export function Summary({
         </div>
         <p className="hint">
           {summary.full} full sales, {summary.partial} smaller sales, {summary.lost} lost.
+          {summary.served > 0 ? ` You took ${percentOf(summary.money, summary.served)}% of the money on offer (£${50 * summary.served}).` : ""}
         </p>
         {sent && (
           <p className={`sent ${sent}`} role="status">

@@ -212,7 +212,7 @@ input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; accent-
 .plan { border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
 .plan p { margin: 0 0 8px; }
 .plan small { color: var(--muted); }
-.tablewrap { overflow-x: auto; margin: 8px 0; }
+.tablewrap { overflow-x: auto; margin: 8px 0; position: relative; } /* keeps visually hidden text inside the scroll box */
 table.pupils { border-collapse: collapse; width: 100%; font-size: 15px; }
 table.pupils th, table.pupils td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.pupils thead th { font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -223,3 +223,20 @@ table.pupils tr.revoked { opacity: 0.55; }
 .formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
 .members { margin: 4px 0 8px; padding-left: 20px; }
 pre.codes { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 16px; margin: 6px 0; white-space: pre-wrap; }
+
+/* Sortable table headings */
+.sortbtn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.sortbtn:hover { color: var(--ink); text-decoration: underline; }
+th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color: var(--ink); font-weight: 800; }
+
+/* Live games: the pupil's lobby and the teacher's */
+.lobby .waiting { display: flex; gap: 8px; align-items: center; font-weight: 700; }
+.lobby .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--brand); animation: lobby-pulse 1.2s ease-in-out infinite; }
+@keyframes lobby-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .lobby .dot { animation: none; } }
+.lobby-board { text-align: center; padding: 0.5em 0; }
+.lobby-board h2 { font-size: 1.2em; }
+.lobby-names { list-style: none; padding: 0; margin: 0.6em 0 1em; display: flex; flex-wrap: wrap; gap: 0.4em; justify-content: center; }
+.lobby-names li { background: var(--card); border: 2px solid var(--line); border-radius: 999px; padding: 0.15em 0.7em; font-weight: 700; }
+.lobby-names .linkbtn { color: var(--muted); text-decoration: none; font-size: 0.8em; }
+.btn.big { font-size: 1.1em; padding: 0.6em 1.4em; }

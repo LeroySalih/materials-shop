@@ -3,11 +3,13 @@ import { isStaff } from "../auth/dino";
 import type { Auth } from "../auth/useAuth";
 import { pendingCount } from "../results/callback";
 import { checkClassMembership, getClassPublic, joinClass, type ClassMembership } from "../results/classroom";
-import { describeSettings, formatCode, getSession, joinSession, type Membership } from "../results/leaderboard";
+import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { isAllowedCallbackUrl } from "./config";
 import { CONTENT } from "../content";
 import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
 import { Scene } from "./Scene";
+
+const LOBBY_POLL_MS = 2000;
 
 export function Home({
   settings,
@@ -26,6 +28,7 @@ export function Home({
   joinCode,
   onJoined,
   onLeave,
+  onStartLive,
   classroom,
   onJoinedClass,
   onLeaveClass,
@@ -49,6 +52,8 @@ export function Home({
   joinCode: string;
   onJoined: (m: Membership) => void;
   onLeave: () => void;
+  /** The teacher has started the live game this pupil is waiting for. */
+  onStartLive: (m: Membership) => void;
   classroom: ClassMembership | null;
   onJoinedClass: (m: ClassMembership | null) => void;
   onLeaveClass: () => void;
@@ -91,6 +96,7 @@ export function Home({
             joinCode={joinCode}
             onJoined={onJoined}
             onLeave={onLeave}
+            onStartLive={onStartLive}
             onJoinedClass={onJoinedClass}
             inClass={Boolean(classroom)}
           />
@@ -200,9 +206,11 @@ export function Home({
           )}
 
           <div className="row center">
-            <button type="submit" className="btn">
-              Open the shop
-            </button>
+            {!membership?.live && (
+              <button type="submit" className="btn">
+                Open the shop
+              </button>
+            )}
             <button type="button" className="btn ghost" onClick={onStudy}>
               Study the materials
             </button>
@@ -394,6 +402,7 @@ function ClassGame({
   joinCode,
   onJoined,
   onLeave,
+  onStartLive,
   onJoinedClass,
   inClass,
 }: {
@@ -402,6 +411,7 @@ function ClassGame({
   joinCode: string;
   onJoined: (m: Membership) => void;
   onLeave: () => void;
+  onStartLive: (m: Membership) => void;
   onJoinedClass: (m: ClassMembership) => void;
   inClass: boolean;
 }) {
@@ -412,9 +422,36 @@ function ClassGame({
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
 
+  // A live game: wait in the lobby, asking every 2 seconds, and start the moment the teacher does.
+  const waiting = Boolean(membership?.live && !membership.played);
+  useEffect(() => {
+    if (!membership || !waiting) return;
+    let live = true;
+    let timer = 0;
+    const check = async () => {
+      try {
+        const r = await getPlayerState(membership);
+        if (!live) return;
+        setFinished(!r.session.open && !r.seed);
+        if (r.played) return onJoined({ ...membership, played: true });
+        if (r.seed) return onStartLive({ ...membership, seed: r.seed });
+      } catch (e) {
+        if (!live) return;
+        if ((e as { status?: number }).status === 401 || (e as { status?: number }).status === 404) return onLeave();
+      }
+      timer = window.setTimeout(() => void check(), LOBBY_POLL_MS);
+    };
+    void check();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [membership?.code, membership?.playerId, waiting]);
+
   // Say so when the class game this pupil joined has stopped taking games.
   useEffect(() => {
-    if (!membership) return setFinished(false);
+    if (!membership || membership.live) return setFinished(false);
     let live = true;
     getSession(membership.code)
       .then((s) => live && setFinished(!s.open))
@@ -423,6 +460,32 @@ function ClassGame({
       live = false;
     };
   }, [membership]);
+
+  if (membership?.live) {
+    return (
+      <div className="classgame lobby" role="group" aria-labelledby={`${id}-in`}>
+        <p id={`${id}-in`}>
+          <b>Live game{membership.title ? `: ${membership.title}` : ""}</b> (code {formatCode(membership.code)}). You're in as{" "}
+          <b>{membership.name}</b>.
+        </p>
+        <p className="hint">Everyone plays: {describeSettings(membership.settings)}.</p>
+        {membership.played ? (
+          <p role="status">You've played your game. Your score is on your teacher's board.</p>
+        ) : finished ? (
+          <p className="notice" role="status">
+            This live game has finished.
+          </p>
+        ) : (
+          <p className="waiting" role="status">
+            <span className="dot" aria-hidden="true" /> Waiting for your teacher to start the game… It starts by itself, so keep this page open.
+          </p>
+        )}
+        <button type="button" className="btn ghost" onClick={onLeave}>
+          Leave the live game
+        </button>
+      </div>
+    );
+  }
 
   if (membership) {
     return (

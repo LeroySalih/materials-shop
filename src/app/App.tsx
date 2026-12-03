@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CONTENT } from "../content";
 import { summarise, type Settings } from "../engine/game";
+import type { Misses } from "../engine";
 import { useAuth, type Auth } from "../auth/useAuth";
 import { buildPayload, sendResult, type SendOutcome } from "../results/callback";
 import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership } from "../results/classroom";
@@ -20,6 +21,14 @@ import { Study } from "./Study";
 import { Summary } from "./Summary";
 import { bestKey, clearProgress, load, save, type Saved } from "./storage";
 import { useGame } from "./useGame";
+
+const NO_MISSES: Misses = {};
+
+function addMisses(a: Misses, b: Misses): Misses {
+  const out = { ...a };
+  for (const [k, n] of Object.entries(b)) out[k] = (out[k] ?? 0) + n;
+  return out;
+}
 
 type Screen =
   | { name: "home" }
@@ -101,6 +110,13 @@ export function App() {
     games.current += 1;
     setScreen({ name: "game", key: games.current, seed: seedFor(games.current) });
   };
+  /** A live game: everyone gets the teacher's seed, so the same customers. One game each. */
+  const startLive = (m: Membership) => {
+    if (!m.seed) return;
+    joined({ ...m, played: true });
+    games.current += 1;
+    setScreen({ name: "game", key: games.current, seed: m.seed });
+  };
 
   if (screen.name === "study") return <Study onBack={() => setScreen({ name: "home" })} misses={saved.misses} />;
   if (screen.name === "flags") return <Flags auth={auth} onBack={() => setScreen({ name: "home" })} />;
@@ -151,7 +167,7 @@ export function App() {
         saved={saved}
         auth={auth}
         onSave={update}
-        onAgain={start}
+        onAgain={membership?.live ? home : start}
         onHome={() => setScreen({ name: "home" })}
       />
     );
@@ -176,6 +192,7 @@ export function App() {
       joinCode={joinCode}
       onJoined={joined}
       onLeave={() => joined(null)}
+      onStartLive={startLive}
       classroom={classroom}
       onJoinedClass={joinedClass}
       onLeaveClass={() => joinedClass(null)}
@@ -206,7 +223,12 @@ function Game({
   onAgain: () => void;
   onHome: () => void;
 }) {
-  const [state, dispatch] = useGame(settings, saved.misses, seed);
+  // In a live game nobody's past misses change the customers, so everyone gets the same ones.
+  const live = Boolean(membership?.live);
+  const [state, dispatch] = useGame(settings, live ? NO_MISSES : saved.misses, seed);
+  // A live game starts from no misses, so add its misses to the ones saved before it.
+  const [missesBefore] = useState(saved.misses);
+  const missesNow = live ? addMisses(missesBefore, state.misses) : state.misses;
   const [result, setResult] = useState<{ newBest: boolean } | null>(null);
   const [sent, setSent] = useState<SendOutcome | "sending" | null>(null);
   const [classResult, setClassResult] = useState<ReportResult | "sending" | null>(null);
@@ -215,7 +237,7 @@ function Game({
   const [reporter] = useState(() => (membership ? createReporter(membership, gameId) : null));
   // A pupil in a class: every game is recorded for their teacher, with the settings it was played with.
   const [classReporter] = useState(() =>
-    classroom ? createProgressReporter(classPlayUrl(classroom, gameId), classroom.pupilToken, { settings }) : null,
+    classroom ? createProgressReporter(classPlayUrl(classroom, gameId), classroom.pupilToken, { settings, session: membership?.code ?? null }) : null,
   );
   const key = bestKey(state.settings);
 
@@ -239,7 +261,7 @@ function Game({
 
   // Save misses as the pupil goes, so leaving mid-game still helps the next one.
   useEffect(() => {
-    if (state.misses !== saved.misses && state.phase !== "end") onSave({ ...saved, misses: state.misses });
+    if (state.misses !== (live ? NO_MISSES : saved.misses) && state.phase !== "end") onSave({ ...saved, misses: missesNow });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.misses]);
 
@@ -252,7 +274,7 @@ function Game({
     const { revise: _revise, ...rest } = sum;
     onSave({
       ...saved,
-      misses: state.misses,
+      misses: missesNow,
       best: newBest ? { ...saved.best, [key]: sum.money } : saved.best,
       history: [
         {

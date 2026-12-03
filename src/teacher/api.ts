@@ -45,6 +45,8 @@ export interface PupilRow {
   games: number;
   served: number;
   full: number;
+  /** Takings from all their games. */
+  money: number;
   bestDay: number | null;
   lastPlayed: string | null;
 }
@@ -58,6 +60,18 @@ export interface PupilGame {
   served: number;
   full: number;
   finished: boolean;
+  /** Takings as a share of the money on offer (percentOf). */
+  percent: number | null;
+  /** The class game it was played in, if any. */
+  sessionCode: string | null;
+  sessionTitle: string | null;
+  sessionLive: boolean | null;
+}
+
+/** A game in the list of every game a class has played. */
+export interface ClassGame extends PupilGame {
+  pupilId: string;
+  pupil: string;
 }
 
 export interface BillingConfig {
@@ -163,6 +177,7 @@ export const newClassCode = (token: string, id: string) => api<ClassInfo>(`/api/
 export const deleteClass = (token: string, id: string) => api<unknown>(`/api/classes/${id}`, { token, method: "DELETE" });
 export const getPupil = (token: string, classId: string, pupilId: string) =>
   api<{ pupil: { id: string; name: string; joinedAt: string; dino: boolean }; games: PupilGame[] }>(`/api/classes/${classId}/pupils/${pupilId}`, { token });
+export const getClassGames = (token: string, classId: string) => api<{ games: ClassGame[] }>(`/api/classes/${classId}/games`, { token });
 export const renamePupil = (token: string, classId: string, pupilId: string, name: string) => api<{ name: string }>(`/api/classes/${classId}/pupils/${pupilId}`, { token, body: { name } });
 export const removePupil = (token: string, classId: string, pupilId: string) => api<unknown>(`/api/classes/${classId}/pupils/${pupilId}`, { token, method: "DELETE" });
 

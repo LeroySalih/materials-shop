@@ -67,8 +67,12 @@ test("a teacher starts a trial, makes a class, and sees a pupil who joined and p
   await page.getByRole("button", { name: "Open 10D materials" }).click();
   const row = page.getByRole("row", { name: /Ana/ });
   await expect(row).toContainText("1"); // one game
+  await expect(row).toContainText("£"); // sales
   await row.getByRole("button", { name: "Ana", exact: true }).click();
   await expect(page.getByText(/from 2 customers/)).toBeVisible();
+  await expect(page.getByText(/On their own/)).toBeVisible();
+  await page.getByRole("button", { name: "Every pupil's games" }).click();
+  await expect(page.getByRole("region", { name: "Every pupil's games" }).getByText("Ana", { exact: true })).toBeVisible();
   await noA11y(page);
 
   // Signing out and back in.
@@ -120,4 +124,55 @@ test("pupils see a clear message for a code that isn't a class", async ({ page }
   await page.getByLabel("Your name", { exact: true }).fill("Ana");
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText(/no class or class game with that code/);
+});
+
+test("a teacher runs a live game: pupils wait in the lobby and start together with the same customers", async ({ page, browser }, info) => {
+  await config(page);
+  await signUp(page, `live-${info.project.name}-${Date.now()}@e2e.test`, "Lou Park");
+  await page.getByRole("button", { name: "Class leaderboard" }).click();
+  await page.getByLabel(/Name for this game/).fill("Live 10D");
+  await expect(page.getByRole("radio", { name: /Live game/ })).toBeChecked();
+  await page.getByRole("button", { name: "Open the lobby" }).click();
+  await expect(page.getByRole("heading", { name: /Lobby: 0 pupils waiting/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start the game for everyone" })).toBeDisabled();
+  const code = (await page.locator(".code.big").textContent())!.replace("-", "");
+
+  const pupils = [];
+  for (const name of ["Ana", "Ben"]) {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    await config(p);
+    await p.goto(`/?join=${code}`);
+    await p.getByLabel("Your name", { exact: true }).fill(name);
+    await p.getByRole("button", { name: "Join", exact: true }).click();
+    await expect(p.getByText(/Waiting for your teacher to start the game/)).toBeVisible();
+    await expect(p.getByRole("button", { name: "Open the shop" })).toHaveCount(0);
+    pupils.push({ ctx, p });
+  }
+  await noA11y(pupils[0]!.p);
+  await expect(page.getByRole("heading", { name: /Lobby: 2 pupils waiting/ })).toBeVisible();
+  await expect(page.locator(".lobby-names")).toContainText("Ana");
+  await noA11y(page);
+
+  await page.getByRole("button", { name: "Start the game for everyone" }).click();
+  // Both pupils start by themselves, with the same first customer.
+  for (const { p } of pupils) await expect(p.getByText("Customer 1 of 8")).toBeVisible({ timeout: 10_000 });
+  const first = await pupils[0]!.p.locator(".bubble").textContent();
+  expect(await pupils[1]!.p.locator(".bubble").textContent()).toBe(first);
+
+  const ana = pupils[0]!.p;
+  await ana.locator(".mat").first().click();
+  const reported = ana.waitForResponse((r) => /\/plays\//.test(r.url()) && r.request().postDataJSON()?.served === 1);
+  await ana.locator(".reason").first().click();
+  expect((await reported).status()).toBe(200);
+  await ana.getByRole("button", { name: "End game" }).click();
+  await expect(ana.getByText(/of the money on offer/)).toBeVisible();
+  await ana.getByRole("button", { name: "Back to the start" }).click();
+  await expect(ana.getByText("You've played your game.")).toBeVisible();
+
+  await expect(page.getByText(/Live game started at/)).toBeVisible();
+  const row = page.getByRole("row", { name: /Ana/ });
+  await expect(row).toContainText("%");
+  await noA11y(page);
+  for (const { ctx } of pupils) await ctx.close();
 });

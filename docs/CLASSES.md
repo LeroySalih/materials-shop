@@ -55,3 +55,13 @@ impossible scores.
 | `POST /api/class/<code>/join` `{name}` | anyone (DINO token optional) | returns `pupilId`, `pupilToken` |
 | `GET /api/class/<code>/pupils/<pid>` | the pupil | still in the class? |
 | `POST /api/class/<code>/pupils/<pid>/plays/<gameId>` `{settings, money, served, full, finished}` | the pupil | records a game's progress |
+
+## Seeing every game
+
+The class page's pupil table sorts by any column: pupil name, games, **sales** (takings from all
+their games), **best day** (best finished day of 8 customers), full sales and last played. Click a
+pupil's name for every game they've played, newest first: takings, % of the money on offer,
+customers, full sales, when, the settings, and where it was played (on their own, a class game or
+a live game). **Every pupil's games** lists the whole class's games in one list, and **Download as
+a spreadsheet (CSV)** saves it. Games are recorded for pupils who have joined the class; a game in a
+class game or live game is recorded in the pupil's class too.

@@ -310,7 +310,16 @@ describe("classes", () => {
     // Manage pupils: rename, remove (their device's place stops working), stop joining, new code.
     expect((await call("POST", `/api/classes/${cls.id}/pupils/${ana.pupilId}`, { name: "Ana B" }, kim)).body.name).toBe("Ana B");
     const games = await call("GET", `/api/classes/${cls.id}/pupils/${ana.pupilId}`, undefined, kim);
-    expect(games.body.games).toEqual([expect.objectContaining({ money: 125, finished: true, settings: SETTINGS })]);
+    expect(games.body.games).toEqual([expect.objectContaining({ money: 125, percent: 83, finished: true, settings: SETTINGS, sessionCode: null })]);
+    expect(detail.body.pupils[0].money).toBe(125);
+    // A game played in a class game keeps its code, and the class lists every pupil's games.
+    const G2 = "00000000-0000-4000-8000-000000000002";
+    await call("POST", `/api/class/${cls.code}/pupils/${ana.pupilId}/plays/${G2}`, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false, session: "abc-def" }, ana.pupilToken);
+    const all = await call("GET", `/api/classes/${cls.id}/games`, undefined, kim);
+    expect(all.body.games).toEqual([
+      expect.objectContaining({ pupil: "Ana B", money: 50, sessionCode: "ABCDEF" }),
+      expect.objectContaining({ pupil: "Ana B", money: 125, sessionCode: null }),
+    ]);
     expect((await call("DELETE", `/api/classes/${cls.id}/pupils/${sam.pupilId}`, undefined, kim)).status).toBe(204);
     expect((await call("GET", `/api/class/${cls.code}/pupils/${sam.pupilId}`, undefined, sam.pupilToken)).status).toBe(401);
     await call("POST", `/api/classes/${cls.id}`, { joining: false }, kim);

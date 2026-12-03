@@ -28,7 +28,7 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load.");
     }
-  }, [teacher]);
+  }, [teacher.token]);
 
   useEffect(() => {
     heading.current?.focus();

@@ -62,3 +62,13 @@ describe("createReporter", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("percentOf", () => {
+  it("is takings as a share of £50 for every customer served", async () => {
+    const { percentOf } = await import("./leaderboard");
+    expect(percentOf(400, 8)).toBe(100);
+    expect(percentOf(200, 8)).toBe(50);
+    expect(percentOf(125, 3)).toBe(83);
+    expect(percentOf(0, 0)).toBeNull();
+  });
+});

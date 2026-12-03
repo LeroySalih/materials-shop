@@ -171,6 +171,14 @@ const MIGRATIONS = [
      SELECT lower(hex(randomblob(16))), owner_sub, min(created_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days')
      FROM sessions GROUP BY owner_sub;
    UPDATE sessions SET owner_sub = (SELECT id FROM teachers t WHERE t.dino_sub = sessions.owner_sub);`,
+
+  // 4: live games. A live class game waits in a lobby until its teacher starts it; then everyone
+  // plays one game with the same customers (the seed). A class pupil's game played in a class game
+  // keeps that game's code, so the teacher can see where it was played.
+  `ALTER TABLE sessions ADD COLUMN live INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE sessions ADD COLUMN started_at TEXT;
+   ALTER TABLE sessions ADD COLUMN seed INTEGER;
+   ALTER TABLE class_plays ADD COLUMN session_code TEXT;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

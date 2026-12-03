@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer } from "../server/api.mjs";
 import { openDb } from "../server/db.mjs";
-import { cleanNickname, normaliseCode, parseProgress, parseSettings, purgeOldSessions, shortName } from "../server/leaderboard.mjs";
+import { cleanNickname, normaliseCode, parseProgress, parseSettings, percentOf, purgeOldSessions, shortName } from "../server/leaderboard.mjs";
 
 const SETTINGS = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
 
@@ -195,6 +195,53 @@ describe("class leaderboard", () => {
     expect((await join(code, "Later")).status).toBe(410);
     minutes(40);
     expect((await report(code, a, G1, { money: 50, served: 1, full: 1, finished: true })).status).toBe(410);
+  });
+
+  it("gives each pupil's best game as a percentage of the money on offer, and their total takings", async () => {
+    expect(percentOf(400, 8)).toBe(100);
+    expect(percentOf(125, 3)).toBe(83);
+    expect(percentOf(0, 0)).toBeNull();
+    const code = await start();
+    const a = (await join(code, "Ana")).body;
+    await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false });
+    minutes(1);
+    await report(code, a, G1, { money: 125, served: 3, full: 2, finished: true });
+    await report(code, a, G2, { money: 25, served: 1, full: 0, finished: true });
+    const board = await call("GET", `/api/sessions/${code}/board`, undefined, "teacher");
+    expect(board.body.players[0]).toMatchObject({ money: 125, percent: 83, total: 150, games: 2 });
+  });
+
+  it("live games wait in a lobby until the teacher starts them, then everyone plays one game with the same customers", async () => {
+    const r = await call("POST", "/api/sessions", { settings: SETTINGS, title: "Live", live: true }, "teacher");
+    expect(r.body).toMatchObject({ live: true, startedAt: null, open: true });
+    const code = r.body.code as string;
+    const a = (await join(code, "Ana")).body;
+    const b = (await join(code, "Ben")).body;
+    expect(a).toMatchObject({ seed: null, played: false });
+    const state = (p: { playerId: string; playerToken: string }) => call("GET", `/api/sessions/${code}/players/${p.playerId}`, undefined, p.playerToken);
+    expect((await state(a)).body).toMatchObject({ seed: null, session: { startedAt: null } });
+    expect((await call("GET", `/api/sessions/${code}/players/${a.playerId}`, undefined, b.playerToken)).status).toBe(401);
+    // No games before the start.
+    expect((await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false })).status).toBe(409);
+
+    expect((await call("POST", `/api/sessions/${code}/start`, undefined, "teacher2")).status).toBe(401);
+    const started = await call("POST", `/api/sessions/${code}/start`, undefined, "teacher");
+    expect(started.body.startedAt).toBeTruthy();
+    const sa = (await state(a)).body;
+    const sb = (await state(b)).body;
+    expect(sa.seed).toBeGreaterThan(0);
+    expect(sb.seed).toBe(sa.seed);
+
+    expect((await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false })).status).toBe(200);
+    expect((await state(a)).body.played).toBe(true);
+    expect((await report(code, a, G2, { money: 0, served: 0, full: 0, finished: false })).status).toBe(409); // one game each
+    // Joining late starts straight away with the same customers.
+    const late = (await join(code, "Late")).body;
+    expect(late).toMatchObject({ seed: sa.seed, played: false });
+
+    // A game that isn't live can't be started.
+    const plain = await start();
+    expect((await call("POST", `/api/sessions/${plain}/start`, undefined, "teacher")).status).toBe(400);
   });
 
   it("deletes sessions after 30 days", async () => {

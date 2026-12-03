@@ -4,7 +4,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 const DINO = "https://dino.test";
 const SETTINGS = { mode: "day", minutes: 5, categories: [], difficulty: "starter", pastPapersOnly: false };
-const SESSION = { code: "K7QM2X", title: "10D materials", settings: SETTINGS, open: true, createdAt: "2026-12-02T09:00:00.000Z", closesAt: "2026-12-02T12:00:00.000Z" };
+const SESSION = { code: "K7QM2X", title: "10D materials", settings: SETTINGS, open: true, live: false, startedAt: null, createdAt: "2026-12-02T09:00:00.000Z", closesAt: "2026-12-02T12:00:00.000Z" };
 
 async function noA11y(page: Page) {
   const r = await new AxeBuilder({ page: page as never }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -91,9 +91,9 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
   const hidden: string[] = [];
   let open = true;
   const players = [
-    { id: "a", name: "Cat", hidden: false, rank: 1, money: 350, served: 8, full: 6, games: 1, playing: false, finished: true },
-    { id: "b", name: "Sam T.", hidden: false, rank: 2, money: 200, served: 5, full: 3, games: 1, playing: true, finished: false },
-    { id: "c", name: "Dee", hidden: false, rank: null, money: null, served: null, full: null, games: 0, playing: false, finished: false },
+    { id: "a", name: "Cat", hidden: false, rank: 1, money: 350, served: 8, full: 6, percent: 88, total: 350, games: 1, playing: false, finished: true },
+    { id: "b", name: "Sam T.", hidden: false, rank: 2, money: 200, served: 5, full: 3, percent: 80, total: 200, games: 1, playing: true, finished: false },
+    { id: "c", name: "Dee", hidden: false, rank: null, money: null, served: null, full: null, percent: null, total: 0, games: 0, playing: false, finished: false },
   ];
   await page.route("**/api/sessions**", async (r) => {
     const req = r.request();
@@ -131,6 +131,7 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
   await expect(page.getByText("A day in the shop")).toHaveCount(0);
   await expect(page.getByText(/Everyone plays: Against the clock, 5 minutes/)).toBeVisible();
   await page.getByLabel(/Name for this game/).fill("10D materials");
+  await page.getByText("Pupils start when they're ready.").click();
   await noA11y(page);
   await page.getByRole("button", { name: "Start and show the leaderboard" }).click();
   expect(started).toMatchObject({ title: "10D materials", settings: { mode: "timed", minutes: 5 } });
@@ -138,6 +139,14 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
   await expect(page.getByRole("heading", { name: "10D materials" })).toBeVisible();
   await expect(page.locator(".code.big")).toHaveText("K7Q-M2X");
   await expect(page.getByRole("row", { name: /Cat/ })).toContainText("£350");
+  await expect(page.getByRole("row", { name: /Cat/ })).toContainText("88%");
+  // Sort by name: Cat, Dee, Sam T.
+  await page.getByRole("button", { name: "Name" }).click();
+  await expect(page.locator(".ranks tbody th")).toHaveText(["Cat", "Dee", "Sam T."]);
+  await page.getByRole("button", { name: "Name" }).click();
+  await expect(page.locator(".ranks tbody th")).toHaveText(["Sam T.", "Dee", "Cat"]);
+  await page.getByRole("button", { name: "Best day" }).click();
+  await expect(page.locator(".ranks tbody th")).toHaveText(["Cat", "Sam T.", "Dee"]);
   await expect(page.getByRole("row", { name: /Sam T\./ })).toContainText("Playing");
   await expect(page.getByText("3 pupils joined, 1 playing now.")).toBeVisible();
   await noA11y(page);
