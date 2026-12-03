@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isStaff } from "../auth/dino";
 import type { Auth } from "../auth/useAuth";
 import { getMe, loadTeacherToken, saveTeacherToken, signOutTeacher, type Me } from "./api";
@@ -18,6 +18,9 @@ export interface Teacher {
 
 export function useTeacher(auth: Auth): Teacher {
   const [own, setOwn] = useState<string | null>(loadTeacherToken);
+  // The current email sign-in, so a slow reply for an older one can't sign out a newer one.
+  const current = useRef(own);
+  current.current = own;
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const dinoStaff = Boolean(auth.user && isStaff(auth.user.roles));
@@ -37,13 +40,16 @@ export function useTeacher(auth: Auth): Teacher {
       setMe(null);
       return null;
     }
+    const used = own;
     try {
       const m = await getMe(await token());
+      if (used !== current.current) return null;
       setMe(m);
       setError(null);
       return m;
     } catch (e) {
       const status = (e as { status?: number }).status;
+      if (used !== current.current) return null;
       if (status === 401 && own) {
         saveTeacherToken(null);
         setOwn(null);

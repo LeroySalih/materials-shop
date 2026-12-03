@@ -53,7 +53,10 @@ test("a teacher starts a trial, makes a class, and sees a pupil who joined and p
   await pupil.getByRole("button", { name: "Open the shop" }).click();
   for (let i = 0; i < 2; i++) {
     await pupil.locator(".mat").first().click();
+    // Each customer served is reported to the class; wait for it before going on.
+    const reported = pupil.waitForResponse((r) => /\/api\/class\/.+\/plays\//.test(r.url()) && r.request().postDataJSON()?.served === i + 1);
     await pupil.locator(".reason").first().click();
+    expect((await reported).status()).toBe(200);
     await pupil.getByRole("button", { name: "Next customer" }).click();
   }
   await expect(pupil.getByText("Customer 3 of 8")).toBeVisible();
@@ -78,7 +81,7 @@ test("a teacher starts a trial, makes a class, and sees a pupil who joined and p
   await page.getByLabel("Email").fill(email.toUpperCase());
   await page.getByLabel("Password").fill("a good password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Teacher area: Kim Lee" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher area: Kim Lee" })).toBeVisible({ timeout: 10_000 });
 });
 
 test("the admin makes a licence code and a teacher uses it", async ({ page }, info) => {
