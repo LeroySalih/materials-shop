@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Deploy the latest code on the server:
+#   1. back up the SQLite database to ./backups/ (a consistent copy, checked, old ones pruned)
+#   2. git pull (fast-forward only)
+#   3. rebuild and restart the containers, then wait until the game and the API answer
+#   4. prune Docker's build cache and dangling images to free disk space (never volumes)
+#
+# Usage: ./scripts/deploy.sh            (from anywhere; it works in the repo it lives in)
+# Settings (environment variables):
+#   KEEP_BACKUPS=14   how many deploy backups to keep in ./backups/
+#   SKIP_PRUNE=1      leave the build cache alone (next build is faster, uses more disk)
+#
+# Stops at the first failure: if the backup fails, nothing is pulled or rebuilt.
+# Never runs `docker compose down -v`, which would delete the database volume.
+
+set -euo pipefail
+
+main() {
+  cd "$(dirname "$0")/.."
+  local repo_dir backups keep stamp tmp_in_volume out before after
+  repo_dir="$(pwd)"
+  backups="$repo_dir/backups"
+  keep="${KEEP_BACKUPS:-14}"
+  stamp="$(date +%Y-%m-%d-%H-%M-%S)"
+
+  # One deploy at a time.
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>"$repo_dir/.deploy.lock"
+    flock -n 9 || die "Another deploy is running."
+  fi
+
+  # ---- 1. Back up the database -------------------------------------------------------------
+  step "Backing up the database"
+  mkdir -p "$backups"
+  if ! docker image inspect materials-shop-api:latest >/dev/null 2>&1; then
+    echo "No API image yet (first deploy?), so there is no database to back up."
+  else
+    if [ -z "$(docker compose ps -q --status running api)" ]; then
+      echo "The API is not running; starting it to take the backup."
+      docker compose up -d --no-build api
+    fi
+    tmp_in_volume="/data/deploy-backup-$stamp.db"
+    out="$backups/materials-shop-$stamp.db"
+    set +e
+    docker compose exec -T api node backup.mjs "$tmp_in_volume"
+    local code=$?
+    set -e
+    if [ "$code" -eq 2 ]; then
+      echo "The API has no database yet, so there is nothing to back up."
+    elif [ "$code" -ne 0 ]; then
+      die "Backup failed (exit $code). Nothing was pulled or rebuilt."
+    else
+      docker compose cp "api:$tmp_in_volume" "$out"
+      docker compose exec -T api rm -f "$tmp_in_volume"
+      [ -s "$out" ] || die "Backup copy $out is empty. Nothing was pulled or rebuilt."
+      echo "Saved $out ($(du -h "$out" | cut -f1))"
+      # Keep the newest $keep deploy backups.
+      ls -1t "$backups"/materials-shop-*.db 2>/dev/null | tail -n +"$((keep + 1))" | while read -r old; do
+        echo "Removing old backup $(basename "$old")"
+        rm -f -- "$old"
+      done
+    fi
+  fi
+
+  # ---- 2. Pull the code ----------------------------------------------------------------------
+  step "Pulling the latest code"
+  before="$(git rev-parse --short HEAD)"
+  git pull --ff-only
+  after="$(git rev-parse --short HEAD)"
+  if [ "$before" = "$after" ]; then
+    echo "Already up to date at $after; rebuilding anyway."
+  else
+    echo "Updated $before -> $after:"
+    git log --oneline "$before..$after" | head -20
+  fi
+
+  # ---- 3. Build and restart ------------------------------------------------------------------
+  step "Building and restarting the containers"
+  docker compose up -d --build --remove-orphans
+  wait_for "http://127.0.0.1:8081/healthz" "the game"
+  wait_for "http://127.0.0.1:8081/api/health" "the API and its database"
+
+  # ---- 4. Free disk space --------------------------------------------------------------------
+  if [ "${SKIP_PRUNE:-}" = "1" ]; then
+    step "Skipping the build cache prune (SKIP_PRUNE=1)"
+  else
+    step "Pruning the Docker build cache and dangling images (volumes are never touched)"
+    docker builder prune -af
+    docker image prune -f
+  fi
+  docker system df
+
+  step "Deployed $after"
+}
+
+step() { printf '\n==> %s\n' "$*"; }
+die() { printf '\nDEPLOY FAILED: %s\n' "$*" >&2; exit 1; }
+
+wait_for() {
+  local url="$1" what="$2" _
+  for _ in $(seq 1 60); do
+    if curl -fsS --max-time 3 "$url" >/dev/null 2>&1; then
+      echo "OK: $what ($url)"
+      return 0
+    fi
+    sleep 2
+  done
+  docker compose ps
+  docker compose logs --tail 40
+  die "$what did not answer at $url after 2 minutes. The backup from before this deploy is in ./backups/."
+}
+
+# Everything runs from main, so bash has read the whole file before `git pull` can change it.
+main "$@"

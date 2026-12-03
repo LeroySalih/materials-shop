@@ -75,7 +75,13 @@ Then, in the Cloudflare Zero Trust dashboard, add a public hostname to the exist
 (for example `materials.mr-salih.org`) with the service `http://materials-shop-web:8080`.
 Use that hostname in the DINO redirect URI (`https://<host>/auth/callback`).
 
-Updates: `git pull && docker compose up -d --build`. `.env` is read when the container starts and
+Updates: run `./scripts/deploy.sh`. It backs up the database to `./backups/` (a checked,
+consistent copy; the newest 14 are kept, `KEEP_BACKUPS=n` to change), runs `git pull --ff-only`,
+rebuilds and restarts both containers, waits until the game and the API answer on port 8081, then
+prunes Docker's build cache and dangling images to free disk space (volumes are never touched;
+`SKIP_PRUNE=1` skips the prune). It stops at the first failure, so a failed backup means nothing
+is pulled or rebuilt. The prune is host-wide, so DINO's next build also starts without a cache.
+The manual equivalent is `git pull && docker compose up -d --build`. `.env` is read when the container starts and
 written into `/config.json`, so a config change needs only `docker compose up -d`. Empty values
 turn DINO sign-in or the callback off. The DINO compose project must be running first, because
 it creates the `dino-app` network.

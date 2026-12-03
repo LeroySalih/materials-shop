@@ -26,9 +26,16 @@ docker compose exec api node query.mjs "SELECT code, title, created_at FROM sess
 # Back up: writes /data/backup-<date-time>.db, a consistent copy even while the game runs
 docker compose exec api node backup.mjs
 
+# Back up to a file of your choice (used by scripts/deploy.sh)
+docker compose exec api node backup.mjs /data/my-backup.db
+
 # Copy a backup off the container
 docker compose cp api:/data/backup-2026-12-02-17-00-00.db ./
 ```
+
+`scripts/deploy.sh` takes a backup before every deploy and keeps it outside Docker, in
+`backups/materials-shop-<date-time>.db` in the repo folder on the server (git-ignored; the newest
+14 are kept). Each backup is checked with `PRAGMA integrity_check` before it is kept.
 
 To restore, stop the API (`docker compose stop api`), copy the backup over
 `/data/materials-shop.db` (for example with `docker compose cp` into a stopped container),

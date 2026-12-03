@@ -8,3 +8,5 @@ playwright-report
 .env
 .data/
 .data-e2e/
+backups/
+.deploy.lock
