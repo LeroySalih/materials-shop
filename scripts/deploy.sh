@@ -41,10 +41,16 @@ main() {
     fi
     tmp_in_volume="/data/deploy-backup-$stamp.db"
     out="$backups/materials-shop-$stamp.db"
+    local log code
     set +e
-    docker compose exec -T api node backup.mjs "$tmp_in_volume"
-    local code=$?
+    log="$(docker compose exec -T api node backup.mjs "$tmp_in_volume" 2>&1)"
+    code=$?
     set -e
+    printf '%s\n' "$log"
+    # An API image from before this script ignores the path and picks its own name.
+    if [ "$code" -eq 0 ] && [[ "$log" =~ Backed\ up\ to\ (/data/[^[:space:]]+\.db) ]]; then
+      tmp_in_volume="${BASH_REMATCH[1]}"
+    fi
     if [ "$code" -eq 2 ]; then
       echo "The API has no database yet, so there is nothing to back up."
     elif [ "$code" -ne 0 ]; then
