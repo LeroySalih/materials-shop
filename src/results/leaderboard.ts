@@ -120,7 +120,7 @@ export const startSession = (token: string, settings: Settings, title: string, f
 
 export const listSessions = async (token: string, f?: typeof fetch) => (await request<{ sessions: ClassSession[] }>(SESSIONS_PATH, { token }, f)).sessions;
 
-export const getSession = (code: string, f?: typeof fetch) => request<ClassSession>(at(code), {}, f);
+export const getSession = (code: string, f?: typeof fetch) => request<ClassSession>(at(normaliseCode(code)), {}, f);
 
 export const getBoard = (token: string, code: string, f?: typeof fetch) => request<Board>(`${at(code)}/board`, { token }, f);
 
@@ -147,16 +147,20 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * the newest matters, so a report that is overtaken is dropped. Network failures are retried a few times.
  */
 export function createReporter(m: Membership, gameId: string, fetchImpl: typeof fetch = fetch, retryMs = 1000) {
+  return createProgressReporter(`${at(m.code)}/players/${m.playerId}/plays/${gameId}`, m.playerToken, {}, fetchImpl, retryMs);
+}
+
+/** The same, for any progress URL; `extra` is sent with every report (a class sends the game's settings). */
+export function createProgressReporter(url: string, token: string, extra: Record<string, unknown>, fetchImpl: typeof fetch = fetch, retryMs = 1000) {
   let latest: Progress | null = null;
   let chain: Promise<unknown> = Promise.resolve();
-  const url = `${at(m.code)}/players/${m.playerId}/plays/${gameId}`;
 
   async function post(p: Progress): Promise<ReportResult | null> {
     for (let attempt = 0; ; attempt++) {
       if (latest !== p) return null;
       try {
-        const r = await request<{ rank: number | null; of: number }>(url, { method: "POST", token: m.playerToken, body: JSON.stringify(p), keepalive: true }, fetchImpl);
-        return { ok: true, rank: r.rank, of: r.of };
+        const r = await request<{ rank?: number | null; of?: number }>(url, { method: "POST", token, body: JSON.stringify({ ...extra, ...p }), keepalive: true }, fetchImpl);
+        return { ok: true, rank: r.rank ?? null, of: r.of ?? 0 };
       } catch (e) {
         const status = (e as { status?: number }).status;
         const retry = (status === undefined || status >= 500 || status === 429) && attempt < 3;

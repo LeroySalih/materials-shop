@@ -3,7 +3,14 @@ import { CONTENT } from "../content";
 import { summarise, type Settings } from "../engine/game";
 import { useAuth, type Auth } from "../auth/useAuth";
 import { buildPayload, sendResult, type SendOutcome } from "../results/callback";
-import { createReporter, loadMembership, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
+import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership } from "../results/classroom";
+import { createProgressReporter, createReporter, loadMembership, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
+import { Account } from "../teacher/Account";
+import { Admin } from "../teacher/Admin";
+import { ClassView } from "../teacher/ClassView";
+import { ResetPassword, TeacherSignIn } from "../teacher/SignIn";
+import { TeacherHome } from "../teacher/TeacherHome";
+import { useTeacher } from "../teacher/useTeacher";
 import { Board, ClassGames } from "./ClassGames";
 import { isAllowedCallbackUrl } from "./config";
 import { Flags } from "./Flags";
@@ -20,6 +27,11 @@ type Screen =
   | { name: "flags" }
   | { name: "classes" }
   | { name: "board"; code: string }
+  | { name: "teacher" }
+  | { name: "class"; id: string }
+  | { name: "account" }
+  | { name: "admin" }
+  | { name: "reset"; token: string }
   | { name: "game"; key: number; seed: number };
 
 /** A class code in the game link, `?join=K7QM2X`, read once and taken out of the address bar. */
@@ -31,6 +43,17 @@ function takeJoinCode(): string {
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }
   return code.slice(0, 12);
+}
+
+/** A password-reset link, `?reset=<token>`, read once and taken out of the address bar. */
+function takeResetToken(): string {
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get("reset") ?? "";
+  if (token) {
+    url.searchParams.delete("reset");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
+  return token.slice(0, 200);
 }
 
 /** `?seed=123` makes games repeatable (for tests); otherwise each game is random. */
@@ -47,17 +70,28 @@ export function effectiveCallbackUrl(saved: Saved, auth: Auth): string {
 
 export function App() {
   const auth = useAuth();
+  const teacher = useTeacher(auth);
   const [saved, setSaved] = useState<Saved>(load);
-  const [screen, setScreen] = useState<Screen>({ name: "home" });
+  const [screen, setScreen] = useState<Screen>(() => {
+    const token = takeResetToken();
+    return token ? { name: "reset", token } : { name: "home" };
+  });
   const [membership, setMembership] = useState<Membership | null>(loadMembership);
+  const [classroom, setClassroom] = useState<ClassMembership | null>(loadClassMembership);
   const [joinCode] = useState(takeJoinCode);
   const games = useRef(0);
   const joined = (m: Membership | null) => {
     saveMembership(m);
     setMembership(m);
   };
-  // In a class game everyone plays the teacher's settings.
-  const settings = membership?.settings ?? saved.settings;
+  const joinedClass = (m: ClassMembership | null) => {
+    saveClassMembership(m);
+    setClassroom(m);
+  };
+  // In a class game everyone plays the teacher's settings; in a class, the class's if it sets them.
+  const settings = membership?.settings ?? classroom?.settings ?? saved.settings;
+  const home = () => setScreen({ name: "home" });
+  const teacherArea = () => setScreen({ name: "teacher" });
 
   const update = (next: Saved) => {
     setSaved(next);
@@ -70,10 +104,42 @@ export function App() {
 
   if (screen.name === "study") return <Study onBack={() => setScreen({ name: "home" })} misses={saved.misses} />;
   if (screen.name === "flags") return <Flags auth={auth} onBack={() => setScreen({ name: "home" })} />;
-  if (screen.name === "classes") {
-    return <ClassGames auth={auth} settings={saved.settings} onBoard={(code) => setScreen({ name: "board", code })} onBack={() => setScreen({ name: "home" })} />;
+  if (screen.name === "reset") return <ResetPassword token={screen.token} onDone={teacherArea} />;
+  if (["teacher", "class", "account", "admin", "classes", "board"].includes(screen.name)) {
+    if (teacher.me === undefined) {
+      return (
+        <main className="wrap">
+          <p role="status">Loading…</p>
+        </main>
+      );
+    }
+    if (teacher.me === null) {
+      return <TeacherSignIn auth={auth} onSignedIn={(t, m) => (teacher.signedIn(t, m), teacherArea())} onBack={home} />;
+    }
   }
-  if (screen.name === "board") return <Board auth={auth} code={screen.code} onBack={() => setScreen({ name: "classes" })} />;
+  if (screen.name === "teacher") {
+    return (
+      <TeacherHome
+        teacher={teacher}
+        settings={saved.settings}
+        flags={auth.config.flags}
+        leaderboard={auth.config.leaderboard}
+        onClass={(id) => setScreen({ name: "class", id })}
+        onClassGames={() => setScreen({ name: "classes" })}
+        onFlags={() => setScreen({ name: "flags" })}
+        onAccount={() => setScreen({ name: "account" })}
+        onAdmin={() => setScreen({ name: "admin" })}
+        onBack={home}
+      />
+    );
+  }
+  if (screen.name === "class") return <ClassView teacher={teacher} classId={screen.id} settings={saved.settings} onBack={teacherArea} onAccount={() => setScreen({ name: "account" })} />;
+  if (screen.name === "account") return <Account teacher={teacher} onBack={teacherArea} />;
+  if (screen.name === "admin") return <Admin teacher={teacher} onBack={teacherArea} />;
+  if (screen.name === "classes") {
+    return <ClassGames token={teacher.token} settings={saved.settings} onBoard={(code) => setScreen({ name: "board", code })} onBack={teacherArea} />;
+  }
+  if (screen.name === "board") return <Board token={teacher.token} code={screen.code} onBack={() => setScreen({ name: "classes" })} />;
   if (screen.name === "game") {
     return (
       <Game
@@ -81,6 +147,7 @@ export function App() {
         seed={screen.seed}
         settings={settings}
         membership={membership}
+        classroom={classroom}
         saved={saved}
         auth={auth}
         onSave={update}
@@ -109,7 +176,11 @@ export function App() {
       joinCode={joinCode}
       onJoined={joined}
       onLeave={() => joined(null)}
-      onClassGames={() => setScreen({ name: "classes" })}
+      classroom={classroom}
+      onJoinedClass={joinedClass}
+      onLeaveClass={() => joinedClass(null)}
+      onTeacher={teacherArea}
+      teacherName={teacher.me ? teacher.me.name || "Teacher" : null}
     />
   );
 }
@@ -118,6 +189,7 @@ function Game({
   seed,
   settings,
   membership,
+  classroom,
   saved,
   auth,
   onSave,
@@ -127,6 +199,7 @@ function Game({
   seed: number;
   settings: Settings;
   membership: Membership | null;
+  classroom: ClassMembership | null;
   saved: Saved;
   auth: Auth;
   onSave: (s: Saved) => void;
@@ -138,11 +211,22 @@ function Game({
   const [sent, setSent] = useState<SendOutcome | "sending" | null>(null);
   const [classResult, setClassResult] = useState<ReportResult | "sending" | null>(null);
   const startedAt = useRef(new Date());
-  const [reporter] = useState(() => (membership ? createReporter(membership, crypto.randomUUID()) : null));
+  const [gameId] = useState(() => crypto.randomUUID());
+  const [reporter] = useState(() => (membership ? createReporter(membership, gameId) : null));
+  // A pupil in a class: every game is recorded for their teacher, with the settings it was played with.
+  const [classReporter] = useState(() =>
+    classroom ? createProgressReporter(classPlayUrl(classroom, gameId), classroom.pupilToken, { settings }) : null,
+  );
   const key = bestKey(state.settings);
 
   // In a class game, report the takings after every customer so the teacher's board stays live.
   const finished = state.phase === "end";
+  useEffect(() => {
+    if (!classReporter) return;
+    const full = state.answers.filter((a) => a.outcome === "full").length;
+    void classReporter.send({ money: state.money, served: state.answers.length, full, finished });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.answers.length, finished]);
   useEffect(() => {
     if (!reporter) return;
     const full = state.answers.filter((a) => a.outcome === "full").length;

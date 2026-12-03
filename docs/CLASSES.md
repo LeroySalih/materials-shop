@@ -1,0 +1,57 @@
+# Classes
+
+A teacher with a licence ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)) makes **classes**. Each class
+has a six-character code. A pupil joins once, and from then on every game they play on that
+device is recorded for the teacher. This is different from a **class game**
+([LEADERBOARD.md](LEADERBOARD.md)), which is a live leaderboard for one lesson.
+
+## For the teacher
+
+1. *Teacher sign-in* (or *Classes and class leaderboards* for DINO teachers) on the start screen,
+   then **Make a class**: a name, and either *Pupils choose their own game* or *Everyone plays the
+   same game* (the settings on the start screen).
+2. Show the code, or share `https://<host>/?join=<code>`.
+3. Open the class to see each pupil: games played, customers served, the share of full sales,
+   their best day's takings and when they last played. Press a pupil's name for their games.
+
+You can rename or remove a pupil (removing deletes their games, and their device leaves the
+class), stop new pupils joining, make a new code (the old one stops working; pupils already in
+stay in), switch between a set game and pupils' choice, rename the class, or delete it.
+A class holds up to 60 pupils; a teacher can have up to 60 classes.
+
+## For pupils
+
+On the start screen, type the code under **Join your class** (signed in with DINO, they appear as
+"Sam T."; as a guest they type a name). The start screen then shows **Your class**. If the
+teacher set the game, it's the one they play. **Leave the class** stops their games being
+recorded. A pupil can also join a class game while in a class; that game's settings win, and the
+game is recorded in the class too.
+
+The place in a class is kept in the browser's storage on that device (it survives closing the
+tab). A DINO pupil who joins again on another device is the same pupil in the class.
+
+## When the teacher's licence ends
+
+The class stays visible to the teacher for 12 months, read-only. No one new can join, and pupils'
+games aren't recorded (pupils see "Your class isn't recording games at the moment"). After 12
+months the teacher's classes are deleted.
+
+## What is stored
+
+The class (name, code, settings), each pupil's name in the class (and a DINO pupil's DINO user id),
+and for each game: its settings, takings, customers served, full sales, and when it started and
+last reported. No answers, emails or full names. The same checks as the class leaderboard stop
+impossible scores.
+
+## API
+
+| Request | Who | Does |
+| --- | --- | --- |
+| `GET /api/classes`, `POST /api/classes` `{name, settings}` | teacher | their classes; make one |
+| `GET /api/classes/<id>`, `POST /api/classes/<id>` `{name?, settings?, joining?}`, `DELETE` | its teacher | the class and pupils; change; delete |
+| `POST /api/classes/<id>/code` | its teacher | a new code |
+| `GET/POST/DELETE /api/classes/<id>/pupils/<pid>` | its teacher | a pupil's games; rename `{name}`; remove |
+| `GET /api/class/<code>` | anyone | name, teacher, settings, whether it takes pupils |
+| `POST /api/class/<code>/join` `{name}` | anyone (DINO token optional) | returns `pupilId`, `pupilToken` |
+| `GET /api/class/<code>/pupils/<pid>` | the pupil | still in the class? |
+| `POST /api/class/<code>/pupils/<pid>/plays/<gameId>` `{settings, money, served, full, finished}` | the pupil | records a game's progress |

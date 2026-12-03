@@ -55,6 +55,122 @@ const MIGRATIONS = [
      finished    INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (player_id, game_id)
    );`,
+
+  // 3: teachers and licences (docs/SUBSCRIPTIONS.md). A teacher signs in with DINO or with an email
+  // and password; each gets a free trial from their first sign-in and is licensed by a code, their
+  // own subscription or their school's. Class games now belong to a teacher row, not a DINO user id
+  // (existing DINO teachers get a row, and a 30-day trial from this upgrade).
+  // Classes keep their pupils (who join with the class code) and every game they play.
+  `CREATE TABLE schools (
+     id           TEXT PRIMARY KEY,
+     name         TEXT NOT NULL,
+     join_code    TEXT NOT NULL UNIQUE,
+     owner_id     TEXT,
+     created_at   TEXT NOT NULL
+   );
+   CREATE TABLE teachers (
+     id             TEXT PRIMARY KEY,
+     email          TEXT UNIQUE,
+     password_hash  TEXT,
+     dino_sub       TEXT UNIQUE,
+     name           TEXT NOT NULL DEFAULT '',
+     created_at     TEXT NOT NULL,
+     trial_ends_at  TEXT NOT NULL,
+     school_id      TEXT REFERENCES schools (id) ON DELETE SET NULL,
+     last_seen_at   TEXT
+   );
+   CREATE TABLE auth_tokens (
+     token_hash  TEXT PRIMARY KEY,
+     teacher_id  TEXT NOT NULL REFERENCES teachers (id) ON DELETE CASCADE,
+     created_at  TEXT NOT NULL,
+     expires_at  TEXT NOT NULL
+   );
+   CREATE INDEX auth_tokens_teacher ON auth_tokens (teacher_id);
+   CREATE TABLE reset_tokens (
+     token_hash  TEXT PRIMARY KEY,
+     teacher_id  TEXT REFERENCES teachers (id) ON DELETE CASCADE,
+     address     TEXT NOT NULL,
+     created_at  TEXT NOT NULL,
+     expires_at  TEXT NOT NULL,
+     used_at     TEXT
+   );
+   CREATE TABLE codes (
+     id          TEXT PRIMARY KEY,
+     code        TEXT NOT NULL UNIQUE,
+     days        INTEGER NOT NULL,
+     max_uses    INTEGER NOT NULL DEFAULT 1,
+     note        TEXT NOT NULL DEFAULT '',
+     redeem_by   TEXT,
+     created_at  TEXT NOT NULL,
+     created_by  TEXT NOT NULL,
+     revoked_at  TEXT
+   );
+   CREATE TABLE code_redemptions (
+     code_id     TEXT NOT NULL REFERENCES codes (id) ON DELETE CASCADE,
+     teacher_id  TEXT NOT NULL REFERENCES teachers (id) ON DELETE CASCADE,
+     at          TEXT NOT NULL,
+     ends_at     TEXT NOT NULL,
+     PRIMARY KEY (code_id, teacher_id)
+   );
+   CREATE INDEX code_redemptions_teacher ON code_redemptions (teacher_id);
+   CREATE TABLE subscriptions (
+     id            TEXT PRIMARY KEY,
+     provider      TEXT NOT NULL,
+     plan          TEXT NOT NULL,
+     teacher_id    TEXT REFERENCES teachers (id) ON DELETE SET NULL,
+     school_id     TEXT REFERENCES schools (id) ON DELETE SET NULL,
+     customer_id   TEXT,
+     status        TEXT NOT NULL,
+     paid_until    TEXT,
+     cancel_at     TEXT,
+     event_at      TEXT NOT NULL,
+     created_at    TEXT NOT NULL,
+     updated_at    TEXT NOT NULL
+   );
+   CREATE INDEX subscriptions_teacher ON subscriptions (teacher_id);
+   CREATE INDEX subscriptions_school ON subscriptions (school_id);
+   CREATE TABLE billing_events (
+     id           TEXT PRIMARY KEY,
+     type         TEXT NOT NULL,
+     received_at  TEXT NOT NULL,
+     body         TEXT NOT NULL
+   );
+   CREATE TABLE classes (
+     id          TEXT PRIMARY KEY,
+     teacher_id  TEXT NOT NULL REFERENCES teachers (id) ON DELETE CASCADE,
+     name        TEXT NOT NULL,
+     code        TEXT NOT NULL UNIQUE,
+     settings    TEXT,
+     joining     INTEGER NOT NULL DEFAULT 1,
+     created_at  TEXT NOT NULL
+   );
+   CREATE INDEX classes_teacher ON classes (teacher_id);
+   CREATE TABLE class_pupils (
+     id          TEXT PRIMARY KEY,
+     class_id    TEXT NOT NULL REFERENCES classes (id) ON DELETE CASCADE,
+     token_hash  TEXT NOT NULL,
+     dino_sub    TEXT,
+     name        TEXT NOT NULL,
+     joined_at   TEXT NOT NULL,
+     UNIQUE (class_id, dino_sub)
+   );
+   CREATE INDEX class_pupils_class ON class_pupils (class_id);
+   CREATE TABLE class_plays (
+     pupil_id    TEXT NOT NULL REFERENCES class_pupils (id) ON DELETE CASCADE,
+     game_id     TEXT NOT NULL,
+     settings    TEXT NOT NULL,
+     started_at  TEXT NOT NULL,
+     updated_at  TEXT NOT NULL,
+     money       INTEGER NOT NULL DEFAULT 0,
+     served      INTEGER NOT NULL DEFAULT 0,
+     full        INTEGER NOT NULL DEFAULT 0,
+     finished    INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (pupil_id, game_id)
+   );
+   INSERT INTO teachers (id, dino_sub, created_at, trial_ends_at)
+     SELECT lower(hex(randomblob(16))), owner_sub, min(created_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days')
+     FROM sessions GROUP BY owner_sub;
+   UPDATE sessions SET owner_sub = (SELECT id FROM teachers t WHERE t.dino_sub = sessions.owner_sub);`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

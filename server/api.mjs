@@ -1,19 +1,28 @@
-// The game's API: plain Node and its built-in SQLite (db.mjs), no dependencies.
-// It holds flagged answers and the class leaderboard (leaderboard.mjs, docs/LEADERBOARD.md).
+// The game's API: plain Node and its built-in SQLite (db.mjs); nodemailer only for reset emails.
+// It holds flagged answers, the class leaderboard (leaderboard.mjs, docs/LEADERBOARD.md), teacher
+// accounts and licences (accounts.mjs), paying with Paddle (billing.mjs) and classes (classes.mjs);
+// see docs/SUBSCRIPTIONS.md and docs/CLASSES.md.
 //
 //   POST /api/flags                 anyone (guests too); rate-limited per address
 //   GET  /api/flags                 teachers: Bearer DINO token with the teacher or admin role
 //   POST /api/flags/<id>/checked    teachers: marks a flag as checked ({"checked": false} undoes it)
 //   /api/sessions…                  the class leaderboard: see leaderboard.mjs
+//   /api/teacher…, /api/admin…      teacher accounts, licences, codes: see accounts.mjs
+//   /api/billing…                   Paddle checkout and webhook: see billing.mjs
+//   /api/classes…, /api/class/…     classes and their pupils: see classes.mjs
 //
-// Run: node server/api.mjs   (env: PORT=3000, DATA_DIR=/data, DINO_ORIGIN=https://dino…)
+// Run: node server/api.mjs   (env: see .env.example and docs/SUBSCRIPTIONS.md)
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openDb } from "./db.mjs";
+import { createAccounts } from "./accounts.mjs";
+import { createBilling } from "./billing.mjs";
+import { createClasses } from "./classes.mjs";
 import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
+import { createMailer } from "./mailer.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
@@ -33,8 +42,35 @@ export function parseFlag(raw) {
   return { flag: { jobId: raw.jobId, matId: raw.matId, propId: raw.propId, outcome: raw.outcome, contentVersion: raw.contentVersion, comment, gameId } };
 }
 
-/** `db` is an open database from openDb(). */
-export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = () => new Date() }) {
+/** Billing settings from the environment (docs/SUBSCRIPTIONS.md). */
+export function billingConfigFromEnv(env = process.env) {
+  return {
+    environment: env.PADDLE_ENV === "production" ? "production" : "sandbox",
+    clientToken: env.PADDLE_CLIENT_TOKEN ?? "",
+    apiKey: env.PADDLE_API_KEY ?? "",
+    webhookSecret: env.PADDLE_WEBHOOK_SECRET ?? "",
+    prices: { teacher: env.PADDLE_PRICE_TEACHER ?? "", school: env.PADDLE_PRICE_SCHOOL ?? "" },
+    labels: { teacher: env.PRICE_TEACHER_LABEL || "£10 a year", school: env.PRICE_SCHOOL_LABEL || "£30 a year" },
+  };
+}
+
+const NO_BILLING = billingConfigFromEnv({});
+
+/**
+ * `db` is an open database from openDb(). The rest default to "off" for tests: no Paddle, no email,
+ * no admins.
+ */
+export function createApiServer({
+  db,
+  dinoOrigin = "",
+  fetchImpl = fetch,
+  now = () => new Date(),
+  billing: billingCfg = NO_BILLING,
+  mailer = createMailer({}),
+  appOrigin = "",
+  adminEmails = [],
+  trialDays,
+}) {
   const insertFlag = db.prepare(
     `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, comment, game_id)
      VALUES (:id, :at, :jobId, :matId, :propId, :outcome, :contentVersion, :comment, :gameId)`,
@@ -53,16 +89,21 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
     res.end(body === undefined ? "" : JSON.stringify(body));
   };
 
-  async function readBody(req) {
+  async function readRaw(req, max = MAX_BODY) {
     let size = 0;
     const chunks = [];
     for await (const c of req) {
       size += c.length;
-      if (size > MAX_BODY) throw Object.assign(new Error("Too large."), { status: 413 });
+      if (size > max) throw Object.assign(new Error("Too large."), { status: 413 });
       chunks.push(c);
     }
+    return Buffer.concat(chunks);
+  }
+
+  async function readBody(req) {
+    const raw = await readRaw(req);
     try {
-      return JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
+      return JSON.parse(raw.toString("utf8") || "null");
     } catch {
       throw Object.assign(new Error("Expected JSON."), { status: 400 });
     }
@@ -95,7 +136,7 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
         const u = await r.json();
         if (typeof u.sub === "string" && u.sub) {
           const roles = Array.isArray(u.roles) ? u.roles : [];
-          user = { sub: u.sub, name: typeof u.name === "string" ? u.name : "", staff: roles.some((x) => STAFF.includes(x)) };
+          user = { sub: u.sub, name: typeof u.name === "string" ? u.name : "", staff: roles.some((x) => STAFF.includes(x)), admin: roles.includes("admin") };
         }
       }
     } catch {
@@ -107,7 +148,12 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
   }
   const isStaff = async (req) => Boolean((await dinoUser(req))?.staff);
 
-  const leaderboard = createLeaderboard(db, { send, readBody, dinoUser, limited, now });
+  const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
+  const helpers = { send, readBody, readRaw, dinoUser, limited, now, address, fetchImpl, mailer, appOrigin, adminEmails, trialDays };
+  const accounts = createAccounts(db, helpers);
+  const classes = createClasses(db, helpers, accounts);
+  const billing = createBilling(db, helpers, accounts, billingCfg);
+  const leaderboard = createLeaderboard(db, { ...helpers, accounts, codeTaken: classes.freeCodeCheck });
 
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://x");
@@ -146,13 +192,34 @@ export function createApiServer({ db, dinoOrigin = "", fetchImpl = fetch, now = 
       const handled = await leaderboard(req, res, path);
       if (handled !== null) return handled;
     }
+    if (path.startsWith("/api/teacher/") || path.startsWith("/api/admin/")) {
+      const handled = await accounts.handle(req, res, path);
+      if (handled !== null) return handled;
+    }
+    if (path.startsWith("/api/billing/")) {
+      const handled = await billing.handle(req, res, path);
+      if (handled !== null) return handled;
+    }
+    if (path.startsWith("/api/classes") || path.startsWith("/api/class/")) {
+      const handled = await classes.handle(req, res, path);
+      if (handled !== null) return handled;
+    }
 
     return send(res, 404, { error: "Not found." });
   }
 
-  return createServer((req, res) => {
-    handle(req, res).catch((e) => send(res, e.status ?? 500, { error: e.status ? e.message : "Server error." }));
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      if (!e.status) console.error(e);
+      send(res, e.status ?? 500, { error: e.status ? e.message : "Server error." });
+    });
   });
+  /** Daily tidy-up: expired sign-ins, and classes of teachers whose licence ended over 12 months ago. */
+  server.purge = () => {
+    accounts.purge();
+    return classes.purge();
+  };
+  return server;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -160,12 +227,26 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, "materials-shop.db");
   const db = openDb(file);
-  purgeOldSessions(db);
-  setInterval(() => purgeOldSessions(db), 6 * 3_600_000).unref();
   const port = Number(process.env.PORT ?? 3000);
   const dinoOrigin = (process.env.DINO_ORIGIN ?? "").replace(/\/+$/, "");
-  const server = createApiServer({ db, dinoOrigin }).listen(port, () => {
-    console.log(`materials-shop api: listening on ${port}, database ${file}, DINO ${dinoOrigin || "off (teacher pages disabled)"}`);
+  const billing = billingConfigFromEnv();
+  const mailer = createMailer();
+  const appOrigin = (process.env.APP_ORIGIN ?? "").replace(/\/+$/, "");
+  const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const trialDays = Number(process.env.TRIAL_DAYS) > 0 ? Math.round(Number(process.env.TRIAL_DAYS)) : undefined;
+  const server = createApiServer({ db, dinoOrigin, billing, mailer, appOrigin, adminEmails, trialDays });
+  const tidy = () => {
+    purgeOldSessions(db);
+    server.purge();
+  };
+  tidy();
+  setInterval(tidy, 6 * 3_600_000).unref();
+  server.listen(port, () => {
+    console.log(
+      `materials-shop api: listening on ${port}, database ${file}, DINO ${dinoOrigin || "off"}, ` +
+        `Paddle ${billing.clientToken && billing.webhookSecret && billing.prices.teacher ? billing.environment : "off"}, ` +
+        `email ${mailer.configured ? "on" : "off"}, admins ${adminEmails.length}${appOrigin ? "" : ", WARNING APP_ORIGIN not set (reset links won't work)"}`,
+    );
   });
   const stop = () => server.close(() => (db.close(), process.exit(0)));
   process.on("SIGTERM", stop);

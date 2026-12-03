@@ -2,7 +2,7 @@
 // pupils join with it, signed in with DINO or as guests with a nickname, and every game they play
 // in the session reports its takings as it goes. The teacher's board ranks each pupil's best game.
 //
-//   POST /api/sessions                                  teacher: start a session {settings, title}
+//   POST /api/sessions                                  teacher with a live licence: start a session {settings, title}
 //   GET  /api/sessions                                  teacher: their sessions from the last 30 days
 //   GET  /api/sessions/<code>                           anyone: title, settings, whether it is open
 //   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO Bearer token
@@ -120,6 +120,7 @@ export function purgeOldSessions(db, now = new Date()) {
 /**
  * Returns a request handler for /api/sessions…, or null for other paths.
  * `h` gives the shared helpers: send, readBody, dinoUser (the Bearer token's DINO user, or null),
+ * accounts (teachers and licences, accounts.mjs), codeTaken (a class already uses the code),
  * limited (per-address rate limit), now.
  */
 export function createLeaderboard(db, h) {
@@ -202,29 +203,32 @@ export function createLeaderboard(db, h) {
     }));
   }
 
+  /** The teacher who started this session, or null. */
   async function owner(req, s) {
-    const u = await h.dinoUser(req);
-    return Boolean(u && u.staff && u.sub === s.owner_sub);
+    const t = await h.accounts.teacher(req);
+    return t && t.row.id === s.owner_sub ? t : null;
   }
 
   async function handle(req, res, path) {
     const { send, readBody } = h;
 
     if (path === "/api/sessions") {
-      const u = await h.dinoUser(req);
-      if (!u?.staff) return send(res, 401, { error: "Sign in with DINO as a teacher." });
+      const t = await h.accounts.requireTeacher(req);
       if (req.method === "GET") {
         const since = new Date(h.now().getTime() - KEEP_DAYS * 86_400_000).toISOString();
-        return send(res, 200, { sessions: q.sessionsOf.all(u.sub, since).map((s) => ({ ...publicSession(s), players: s.players })) });
+        return send(res, 200, { sessions: q.sessionsOf.all(t.row.id, since).map((s) => ({ ...publicSession(s), players: s.players })) });
       }
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
+      h.accounts.requireLicence(t, "start class leaderboards");
       const body = await readBody(req);
       const parsed = parseSettings(body?.settings);
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
       const createdAt = nowIso();
       for (let tries = 0; tries < 10; tries++) {
-        const s = { id: randomUUID(), code: newCode(), ownerSub: u.sub, title, settings: JSON.stringify(parsed.settings), createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60) };
+        const code = newCode();
+        if (h.codeTaken?.(code)) continue;
+        const s = { id: randomUUID(), code, ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60) };
         try {
           q.insertSession.run(s);
         } catch (e) {
@@ -316,9 +320,11 @@ export function createLeaderboard(db, h) {
     }
 
     if (rest === "/open" && req.method === "POST") {
-      if (!(await owner(req, s))) return send(res, 401, { error: "Only the teacher who started this class game can change it." });
+      const t = await owner(req, s);
+      if (!t) return send(res, 401, { error: "Only the teacher who started this class game can change it." });
       const body = await readBody(req);
       if (typeof body?.open !== "boolean") return send(res, 400, { error: "Expected {open: true|false}." });
+      if (body.open) h.accounts.requireLicence(t, "reopen class games");
       if (body.open) q.setOpen.run({ id: s.id, closedAt: null, closesAt: minutesAfter(nowIso(), OPEN_HOURS * 60) });
       else if (isOpen(s)) q.setOpen.run({ id: s.id, closedAt: nowIso(), closesAt: s.closes_at });
       return send(res, 200, publicSession(q.sessionByCode.get(s.code)));

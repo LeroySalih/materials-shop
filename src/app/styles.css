@@ -201,3 +201,25 @@ input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; accent-
 @media (max-width: 520px) {
   .join { align-items: flex-start; text-align: left; }
 }
+
+/* Teacher area: licence, classes, account, admin */
+.licence { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; margin: 8px 0 12px; background: var(--good-bg); }
+.licence p { margin: 0; }
+.licence.soon { background: var(--warn-bg); }
+.licence.ended { background: var(--bad-bg); }
+.teacherlink { margin: 16px 0 4px; padding-top: 12px; border-top: 2px solid var(--line); font-size: 15px; }
+.bigcode { font-size: 1.6em; }
+.plan { border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.plan p { margin: 0 0 8px; }
+.plan small { color: var(--muted); }
+.tablewrap { overflow-x: auto; margin: 8px 0; }
+table.pupils { border-collapse: collapse; width: 100%; font-size: 15px; }
+table.pupils th, table.pupils td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.pupils thead th { font-size: 13px; color: var(--muted); white-space: nowrap; }
+table.pupils td.actions { white-space: nowrap; }
+table.pupils tr.revoked { opacity: 0.55; }
+.pupilgames { margin-top: 12px; }
+.pupilgames h3 { font-size: 17px; margin: 0 0 6px; }
+.formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
+.members { margin: 4px 0 8px; padding-left: 20px; }
+pre.codes { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 16px; margin: 6px 0; white-space: pre-wrap; }

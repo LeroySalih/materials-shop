@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { isStaff } from "../auth/dino";
 import type { Auth } from "../auth/useAuth";
 import { pendingCount } from "../results/callback";
+import { checkClassMembership, getClassPublic, joinClass, type ClassMembership } from "../results/classroom";
 import { describeSettings, formatCode, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { isAllowedCallbackUrl } from "./config";
 import { CONTENT } from "../content";
@@ -25,7 +26,11 @@ export function Home({
   joinCode,
   onJoined,
   onLeave,
-  onClassGames,
+  classroom,
+  onJoinedClass,
+  onLeaveClass,
+  onTeacher,
+  teacherName,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
@@ -44,7 +49,12 @@ export function Home({
   joinCode: string;
   onJoined: (m: Membership) => void;
   onLeave: () => void;
-  onClassGames: () => void;
+  classroom: ClassMembership | null;
+  onJoinedClass: (m: ClassMembership | null) => void;
+  onLeaveClass: () => void;
+  onTeacher: () => void;
+  /** The signed-in teacher's name, or null. */
+  teacherName: string | null;
 }) {
   const id = useId();
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v });
@@ -73,7 +83,18 @@ export function Home({
         </p>
 
         <Account auth={auth} sendsResults={sendsResults} />
-        {auth.config.leaderboard && auth.ready && <ClassGame auth={auth} membership={membership} joinCode={joinCode} onJoined={onJoined} onLeave={onLeave} />}
+        {auth.ready && <Classroom classroom={classroom} onChange={onJoinedClass} onLeave={onLeaveClass} inClassGame={Boolean(membership)} />}
+        {auth.ready && auth.config.leaderboard && (
+          <ClassGame
+            auth={auth}
+            membership={membership}
+            joinCode={joinCode}
+            onJoined={onJoined}
+            onLeave={onLeave}
+            onJoinedClass={onJoinedClass}
+            inClass={Boolean(classroom)}
+          />
+        )}
 
         <form
           className="settings"
@@ -82,7 +103,7 @@ export function Home({
             onStart();
           }}
         >
-          {!membership && (
+          {!membership && !classroom?.settings && (
             <>
           <fieldset>
             <legend>Game</legend>
@@ -174,7 +195,7 @@ export function Home({
               fallback={defaultCallbackUrl}
               onChange={onCallbackUrl}
               onFlags={auth.config.flags ? onFlags : null}
-              onClassGames={auth.config.leaderboard ? onClassGames : null}
+              onTeacher={onTeacher}
             />
           )}
 
@@ -188,6 +209,20 @@ export function Home({
           </div>
           {bestHere ? <p className="hint">Your best for this game: £{bestHere}</p> : null}
         </form>
+        <p className="teacherlink">
+          {teacherName ? (
+            <button type="button" className="btn ghost" onClick={onTeacher}>
+              Teacher area
+            </button>
+          ) : (
+            <>
+              <b>Teachers:</b> make classes, follow every pupil's games and run live class leaderboards. Free for 30 days.{" "}
+              <button type="button" className="linkbtn" onClick={onTeacher}>
+                Teacher sign-in
+              </button>
+            </>
+          )}
+        </p>
         <p className="hint small">
           Progress is saved on this device only.{" "}
           <button type="button" className="linkbtn" onClick={onClear}>
@@ -240,13 +275,13 @@ function TeacherSettings({
   fallback,
   onChange,
   onFlags,
-  onClassGames,
+  onTeacher,
 }: {
   value: string;
   fallback: string;
   onChange: (url: string) => void;
   onFlags: (() => void) | null;
-  onClassGames: (() => void) | null;
+  onTeacher: () => void;
 }) {
   const [draft, setDraft] = useState(value);
   const id = useId();
@@ -280,11 +315,9 @@ function TeacherSettings({
         {pending > 0 ? ` ${pending} result${pending === 1 ? " is" : "s are"} waiting to be sent.` : ""}
       </p>
       <div className="row">
-        {onClassGames && (
-          <button type="button" className="btn ghost" onClick={onClassGames}>
-            Class leaderboard
-          </button>
-        )}
+        <button type="button" className="btn ghost" onClick={onTeacher}>
+          Classes and class leaderboards
+        </button>
         {onFlags && (
           <button type="button" className="btn ghost" onClick={onFlags}>
             Flagged answers
@@ -295,19 +328,82 @@ function TeacherSettings({
   );
 }
 
-/** Joining a teacher's class game with a code, or the class game this pupil is in. */
+/** The class this pupil joined: every game they play is recorded for their teacher. */
+function Classroom({ classroom, onChange, onLeave, inClassGame }: { classroom: ClassMembership | null; onChange: (m: ClassMembership | null) => void; onLeave: () => void; inClassGame: boolean }) {
+  const [tracking, setTracking] = useState(true);
+  const [removed, setRemoved] = useState(false);
+  const id = useId();
+  const code = classroom?.code;
+  const token = classroom?.pupilToken;
+
+  // The teacher may have renamed the pupil, changed the class's game, or removed them.
+  useEffect(() => {
+    if (!classroom) return;
+    let live = true;
+    checkClassMembership(classroom)
+      .then((r) => {
+        if (!live) return;
+        setTracking(r.tracking);
+        if (JSON.stringify(r.membership) !== JSON.stringify(classroom)) onChange(r.membership);
+      })
+      .catch((e: { status?: number }) => {
+        if (live && (e.status === 401 || e.status === 404)) {
+          setRemoved(true);
+          onChange(null);
+        }
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, token]);
+
+  if (!classroom) {
+    return removed ? (
+      <p className="notice" role="status">
+        You're no longer in your class. If that's a mistake, join again with the code from your teacher.
+      </p>
+    ) : null;
+  }
+  return (
+    <div className="classgame" role="group" aria-labelledby={`${id}-c`}>
+      <p id={`${id}-c`}>
+        <b>Your class: {classroom.name}</b> ({classroom.teacher}). You're in it as <b>{classroom.pupilName}</b>, and your teacher sees the
+        games you play here.
+      </p>
+      {classroom.settings && !inClassGame && <p className="hint">Your teacher has set the game: {describeSettings(classroom.settings)}.</p>}
+      {!tracking && (
+        <p className="notice" role="status">
+          Your class isn't recording games at the moment.
+        </p>
+      )}
+      <button type="button" className="btn ghost" onClick={() => window.confirm(`Leave ${classroom.name}? Your teacher will stop seeing your games.`) && onLeave()}>
+        Leave the class
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Joining with a code from the teacher: a class game (a leaderboard for one lesson) or a class
+ * (joined once; every game recorded). Or the class game this pupil is in.
+ */
 function ClassGame({
   auth,
   membership,
   joinCode,
   onJoined,
   onLeave,
+  onJoinedClass,
+  inClass,
 }: {
   auth: Auth;
   membership: Membership | null;
   joinCode: string;
   onJoined: (m: Membership) => void;
   onLeave: () => void;
+  onJoinedClass: (m: ClassMembership) => void;
+  inClass: boolean;
 }) {
   const id = useId();
   const [code, setCode] = useState(joinCode);
@@ -355,7 +451,18 @@ function ClassGame({
     try {
       const dinoToken = signedIn ? await auth.dinoToken() : null;
       if (signedIn && !dinoToken) throw new Error("Your DINO sign-in has ended. Sign in again, or sign out and join as a guest.");
-      onJoined(await joinSession(code, signedIn ? { dinoToken } : { name }));
+      const who = signedIn ? { dinoToken } : { name };
+      // The code is a class game's or a class's: try the class game first.
+      const game = await getSession(code).catch((e: { status?: number }) => (e.status === 404 ? null : Promise.reject(e)));
+      if (game) onJoined(await joinSession(code, who));
+      else {
+        if (inClass) throw new Error("There's no class game with that code. You're already in a class: leave it first to join another.");
+        await getClassPublic(code).catch((e: { status?: number; message: string }) =>
+          Promise.reject(e.status === 404 ? new Error("There's no class or class game with that code. Check it with your teacher.") : e),
+        );
+        onJoinedClass(await joinClass(code, who));
+        setCode("");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't join.");
     } finally {
@@ -373,7 +480,8 @@ function ClassGame({
       }}
     >
       <p id={`${id}-h`}>
-        <b>Playing in class?</b> Type the code from the board to join your class leaderboard.
+        <b>{inClass ? "Playing a class game?" : "Join your class"}</b>{" "}
+        {inClass ? "Type the code from the board to join the class leaderboard." : "Type the code from your teacher or the board."}
       </p>
       <div className="joinrow">
         <label className="field">
@@ -382,7 +490,7 @@ function ClassGame({
         </label>
         {!signedIn && (
           <label className="field">
-            Your name on the board
+            Your name
             <input value={name} maxLength={20} autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </label>
         )}

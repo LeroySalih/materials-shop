@@ -55,7 +55,7 @@ test("a guest joins from the game link, plays the teacher's game and sees their 
   await page.goto("/?seed=7&join=k7q-m2x");
   await expect(page).not.toHaveURL(/join=/);
   await expect(page.getByLabel("Class code")).toHaveValue("k7q-m2x");
-  await page.getByLabel("Your name on the board").fill("Ace");
+  await page.getByLabel("Your name", { exact: true }).fill("Ace");
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.getByText(/You're on the leaderboard as/)).toBeVisible();
   await expect(page.getByText(/Your teacher has set the game: A day in the shop · Starter · All topics/)).toBeVisible();
@@ -118,9 +118,15 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
     return json(r, { error: "no" }, 404);
   });
 
+  const licence = { active: true, source: "trial", until: "2027-01-02T09:00:00.000Z", renews: false, trialEndsAt: "2027-01-02T09:00:00.000Z", viewUntil: "2028-01-02T09:00:00.000Z", school: null };
+  await page.route("**/api/teacher/me", (r) => json(r, { id: "t", name: "Leroy Salih", email: null, via: "dino", admin: false, createdAt: "2026-12-03T09:00:00.000Z", licence, school: null }));
+  await page.route("**/api/classes", (r) => json(r, { classes: [], licence }));
+
   await page.goto("/");
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
   await page.getByText("Against the clock").click();
+  await page.getByRole("button", { name: "Classes and class leaderboards" }).click();
+  await expect(page.getByText(/Free trial: \d+ days? left/)).toBeVisible();
   await page.getByRole("button", { name: "Class leaderboard" }).click();
   await expect(page.getByText("A day in the shop")).toHaveCount(0);
   await expect(page.getByText(/Everyone plays: Against the clock, 5 minutes/)).toBeVisible();

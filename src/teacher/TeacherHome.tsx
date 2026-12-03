@@ -1,0 +1,185 @@
+// The teacher area: the licence, the teacher's classes, and the way to class games, their account,
+// flagged answers and (for the admin) licence codes.
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { describeSettings } from "../results/leaderboard";
+import { formatCode } from "../results/leaderboard";
+import type { Settings } from "../engine/game";
+import { createClass, describeLicence, fmtDate, listClasses, type ClassInfo, type Licence } from "./api";
+import type { Teacher } from "./useTeacher";
+
+export function LicenceBanner({ licence, onAccount }: { licence: Licence; onAccount?: () => void }) {
+  const soon = licence.active && Date.parse(licence.until) - Date.now() < 7 * 86_400_000 && !licence.renews;
+  return (
+    <div className={`licence ${licence.active ? (soon ? "soon" : "ok") : "ended"}`} role="status">
+      <p>{describeLicence(licence)}</p>
+      {onAccount && (!licence.active || soon || licence.source === "trial") && (
+        <button type="button" className="btn" onClick={onAccount}>
+          {licence.active ? "Subscribe or enter a code" : "Subscribe or enter a code to carry on"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function TeacherHome({
+  teacher,
+  settings,
+  flags,
+  leaderboard,
+  onClass,
+  onClassGames,
+  onFlags,
+  onAccount,
+  onAdmin,
+  onBack,
+}: {
+  teacher: Teacher;
+  settings: Settings;
+  flags: boolean;
+  leaderboard: boolean;
+  onClass: (id: string) => void;
+  onClassGames: () => void;
+  onFlags: () => void;
+  onAccount: () => void;
+  onAdmin: () => void;
+  onBack: () => void;
+}) {
+  const me = teacher.me!;
+  const [classes, setClasses] = useState<ClassInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [fixed, setFixed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const id = useId();
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setClasses((await listClasses(await teacher.token())).classes);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load your classes.");
+    }
+  }, [teacher]);
+
+  useEffect(() => {
+    heading.current?.focus();
+    void load();
+    void teacher.refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const c = await createClass(await teacher.token(), name, fixed ? settings : null);
+      onClass(c.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't make the class.");
+      setBusy(false);
+    }
+  };
+
+  const active = me.licence.active;
+  return (
+    <main className="wrap">
+      <section className="panel" aria-labelledby={`${id}-h`}>
+        <div className="row spread">
+          <h2 id={`${id}-h`} ref={heading} tabIndex={-1}>
+            Teacher area{me.name ? `: ${me.name}` : ""}
+          </h2>
+          <button type="button" className="btn ghost" onClick={onBack}>
+            Back to the start
+          </button>
+        </div>
+        <LicenceBanner licence={me.licence} onAccount={onAccount} />
+
+        <h2>Your classes</h2>
+        <p className="hint">Pupils join a class once with its code, on the start screen. After that every game they play is recorded here for you.</p>
+        {classes === null && !error && <p role="status">Loading…</p>}
+        {classes?.length === 0 && <p>No classes yet.</p>}
+        {classes && classes.length > 0 && (
+          <ul className="sessions">
+            {classes.map((c) => (
+              <li key={c.id}>
+                <span>
+                  <b>{c.name}</b> <span className="code">{formatCode(c.code)}</span>
+                  <br />
+                  <small>
+                    {c.pupils} pupil{c.pupils === 1 ? "" : "s"}
+                    {c.lastPlayed ? ` · last game ${fmtDate(c.lastPlayed)}` : ""}
+                    {!c.joining ? " · not taking new pupils" : ""}
+                  </small>
+                </span>
+                <button type="button" className="btn ghost" onClick={() => onClass(c.id)}>
+                  Open<span className="visually-hidden"> {c.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {active && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void create();
+            }}
+          >
+            <fieldset>
+              <legend>Make a class</legend>
+              <label className="field">
+                Class name (pupils see it)
+                <input value={name} maxLength={60} placeholder="For example 10D Design and Technology" onChange={(e) => setName(e.target.value)} required />
+              </label>
+              <label className="choice">
+                <input type="radio" name={`${id}-set`} checked={!fixed} onChange={() => setFixed(false)} />
+                <span>
+                  <b>Pupils choose their own game</b>
+                  <small>Any mode, topics and difficulty.</small>
+                </span>
+              </label>
+              <label className="choice">
+                <input type="radio" name={`${id}-set`} checked={fixed} onChange={() => setFixed(true)} />
+                <span>
+                  <b>Everyone plays the same game</b>
+                  <small>{describeSettings(settings)}. These are the settings on the start screen; change them there first.</small>
+                </span>
+              </label>
+              <button type="submit" className="btn" disabled={busy || !name.trim()}>
+                {busy ? "Making it…" : "Make the class"}
+              </button>
+            </fieldset>
+          </form>
+        )}
+        {error && (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        )}
+
+        <h2>More</h2>
+        <div className="row">
+          {leaderboard && (
+            <button type="button" className="btn ghost" onClick={onClassGames}>
+              Class leaderboard
+            </button>
+          )}
+          <button type="button" className="btn ghost" onClick={onAccount}>
+            Your account and licence
+          </button>
+          {flags && me.via === "dino" && (
+            <button type="button" className="btn ghost" onClick={onFlags}>
+              Flagged answers
+            </button>
+          )}
+          {me.admin && (
+            <button type="button" className="btn ghost" onClick={onAdmin}>
+              Licence codes (admin)
+            </button>
+          )}
+        </div>
+      </section>
+    </main>
+  );
+}

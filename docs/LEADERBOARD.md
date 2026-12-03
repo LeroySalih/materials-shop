@@ -6,9 +6,10 @@ best game, live, ready to put on the classroom screen.
 
 ## For the teacher
 
-1. Sign in with DINO as a teacher. On the start screen, set up the game you want (mode, minutes,
-   topics, difficulty) as if you were going to play it.
-2. In **Teacher settings**, press **Class leaderboard**, give the game a name if you like (pupils
+1. Sign in as a teacher (DINO, or an email account: see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md); a
+   free trial or a licence is needed to start one). On the start screen, set up the game you want
+   (mode, minutes, topics, difficulty) as if you were going to play it.
+2. In the **Teacher area**, press **Class leaderboard**, give the game a name if you like (pupils
    see it, for example "10D materials") and press **Start and show the leaderboard**.
 3. Put the board on the classroom screen (**Full screen** helps). It shows the code in large type
    and refreshes every 3 seconds.
@@ -50,9 +51,10 @@ No full names, emails or answers. Everything is deleted 30 days after the class 
 
 ## How it is checked
 
-- Starting a class game, the board and its buttons need a DINO teacher or admin token, checked
-  with DINO's `/oauth/userinfo` (so `DINO_ORIGIN` must be set on the `api` container). The board
-  is only for the teacher who started it.
+- Starting a class game, the board and its buttons need a teacher: an email account's token, or a
+  DINO teacher or admin token checked with DINO's `/oauth/userinfo`. Starting or reopening one
+  needs a live licence; after a licence ends the teacher can still see their boards. The board is
+  only for the teacher who started it.
 - Joining gives the pupil a random player token; only that token can report that player's games.
 - The server checks every report against the game's rules: £50 a full sale, £25 a smaller one,
   8 customers in a day, scores only go up, a finished game stays finished, and no faster than about
@@ -84,5 +86,5 @@ docker compose exec api node query.mjs "SELECT code, title, created_at, closed_a
 
 ## Turning it off
 
-Set `LEADERBOARD=off` in `.env` and run `docker compose up -d`. The join box and the teacher's
-button disappear.
+Set `LEADERBOARD=off` in `.env` and run `docker compose up -d`. The join box (for class games and
+classes) disappears from the start screen.

@@ -1,0 +1,354 @@
+import { createHmac } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { computeLicence } from "../server/accounts.mjs";
+import { verifyPaddleSignature } from "../server/billing.mjs";
+import { createApiServer } from "../server/api.mjs";
+import { openDb } from "../server/db.mjs";
+
+const SETTINGS = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
+const DAY = 86_400_000;
+const SECRET = "pdl_ntfset_test";
+const BILLING = {
+  environment: "sandbox" as const,
+  clientToken: "test_client",
+  apiKey: "pdl_key",
+  webhookSecret: SECRET,
+  prices: { teacher: "pri_teacher", school: "pri_school" },
+  labels: { teacher: "£10 a year", school: "£30 a year" },
+};
+
+const USERS: Record<string, { sub: string; roles: string[]; name: string }> = {
+  dinoteacher: { sub: "t1", roles: ["teacher"], name: "Dina Teacher" },
+  dinoadmin: { sub: "a1", roles: ["teacher", "admin"], name: "Leroy Salih" },
+  sam: { sub: "p1", roles: ["pupil"], name: "Sam Taylor" },
+};
+const portalCalls: { url: string; body: string }[] = [];
+const fakeFetch = (async (url: string, init?: RequestInit) => {
+  if (url.includes("paddle.com")) {
+    portalCalls.push({ url, body: String(init?.body) });
+    return Response.json({ data: { urls: { general: { overview: "https://portal.example/abc" } } } });
+  }
+  const auth = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
+  const u = USERS[auth];
+  return u ? Response.json(u) : new Response(null, { status: 401 });
+}) as typeof fetch;
+
+let db: DatabaseSync;
+let base: string;
+let close: () => void;
+let clock: number;
+let mails: { to: string; subject: string; text: string }[];
+
+beforeEach(async () => {
+  clock = Date.parse("2026-12-03T09:00:00Z");
+  mails = [];
+  portalCalls.length = 0;
+  db = openDb(":memory:");
+  const server = createApiServer({
+    db,
+    dinoOrigin: "https://dino.test",
+    fetchImpl: fakeFetch,
+    now: () => new Date(clock),
+    billing: BILLING,
+    mailer: { configured: true, send: async (m: { to: string; subject: string; text: string }) => void mails.push(m) },
+    appOrigin: "https://shop.test",
+    adminEmails: ["boss@school.test"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  close = () => {
+    server.close();
+    db.close();
+  };
+});
+afterEach(() => close());
+
+async function call(method: string, path: string, body?: unknown, token?: string, headers: Record<string, string> = {}) {
+  const r = await fetch(base + path, {
+    method,
+    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  });
+  const text = await r.text();
+  return { status: r.status, body: text ? JSON.parse(text) : null };
+}
+const days = (n: number) => (clock += n * DAY);
+
+async function signup(email = "kim@school.test", name = "Kim Lee") {
+  const r = await call("POST", "/api/teacher/signup", { email, password: "correct horse", name });
+  expect(r.status).toBe(201);
+  return r.body.token as string;
+}
+
+function paddle(event: object, secret = SECRET) {
+  const raw = JSON.stringify(event);
+  const ts = Math.floor(clock / 1000);
+  const h1 = createHmac("sha256", secret).update(`${ts}:${raw}`).digest("hex");
+  return call("POST", "/api/billing/paddle", raw, undefined, { "Paddle-Signature": `ts=${ts};h1=${h1}` });
+}
+let eventNo = 0;
+const subEvent = (type: string, data: object) => ({
+  notification_id: `ntf_${++eventNo}`,
+  event_id: `evt_${eventNo}`,
+  event_type: type,
+  occurred_at: new Date(clock).toISOString(),
+  data,
+});
+
+describe("teacher accounts", () => {
+  it("signs up, signs in and out, and starts a 30-day trial", async () => {
+    const token = await signup();
+    expect(token).toMatch(/^ms_/);
+    const me = await call("GET", "/api/teacher/me", undefined, token);
+    expect(me.body).toMatchObject({ name: "Kim Lee", email: "kim@school.test", via: "email", admin: false, licence: { active: true, source: "trial", trialEndsAt: "2027-01-02T09:00:00.000Z" } });
+
+    expect((await call("POST", "/api/teacher/signup", { email: "KIM@school.test", password: "another one", name: "K" })).status).toBe(409);
+    expect((await call("POST", "/api/teacher/signup", { email: "x@y.test", password: "short", name: "X" })).status).toBe(400);
+    expect((await call("POST", "/api/teacher/signin", { email: "kim@school.test", password: "wrong password" })).status).toBe(401);
+    const again = await call("POST", "/api/teacher/signin", { email: " Kim@School.test ", password: "correct horse" });
+    expect(again.status).toBe(200);
+    await call("POST", "/api/teacher/signout", undefined, again.body.token);
+    expect((await call("GET", "/api/teacher/me", undefined, again.body.token)).status).toBe(401);
+    expect((await call("GET", "/api/teacher/me", undefined, token)).status).toBe(200);
+  });
+
+  it("makes a teacher row for a DINO teacher on first sight, not for pupils", async () => {
+    expect((await call("GET", "/api/teacher/me", undefined, "sam")).status).toBe(401);
+    const me = await call("GET", "/api/teacher/me", undefined, "dinoteacher");
+    expect(me.body).toMatchObject({ name: "Dina Teacher", via: "dino", email: null, licence: { source: "trial", active: true } });
+    await call("GET", "/api/teacher/me", undefined, "dinoteacher");
+    expect(db.prepare("SELECT count(*) AS n FROM teachers").get()).toEqual({ n: 1 });
+    expect((await call("GET", "/api/teacher/me", undefined, "dinoadmin")).body.admin).toBe(true);
+  });
+
+  it("resets a forgotten password by email, once, and signs out everywhere", async () => {
+    const token = await signup();
+    const unknown = await call("POST", "/api/teacher/forgot", { email: "nobody@school.test" });
+    const known = await call("POST", "/api/teacher/forgot", { email: "kim@school.test" });
+    expect(unknown.body).toEqual(known.body); // the reply never says whether the address has an account
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mails).toHaveLength(1);
+    const link = /https:\/\/shop\.test\/\?reset=(\S+)/.exec(mails[0]!.text);
+    expect(link).toBeTruthy();
+    expect((await call("POST", "/api/teacher/reset", { token: link![1], password: "new password 1" })).status).toBe(200);
+    expect((await call("POST", "/api/teacher/reset", { token: link![1], password: "new password 2" })).status).toBe(400);
+    expect((await call("GET", "/api/teacher/me", undefined, token)).status).toBe(401);
+    expect((await call("POST", "/api/teacher/signin", { email: "kim@school.test", password: "new password 1" })).status).toBe(200);
+  });
+});
+
+describe("licences", () => {
+  it("stops class games and new classes when the trial ends, and keeps the data visible", async () => {
+    const token = await signup();
+    const cls = await call("POST", "/api/classes", { name: "10D", settings: null }, token);
+    expect(cls.status).toBe(201);
+    expect((await call("POST", "/api/sessions", { settings: SETTINGS }, token)).status).toBe(201);
+    days(31);
+    const me = await call("GET", "/api/teacher/me", undefined, token);
+    expect(me.body.licence).toMatchObject({ active: false, source: "trial" });
+    const refused = await call("POST", "/api/sessions", { settings: SETTINGS }, token);
+    expect(refused.status).toBe(402);
+    expect(refused.body.error).toMatch(/free trial has ended/);
+    expect((await call("POST", "/api/classes", { name: "11A" }, token)).status).toBe(402);
+    const list = await call("GET", "/api/classes", undefined, token);
+    expect(list.body.classes).toEqual([expect.objectContaining({ name: "10D", tracking: false })]);
+    expect((await call("GET", `/api/class/${cls.body.code}`)).body).toMatchObject({ open: false, tracking: false });
+    expect((await call("POST", `/api/class/${cls.body.code}/join`, { name: "Ana" })).status).toBe(410);
+  });
+
+  it("lets the admin make codes that teachers redeem once", async () => {
+    const kim = await signup();
+    expect((await call("POST", "/api/admin/codes", { count: 1 }, kim)).status).toBe(403);
+    const boss = await signup("boss@school.test", "Boss");
+    const made = await call("POST", "/api/admin/codes", { count: 2, days: 365, note: "Trial school" }, boss);
+    expect(made.status).toBe(201);
+    expect(made.body.codes).toHaveLength(2);
+    expect(made.body.codes[0]).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+    days(10); // 20 days of trial left: the code's year comes after them
+    const r = await call("POST", "/api/teacher/redeem", { code: made.body.codes[0].toLowerCase().replace(/-/g, " ") }, kim);
+    expect(r.status).toBe(200);
+    expect(r.body.licence).toMatchObject({ active: true, source: "code", until: "2028-01-02T09:00:00.000Z" });
+    expect((await call("POST", "/api/teacher/redeem", { code: made.body.codes[0] }, kim)).status).toBe(409);
+    const other = await signup("lee@school.test", "Lee");
+    expect((await call("POST", "/api/teacher/redeem", { code: made.body.codes[0] }, other)).status).toBe(410);
+    expect((await call("POST", "/api/teacher/redeem", { code: "AAAA-BBBB-CCCC" }, other)).status).toBe(404);
+
+    const list = await call("GET", "/api/admin/codes", undefined, boss);
+    expect(list.body.codes.find((c: { code: string }) => c.code === made.body.codes[0])).toMatchObject({ uses: 1, usedBy: "kim@school.test", note: "Trial school" });
+    const second = list.body.codes.find((c: { code: string }) => c.code === made.body.codes[1]);
+    expect((await call("POST", `/api/admin/codes/${second.id}/revoke`, undefined, boss)).status).toBe(200);
+    expect((await call("POST", "/api/teacher/redeem", { code: made.body.codes[1] }, other)).status).toBe(404);
+    const teachers = await call("GET", "/api/admin/teachers", undefined, boss);
+    expect(teachers.body.teachers).toHaveLength(3);
+  });
+
+  it("grants a teacher licence from Paddle's signed webhook, until the paid year ends", async () => {
+    let kim = await signup();
+    const me = (await call("GET", "/api/teacher/me", undefined, kim)).body;
+    const checkout = await call("POST", "/api/billing/checkout", { plan: "teacher" }, kim);
+    expect(checkout.body).toEqual({ priceId: "pri_teacher", email: "kim@school.test", customData: { teacher_id: me.id, plan: "teacher" } });
+
+    const data = {
+      id: "sub_01",
+      status: "active",
+      customer_id: "ctm_01",
+      custom_data: checkout.body.customData,
+      items: [{ price: { id: "pri_teacher" } }],
+      current_billing_period: { starts_at: "2026-12-03T09:00:00Z", ends_at: "2027-12-03T09:00:00Z" },
+      scheduled_change: null,
+    };
+    expect((await paddle(subEvent("subscription.created", data), "wrong secret")).status).toBe(401);
+    const ev = subEvent("subscription.created", data);
+    expect((await paddle(ev)).body).toMatchObject({ result: "created" });
+    expect((await paddle(ev)).body).toMatchObject({ duplicate: true });
+    let licence = (await call("GET", "/api/teacher/me", undefined, kim)).body.licence;
+    expect(licence).toMatchObject({ active: true, source: "teacher", until: "2027-12-03T09:00:00.000Z", renews: true });
+
+    // Cancelled at the end of the year: still licensed until then, then not.
+    await paddle(subEvent("subscription.updated", { ...data, scheduled_change: { action: "cancel", effective_at: "2027-12-03T09:00:00Z" } }));
+    licence = (await call("GET", "/api/teacher/me", undefined, kim)).body.licence;
+    expect(licence).toMatchObject({ active: true, renews: false });
+    days(366);
+    kim = (await call("POST", "/api/teacher/signin", { email: "kim@school.test", password: "correct horse" })).body.token;
+    await paddle(subEvent("subscription.canceled", { ...data, status: "canceled", canceled_at: "2027-12-03T09:00:00Z", current_billing_period: null }));
+    licence = (await call("GET", "/api/teacher/me", undefined, kim)).body.licence;
+    expect(licence).toMatchObject({ active: false, source: "teacher", viewUntil: "2028-12-02T09:00:00.000Z" });
+
+    const portal = await call("POST", "/api/billing/portal", undefined, kim);
+    expect(portal.body.url).toBe("https://portal.example/abc");
+    expect(portalCalls[0]!.url).toBe("https://sandbox-api.paddle.com/customers/ctm_01/portal-sessions");
+  });
+
+  it("makes a school licence that other teachers join with its code", async () => {
+    const kim = await signup();
+    const lee = await signup("lee@school.test", "Lee");
+    const kimId = (await call("GET", "/api/teacher/me", undefined, kim)).body.id;
+    expect((await call("POST", "/api/billing/checkout", { plan: "school" }, kim)).status).toBe(400);
+    const checkout = await call("POST", "/api/billing/checkout", { plan: "school", schoolName: "Hill School" }, kim);
+    expect(checkout.body.customData).toEqual({ teacher_id: kimId, plan: "school", school_name: "Hill School" });
+    await paddle(
+      subEvent("subscription.created", {
+        id: "sub_school",
+        status: "active",
+        customer_id: "ctm_02",
+        custom_data: checkout.body.customData,
+        items: [{ price: { id: "pri_school" } }],
+        current_billing_period: { starts_at: "2026-12-03T09:00:00Z", ends_at: "2027-12-03T09:00:00Z" },
+      }),
+    );
+    const me = (await call("GET", "/api/teacher/me", undefined, kim)).body;
+    expect(me.licence).toMatchObject({ active: true, source: "school" });
+    expect(me.school).toMatchObject({ name: "Hill School", owner: true, code: expect.stringMatching(/^SCH-[A-Z2-9]{6}$/) });
+
+    days(40); // Lee's trial is over
+    expect((await call("GET", "/api/teacher/me", undefined, lee)).body.licence.active).toBe(false);
+    const joined = await call("POST", "/api/teacher/school", { code: me.school.code.toLowerCase() }, lee);
+    expect(joined.body).toMatchObject({ licence: { active: true, source: "school" }, school: { name: "Hill School", owner: false, code: null } });
+    const owner = (await call("GET", "/api/teacher/me", undefined, kim)).body;
+    expect(owner.school.members.map((m: { email: string }) => m.email).sort()).toEqual(["kim@school.test", "lee@school.test"]);
+    const leeId = joined.body.id;
+    expect((await call("POST", `/api/teacher/school/members/${leeId}/remove`, undefined, lee)).status).toBe(403);
+    expect((await call("POST", `/api/teacher/school/members/${leeId}/remove`, undefined, kim)).status).toBe(200);
+    expect((await call("GET", "/api/teacher/me", undefined, lee)).body.licence.active).toBe(false);
+    expect((await call("POST", "/api/teacher/school", { leave: true }, kim)).status).toBe(409);
+  });
+
+  it("works the licence out from its sources", () => {
+    const now = Date.parse("2026-12-03T00:00:00Z");
+    const base = { trialEndsAt: "2026-11-01T00:00:00.000Z", codeEnd: null, subs: [], school: null };
+    expect(computeLicence(base, now)).toMatchObject({ active: false, source: "trial", viewUntil: "2027-11-01T00:00:00.000Z" });
+    // A renewal webhook a day late doesn't switch a paying teacher off.
+    const sub = { plan: "teacher", status: "active", paid_until: "2026-12-02T00:00:00.000Z", cancel_at: null };
+    expect(computeLicence({ ...base, subs: [sub] }, now)).toMatchObject({ active: true, source: "teacher" });
+    expect(computeLicence({ ...base, subs: [{ ...sub, status: "past_due", paid_until: "2026-11-20T00:00:00.000Z" }] }, now).active).toBe(false);
+    expect(computeLicence({ ...base, codeEnd: "2027-01-01T00:00:00.000Z" }, now)).toMatchObject({ active: true, source: "code" });
+  });
+
+  it("checks Paddle signatures", () => {
+    const raw = Buffer.from('{"a":1}');
+    const ts = 1_700_000_000;
+    const h1 = createHmac("sha256", "s").update(`${ts}:{"a":1}`).digest("hex");
+    expect(verifyPaddleSignature(`ts=${ts};h1=${h1}`, raw, "s", ts * 1000)).toBe(true);
+    expect(verifyPaddleSignature(`ts=${ts};h1=${h1}`, raw, "s", (ts + 3600) * 1000)).toBe(false); // too old: a replay
+    expect(verifyPaddleSignature(`ts=${ts};h1=00${h1.slice(2)}`, raw, "s", ts * 1000)).toBe(false);
+    expect(verifyPaddleSignature(`ts=${ts};h1=${h1}`, raw, "", ts * 1000)).toBe(false);
+  });
+});
+
+describe("classes", () => {
+  const G1 = "00000000-0000-4000-8000-000000000001";
+
+  it("pupils join with the code and the teacher tracks every game", async () => {
+    const kim = await signup();
+    const cls = (await call("POST", "/api/classes", { name: " 10D  materials ", settings: SETTINGS }, kim)).body;
+    expect(cls).toMatchObject({ name: "10D materials", code: expect.stringMatching(/^[A-HJ-NP-Z2-9]{6}$/), joining: true, tracking: true, settings: SETTINGS });
+    expect((await call("GET", `/api/class/${cls.code}`)).body).toMatchObject({ name: "10D materials", teacher: "Kim L.", open: true, settings: SETTINGS });
+
+    const ana = (await call("POST", `/api/class/${cls.code}/join`, { name: "Ana" })).body;
+    const sam = (await call("POST", `/api/class/${cls.code}/join`, {}, "sam")).body;
+    expect(sam.name).toBe("Sam T.");
+    expect((await call("POST", `/api/class/${cls.code}/join`, {}, "sam")).body.pupilId).toBe(sam.pupilId);
+
+    const play = (p: { pupilId: string; pupilToken: string }, progress: object) =>
+      call("POST", `/api/class/${cls.code}/pupils/${p.pupilId}/plays/${G1}`, { settings: SETTINGS, ...progress }, p.pupilToken);
+    expect((await play(ana, { money: 0, served: 0, full: 0, finished: false })).status).toBe(200);
+    clock += 60_000;
+    expect((await play(ana, { money: 125, served: 3, full: 2, finished: true })).status).toBe(200);
+    expect((await play({ ...ana, pupilToken: sam.pupilToken }, { money: 125, served: 3, full: 2, finished: true })).status).toBe(401);
+
+    const detail = await call("GET", `/api/classes/${cls.id}`, undefined, kim);
+    expect(detail.body.pupils).toEqual([
+      expect.objectContaining({ name: "Ana", games: 1, served: 3, full: 2, bestDay: 125, dino: false }),
+      expect.objectContaining({ name: "Sam T.", games: 0, served: 0, bestDay: null, dino: true }),
+    ]);
+    const other = await signup("lee@school.test", "Lee");
+    expect((await call("GET", `/api/classes/${cls.id}`, undefined, other)).status).toBe(404);
+
+    // Manage pupils: rename, remove (their device's place stops working), stop joining, new code.
+    expect((await call("POST", `/api/classes/${cls.id}/pupils/${ana.pupilId}`, { name: "Ana B" }, kim)).body.name).toBe("Ana B");
+    const games = await call("GET", `/api/classes/${cls.id}/pupils/${ana.pupilId}`, undefined, kim);
+    expect(games.body.games).toEqual([expect.objectContaining({ money: 125, finished: true, settings: SETTINGS })]);
+    expect((await call("DELETE", `/api/classes/${cls.id}/pupils/${sam.pupilId}`, undefined, kim)).status).toBe(204);
+    expect((await call("GET", `/api/class/${cls.code}/pupils/${sam.pupilId}`, undefined, sam.pupilToken)).status).toBe(401);
+    await call("POST", `/api/classes/${cls.id}`, { joining: false }, kim);
+    expect((await call("POST", `/api/class/${cls.code}/join`, { name: "Late" })).status).toBe(410);
+    const renewed = await call("POST", `/api/classes/${cls.id}/code`, undefined, kim);
+    expect(renewed.body.code).not.toBe(cls.code);
+    expect((await call("GET", `/api/class/${cls.code}`)).status).toBe(404);
+
+    // Licence ends: games stop being recorded, the data stays for 12 months, then it's deleted.
+    days(31);
+    expect((await call("GET", `/api/class/${renewed.body.code}/pupils/${ana.pupilId}`, undefined, ana.pupilToken)).body.class.tracking).toBe(false);
+    expect((await call("POST", `/api/classes/${cls.id}/pupils/${ana.pupilId}`, { name: "X" }, kim)).status).toBe(402);
+    expect((await call("GET", `/api/classes/${cls.id}`, undefined, kim)).status).toBe(200);
+    days(366);
+    const back = (await call("POST", "/api/teacher/signin", { email: "kim@school.test", password: "correct horse" })).body.token;
+    expect((await call("GET", `/api/classes/${cls.id}`, undefined, back)).status).toBe(410);
+  });
+});
+
+describe("upgrading an existing database", () => {
+  it("gives each DINO teacher who started a class game a teacher row and a trial", () => {
+    // A database at schema version 2 (before teachers), with two class games by one DINO teacher.
+    const file = `${process.env.TMPDIR ?? "/tmp"}/ms-upgrade-${process.pid}-${Date.now()}.db`;
+    const seed = new DatabaseSync(file);
+    seed.exec(`CREATE TABLE flags (id TEXT PRIMARY KEY, at TEXT NOT NULL, job_id TEXT NOT NULL, mat_id TEXT NOT NULL, prop_id TEXT NOT NULL,
+      outcome TEXT NOT NULL, content_version TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', game_id TEXT, checked_at TEXT);
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, owner_sub TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+        settings TEXT NOT NULL, created_at TEXT NOT NULL, closes_at TEXT NOT NULL, closed_at TEXT);
+      INSERT INTO sessions VALUES ('s1', 'ABCDEF', 'dino-t1', '', '{}', '2026-12-02T10:00:00.000Z', '2026-12-02T13:00:00.000Z', NULL);
+      INSERT INTO sessions VALUES ('s2', 'ABCDEG', 'dino-t1', '', '{}', '2026-12-02T11:00:00.000Z', '2026-12-02T14:00:00.000Z', NULL);
+      PRAGMA user_version = 2;`);
+    seed.close();
+    const up = openDb(file);
+    const t = up.prepare("SELECT id, dino_sub, created_at, trial_ends_at FROM teachers").all() as { id: string; dino_sub: string; created_at: string; trial_ends_at: string }[];
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ dino_sub: "dino-t1", created_at: "2026-12-02T10:00:00.000Z" });
+    expect(Date.parse(t[0]!.trial_ends_at)).toBeGreaterThan(Date.now() + 29 * DAY);
+    expect(up.prepare("SELECT DISTINCT owner_sub FROM sessions").all()).toEqual([{ owner_sub: t[0]!.id }]);
+    up.close();
+  });
+});

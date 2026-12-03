@@ -1,0 +1,486 @@
+// Teacher accounts and licences (docs/SUBSCRIPTIONS.md).
+//
+// A teacher is either a DINO teacher (signed in with DINO; a row is made on first sight) or has an
+// email and password here. Every teacher gets a free trial from their first sign-in. After it they
+// are licensed by a code Leroy issues, their own yearly subscription, or their school's. When the
+// licence ends they can still see their data for VIEW_DAYS, but cannot start class games or track
+// pupils; after that their classes are deleted.
+//
+//   POST /api/teacher/signup      {email, password, name}      -> {token, me}
+//   POST /api/teacher/signin      {email, password}            -> {token, me}
+//   POST /api/teacher/signout     (Bearer ms_ token)
+//   POST /api/teacher/forgot      {email}                      -> always the same reply
+//   POST /api/teacher/reset       {token, password}
+//   GET  /api/teacher/me          the teacher, their licence and their school
+//   POST /api/teacher/redeem      {code}                       a licence code
+//   POST /api/teacher/school      {code} joins a school licence, {leave: true} leaves it
+//   POST /api/teacher/school/members/<id>/remove               the school's buyer removes a teacher
+//   GET  /api/admin/codes, POST /api/admin/codes {count, days, uses, note, redeemBy}
+//   POST /api/admin/codes/<id>/revoke
+//   GET  /api/admin/teachers                                  every teacher and their licence
+import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+
+const scryptAsync = promisify(scrypt);
+export const TRIAL_DAYS = 30;
+export const VIEW_DAYS = 365; // data stays visible this long after a licence ends
+export const TOKEN_DAYS = 60; // a sign-in lasts this long after it was last used
+export const RESET_MINUTES = 60;
+export const GRACE_DAYS = 3; // a subscription stays active this long past its period, while the renewal comes through
+export const MIN_PASSWORD = 8;
+const DAY = 86_400_000;
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no I, O, 0 or 1
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+const ID = /^[0-9a-f-]{32,36}$/;
+
+export const hashToken = (s) => createHash("sha256").update(s).digest("hex");
+const iso = (ms) => new Date(ms).toISOString();
+const later = (...dates) => dates.filter(Boolean).sort().at(-1) ?? null;
+
+export function randomCode(length) {
+  let s = "";
+  for (let i = 0; i < length; i++) s += ALPHABET[randomInt(ALPHABET.length)];
+  return s;
+}
+
+/** Licence codes look like "K7QM-2XPA-9HTR"; teachers may type them any way. */
+export function normaliseLicenceCode(raw) {
+  const c = String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return new RegExp(`^[${ALPHABET}]{12}$`).test(c) ? c : null;
+}
+export const formatLicenceCode = (c) => `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`;
+
+/** School codes look like "SCH-K7QM2X"; the prefix is optional when typed. */
+export function normaliseSchoolCode(raw) {
+  const c = String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^SCH/, "");
+  return new RegExp(`^[${ALPHABET}]{6}$`).test(c) ? c : null;
+}
+
+export function cleanEmail(raw) {
+  const e = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return EMAIL.test(e) && e.length <= 254 ? e : null;
+}
+
+export async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const key = await scryptAsync(password.normalize("NFC"), salt, 64);
+  return `scrypt$${salt.toString("base64")}$${key.toString("base64")}`;
+}
+
+export async function checkPassword(password, stored) {
+  const [kind, salt, key] = String(stored ?? "").split("$");
+  if (kind !== "scrypt" || !salt || !key) return false;
+  const want = Buffer.from(key, "base64");
+  const got = await scryptAsync(String(password).normalize("NFC"), Buffer.from(salt, "base64"), want.length);
+  return timingSafeEqual(want, got);
+}
+
+export function passwordProblem(p) {
+  if (typeof p !== "string" || p.length < MIN_PASSWORD) return `Use a password of at least ${MIN_PASSWORD} characters.`;
+  if (p.length > 200) return "That password is too long.";
+  return null;
+}
+
+/** When a subscription's licence ends: its paid period, or earlier if it was cancelled or paused. */
+export function subscriptionUntil(sub) {
+  if (!sub.paid_until) return sub.status === "active" || sub.status === "trialing" ? null : sub.cancel_at;
+  if (["active", "trialing", "past_due"].includes(sub.status)) return sub.paid_until;
+  return sub.cancel_at && sub.cancel_at < sub.paid_until ? sub.cancel_at : sub.paid_until;
+}
+
+/**
+ * A teacher's licence from its sources. `subs` are the teacher's own subscriptions and their
+ * school's; `codeEnd` is the latest end of a code they redeemed.
+ */
+export function computeLicence({ trialEndsAt, codeEnd, subs, school }, nowMs) {
+  const sources = [{ source: "trial", until: trialEndsAt }];
+  if (codeEnd) sources.push({ source: "code", until: codeEnd });
+  for (const s of subs) {
+    const until = subscriptionUntil(s);
+    if (!until) continue;
+    const graceful = ["active", "trialing", "past_due"].includes(s.status) ? iso(Date.parse(until) + GRACE_DAYS * DAY) : until;
+    sources.push({ source: s.plan === "school" ? "school" : "teacher", until, activeUntil: graceful, renews: ["active", "trialing", "past_due"].includes(s.status) && !s.cancel_at, status: s.status });
+  }
+  const now = iso(nowMs);
+  const live = sources.filter((s) => (s.activeUntil ?? s.until) > now);
+  // A paid licence is shown before a code, and a code before the trial, when several are live.
+  const order = { teacher: 3, school: 3, code: 2, trial: 1 };
+  const pick = live.length
+    ? live.sort((a, b) => order[b.source] - order[a.source] || b.until.localeCompare(a.until))[0]
+    : sources.sort((a, b) => b.until.localeCompare(a.until))[0];
+  const until = live.length ? later(...live.map((s) => s.until)) : pick.until;
+  return {
+    active: live.length > 0,
+    source: pick.source,
+    until,
+    renews: Boolean(pick.renews),
+    trialEndsAt,
+    school: school ? { name: school.name } : null,
+    /** After the licence ends, data can still be seen until this date. */
+    viewUntil: iso(Date.parse(until) + VIEW_DAYS * DAY),
+  };
+}
+
+/** `h`: send, readBody, dinoUser, limited, now, address, mailer, appOrigin, adminEmails, trialDays. */
+export function createAccounts(db, h) {
+  const q = {
+    byId: db.prepare("SELECT * FROM teachers WHERE id = ?"),
+    byEmail: db.prepare("SELECT * FROM teachers WHERE email = ?"),
+    byDino: db.prepare("SELECT * FROM teachers WHERE dino_sub = ?"),
+    insert: db.prepare(
+      `INSERT INTO teachers (id, email, password_hash, dino_sub, name, created_at, trial_ends_at, last_seen_at)
+       VALUES (:id, :email, :passwordHash, :dinoSub, :name, :createdAt, :trialEndsAt, :createdAt)`,
+    ),
+    seen: db.prepare("UPDATE teachers SET last_seen_at = ?, name = CASE WHEN ? <> '' THEN ? ELSE name END WHERE id = ?"),
+    setPassword: db.prepare("UPDATE teachers SET password_hash = ? WHERE id = ?"),
+    setSchool: db.prepare("UPDATE teachers SET school_id = ? WHERE id = ?"),
+    insertToken: db.prepare("INSERT INTO auth_tokens (token_hash, teacher_id, created_at, expires_at) VALUES (?, ?, ?, ?)"),
+    token: db.prepare("SELECT * FROM auth_tokens WHERE token_hash = ? AND expires_at > ?"),
+    extendToken: db.prepare("UPDATE auth_tokens SET expires_at = ? WHERE token_hash = ?"),
+    dropToken: db.prepare("DELETE FROM auth_tokens WHERE token_hash = ?"),
+    dropTokens: db.prepare("DELETE FROM auth_tokens WHERE teacher_id = ?"),
+    oldTokens: db.prepare("DELETE FROM auth_tokens WHERE expires_at < ?"),
+    insertReset: db.prepare("INSERT INTO reset_tokens (token_hash, teacher_id, address, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"),
+    reset: db.prepare("SELECT * FROM reset_tokens WHERE token_hash = ?"),
+    useReset: db.prepare("UPDATE reset_tokens SET used_at = ? WHERE teacher_id = ? AND used_at IS NULL"),
+    oldResets: db.prepare("DELETE FROM reset_tokens WHERE created_at < ?"),
+    codeEnd: db.prepare("SELECT max(ends_at) AS e FROM code_redemptions WHERE teacher_id = ?"),
+    subsOf: db.prepare("SELECT * FROM subscriptions WHERE teacher_id = ? AND plan = 'teacher'"),
+    schoolSubs: db.prepare("SELECT * FROM subscriptions WHERE school_id = ? AND plan = 'school'"),
+    school: db.prepare("SELECT * FROM schools WHERE id = ?"),
+    schoolByCode: db.prepare("SELECT * FROM schools WHERE join_code = ?"),
+    members: db.prepare("SELECT id, name, email, created_at AS createdAt FROM teachers WHERE school_id = ? ORDER BY name, email"),
+    codeByCode: db.prepare("SELECT * FROM codes WHERE code = ?"),
+    uses: db.prepare("SELECT count(*) AS n FROM code_redemptions WHERE code_id = ?"),
+    redeemed: db.prepare("SELECT 1 FROM code_redemptions WHERE code_id = ? AND teacher_id = ?"),
+    redeem: db.prepare("INSERT INTO code_redemptions (code_id, teacher_id, at, ends_at) VALUES (?, ?, ?, ?)"),
+    insertCode: db.prepare(
+      `INSERT INTO codes (id, code, days, max_uses, note, redeem_by, created_at, created_by)
+       VALUES (:id, :code, :days, :maxUses, :note, :redeemBy, :createdAt, :createdBy)`,
+    ),
+    codes: db.prepare(
+      `SELECT c.*, (SELECT count(*) FROM code_redemptions r WHERE r.code_id = c.id) AS uses,
+              (SELECT group_concat(coalesce(nullif(t.email, ''), nullif(t.name, ''), 'DINO teacher'), ', ')
+                 FROM code_redemptions r JOIN teachers t ON t.id = r.teacher_id WHERE r.code_id = c.id) AS used_by
+       FROM codes c ORDER BY c.created_at DESC LIMIT 1000`,
+    ),
+    revoke: db.prepare("UPDATE codes SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"),
+    allTeachers: db.prepare("SELECT * FROM teachers ORDER BY created_at DESC LIMIT 2000"),
+  };
+
+  const nowMs = () => h.now().getTime();
+  const nowIso = () => h.now().toISOString();
+  const trialDays = h.trialDays ?? TRIAL_DAYS;
+  const adminEmails = new Set((h.adminEmails ?? []).map((e) => e.toLowerCase()));
+
+  function licenceOf(t) {
+    const school = t.school_id ? q.school.get(t.school_id) : null;
+    const subs = [...q.subsOf.all(t.id), ...(school ? q.schoolSubs.all(school.id) : [])];
+    return computeLicence({ trialEndsAt: t.trial_ends_at, codeEnd: q.codeEnd.get(t.id).e, subs, school }, nowMs());
+  }
+
+  function newTeacher({ email = null, passwordHash = null, dinoSub = null, name = "" }) {
+    const createdAt = nowIso();
+    const row = { id: randomUUID(), email, passwordHash, dinoSub, name, createdAt, trialEndsAt: iso(nowMs() + trialDays * DAY) };
+    q.insert.run(row);
+    return q.byId.get(row.id);
+  }
+
+  function issueToken(teacherId) {
+    const token = `ms_${randomBytes(32).toString("base64url")}`;
+    q.insertToken.run(hashToken(token), teacherId, nowIso(), iso(nowMs() + TOKEN_DAYS * DAY));
+    return token;
+  }
+
+  /**
+   * The teacher behind a request: a Material-Shop token ("ms_…"), or a DINO teacher's token (their
+   * row is made on first sight, which starts their trial). Returns { row, admin, via } or null.
+   */
+  async function teacher(req) {
+    const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
+    if (!m) return null;
+    if (m[1].startsWith("ms_")) {
+      const tok = q.token.get(hashToken(m[1]), nowIso());
+      const row = tok ? q.byId.get(tok.teacher_id) : null;
+      if (!row) return null;
+      // Rolling: each day it is used, the sign-in lasts another TOKEN_DAYS.
+      if (Date.parse(tok.expires_at) - nowMs() < (TOKEN_DAYS - 1) * DAY) {
+        q.extendToken.run(iso(nowMs() + TOKEN_DAYS * DAY), tok.token_hash);
+        q.seen.run(nowIso(), "", "", row.id);
+      }
+      return { row, admin: Boolean(row.email && adminEmails.has(row.email)), via: "email", token: m[1] };
+    }
+    const u = await h.dinoUser(req);
+    if (!u?.staff) return null;
+    let row = q.byDino.get(u.sub);
+    if (!row) {
+      try {
+        row = newTeacher({ dinoSub: u.sub, name: u.name });
+      } catch (e) {
+        if (!/UNIQUE/.test(String(e))) throw e;
+        row = q.byDino.get(u.sub); // two first requests at once
+      }
+    } else if (!row.last_seen_at || nowMs() - Date.parse(row.last_seen_at) > 3_600_000) {
+      q.seen.run(nowIso(), u.name, u.name, row.id);
+    }
+    return { row, admin: Boolean(u.admin), via: "dino" };
+  }
+
+  function me(t) {
+    const { row } = t;
+    const licence = licenceOf(row);
+    const school = row.school_id ? q.school.get(row.school_id) : null;
+    const owner = school && school.owner_id === row.id;
+    return {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      via: t.via,
+      admin: t.admin,
+      createdAt: row.created_at,
+      licence,
+      school: school
+        ? { name: school.name, owner, code: owner ? `SCH-${school.join_code}` : null, members: owner ? q.members.all(school.id).map((r) => ({ ...r })) : undefined }
+        : null,
+    };
+  }
+
+  /** Throws a 401 when the request has no teacher. */
+  async function requireTeacher(req) {
+    const t = await teacher(req);
+    if (!t) throw Object.assign(new Error("Sign in as a teacher."), { status: 401 });
+    return t;
+  }
+
+  /** Throws a 402 unless the teacher's licence is live (trial, code or paid). */
+  function requireLicence(t, doing = "do that") {
+    const licence = licenceOf(t.row);
+    if (!licence.active) {
+      const what = licence.source === "trial" ? "Your free trial has ended" : "Your licence has ended";
+      throw Object.assign(new Error(`${what}, so you can't ${doing}. Subscribe, or enter a licence code, in Your account.`), { status: 402 });
+    }
+    return licence;
+  }
+
+  /** True while a teacher's data may still be seen: a live licence, or one that ended less than VIEW_DAYS ago. */
+  function canView(row) {
+    return Date.parse(licenceOf(row).viewUntil) > nowMs();
+  }
+
+  async function sendReset(row, address) {
+    const token = randomBytes(32).toString("base64url");
+    q.insertReset.run(hashToken(token), row?.id ?? null, address, nowIso(), iso(nowMs() + RESET_MINUTES * 60_000));
+    if (!row) return; // unknown address: a row (for the limit), no email
+    const link = `${h.appOrigin}/?reset=${token}`;
+    try {
+      await h.mailer.send({
+        to: row.email,
+        subject: "Reset your Materials Shop password",
+        text: `Someone asked to reset the password for your Materials Shop teacher account.\n\nTo choose a new password, open this link within ${RESET_MINUTES} minutes:\n${link}\n\nIf it wasn't you, ignore this email; your password stays the same.\n`,
+      });
+    } catch (e) {
+      console.error(`[email] reset for teacher ${row.id} not sent: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  async function handle(req, res, path) {
+    const { send, readBody } = h;
+    const address = h.address(req);
+
+    if (path === "/api/teacher/signup" && req.method === "POST") {
+      if (h.limited(`signup:${address}`, 10)) return send(res, 429, { error: "Too many new accounts from here. Try again later." });
+      const body = await readBody(req);
+      const email = cleanEmail(body?.email);
+      if (!email) return send(res, 400, { error: "Type your email address." });
+      const problem = passwordProblem(body?.password);
+      if (problem) return send(res, 400, { error: problem });
+      const name = typeof body?.name === "string" ? body.name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+      if (!name) return send(res, 400, { error: "Type your name." });
+      if (q.byEmail.get(email)) return send(res, 409, { error: "There's already an account with that email. Sign in, or reset your password." });
+      const row = newTeacher({ email, passwordHash: await hashPassword(body.password), name });
+      const t = { row, admin: adminEmails.has(email), via: "email" };
+      return send(res, 201, { token: issueToken(row.id), me: me(t) });
+    }
+
+    if (path === "/api/teacher/signin" && req.method === "POST") {
+      const body = await readBody(req);
+      const email = cleanEmail(body?.email);
+      if (h.limited(`signin:${address}`, 30) || (email && h.limited(`signin:${email}`, 10))) return send(res, 429, { error: "Too many tries. Wait a while, or reset your password." });
+      const row = email ? q.byEmail.get(email) : null;
+      const ok = row?.password_hash ? await checkPassword(body?.password ?? "", row.password_hash) : (await hashPassword("x"), false);
+      if (!ok) return send(res, 401, { error: "That email and password don't match." });
+      q.seen.run(nowIso(), "", "", row.id);
+      return send(res, 200, { token: issueToken(row.id), me: me({ row, admin: adminEmails.has(email), via: "email" }) });
+    }
+
+    if (path === "/api/teacher/signout" && req.method === "POST") {
+      const m = /^Bearer (ms_.+)$/.exec(req.headers.authorization ?? "");
+      if (m) q.dropToken.run(hashToken(m[1]));
+      return send(res, 204);
+    }
+
+    if (path === "/api/teacher/forgot" && req.method === "POST") {
+      const body = await readBody(req);
+      const email = cleanEmail(body?.email);
+      const reply = { message: "If there's a teacher account with that email, we've sent it a link to reset the password. Check your junk folder too." };
+      if (!email) return send(res, 400, { error: "Type your email address." });
+      if (h.limited(`forgot:${address}`, 10) || h.limited(`forgot:${email}`, 3)) return send(res, 200, reply);
+      void sendReset(q.byEmail.get(email) ?? null, address); // not awaited: the reply's timing tells nothing
+      return send(res, 200, reply);
+    }
+
+    if (path === "/api/teacher/reset" && req.method === "POST") {
+      if (h.limited(`reset:${address}`, 20)) return send(res, 429, { error: "Too many tries. Try again later." });
+      const body = await readBody(req);
+      const problem = passwordProblem(body?.password);
+      if (problem) return send(res, 400, { error: problem });
+      const r = typeof body?.token === "string" ? q.reset.get(hashToken(body.token)) : null;
+      if (!r || !r.teacher_id || r.used_at || r.expires_at < nowIso()) return send(res, 400, { error: "That reset link has expired or been used. Ask for a new one." });
+      const hashed = await hashPassword(body.password);
+      db.exec("BEGIN");
+      try {
+        q.setPassword.run(hashed, r.teacher_id);
+        q.useReset.run(nowIso(), r.teacher_id);
+        q.dropTokens.run(r.teacher_id);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      return send(res, 200, { ok: true });
+    }
+
+    if (path === "/api/teacher/me" && req.method === "GET") {
+      const t = await requireTeacher(req);
+      return send(res, 200, me(t));
+    }
+
+    if (path === "/api/teacher/redeem" && req.method === "POST") {
+      const t = await requireTeacher(req);
+      if (h.limited(`redeem:${t.row.id}`, 10)) return send(res, 429, { error: "Too many tries. Try again later." });
+      const body = await readBody(req);
+      const code = normaliseLicenceCode(body?.code);
+      const c = code ? q.codeByCode.get(code) : null;
+      if (!c || c.revoked_at) return send(res, 404, { error: "That code isn't right. Check it and try again." });
+      if (c.redeem_by && c.redeem_by < nowIso()) return send(res, 410, { error: "That code has expired." });
+      if (q.redeemed.get(c.id, t.row.id)) return send(res, 409, { error: "You've already used that code." });
+      if (q.uses.get(c.id).n >= c.max_uses) return send(res, 410, { error: "That code has already been used." });
+      // A code adds its days after the trial or an earlier code, so nothing is lost by redeeming early.
+      const from = later(nowIso(), t.row.trial_ends_at, q.codeEnd.get(t.row.id).e);
+      q.redeem.run(c.id, t.row.id, nowIso(), iso(Date.parse(from) + c.days * DAY));
+      return send(res, 200, me(t));
+    }
+
+    if (path === "/api/teacher/school" && req.method === "POST") {
+      const t = await requireTeacher(req);
+      const body = await readBody(req);
+      if (body?.leave === true) {
+        const s = t.row.school_id ? q.school.get(t.row.school_id) : null;
+        if (s && s.owner_id === t.row.id) return send(res, 409, { error: "You bought this school licence, so you can't leave it. Cancel it in Manage subscription." });
+        q.setSchool.run(null, t.row.id);
+        return send(res, 200, me({ ...t, row: q.byId.get(t.row.id) }));
+      }
+      if (h.limited(`school:${t.row.id}`, 10)) return send(res, 429, { error: "Too many tries. Try again later." });
+      const code = normaliseSchoolCode(body?.code);
+      const s = code ? q.schoolByCode.get(code) : null;
+      if (!s) return send(res, 404, { error: "There's no school licence with that code. Check it with whoever bought it." });
+      q.setSchool.run(s.id, t.row.id);
+      return send(res, 200, me({ ...t, row: q.byId.get(t.row.id) }));
+    }
+
+    const rm = /^\/api\/teacher\/school\/members\/([0-9a-f-]{32,36})\/remove$/.exec(path);
+    if (rm && req.method === "POST") {
+      const t = await requireTeacher(req);
+      const s = t.row.school_id ? q.school.get(t.row.school_id) : null;
+      if (!s || s.owner_id !== t.row.id) return send(res, 403, { error: "Only the teacher who bought the school licence can remove teachers." });
+      const member = q.byId.get(rm[1]);
+      if (!member || member.school_id !== s.id || member.id === t.row.id) return send(res, 404, { error: "No such teacher in your school." });
+      q.setSchool.run(null, member.id);
+      return send(res, 200, me(t));
+    }
+
+    if (path.startsWith("/api/admin/")) {
+      const t = await requireTeacher(req);
+      if (!t.admin) return send(res, 403, { error: "Only the site's admin can do that." });
+
+      if (path === "/api/admin/codes" && req.method === "GET") {
+        return send(res, 200, {
+          codes: q.codes.all().map((c) => ({
+            id: c.id,
+            code: formatLicenceCode(c.code),
+            days: c.days,
+            maxUses: c.max_uses,
+            uses: c.uses,
+            usedBy: c.used_by ?? "",
+            note: c.note,
+            redeemBy: c.redeem_by,
+            createdAt: c.created_at,
+            revoked: Boolean(c.revoked_at),
+          })),
+        });
+      }
+      if (path === "/api/admin/codes" && req.method === "POST") {
+        const body = await readBody(req);
+        const count = body?.count ?? 1;
+        const days = body?.days ?? 365;
+        const uses = body?.uses ?? 1;
+        if (!Number.isInteger(count) || count < 1 || count > 200) return send(res, 400, { error: "Make between 1 and 200 codes at a time." });
+        if (!Number.isInteger(days) || days < 1 || days > 3650) return send(res, 400, { error: "A code gives between 1 and 3650 days." });
+        if (!Number.isInteger(uses) || uses < 1 || uses > 1000) return send(res, 400, { error: "A code can be used by 1 to 1000 teachers." });
+        const note = typeof body?.note === "string" ? body.note.trim().slice(0, 200) : "";
+        let redeemBy = null;
+        if (body?.redeemBy) {
+          const d = Date.parse(String(body.redeemBy));
+          if (!Number.isFinite(d)) return send(res, 400, { error: "Bad use-by date." });
+          redeemBy = iso(d + DAY - 1); // the end of that day
+        }
+        const made = [];
+        for (let i = 0; i < count; i++) {
+          for (let tries = 0; tries < 10; tries++) {
+            const code = randomCode(12);
+            try {
+              q.insertCode.run({ id: randomUUID(), code, days, maxUses: uses, note, redeemBy, createdAt: nowIso(), createdBy: t.row.id });
+              made.push(formatLicenceCode(code));
+              break;
+            } catch (e) {
+              if (!/UNIQUE/.test(String(e))) throw e;
+            }
+          }
+        }
+        return send(res, 201, { codes: made });
+      }
+      const rv = /^\/api\/admin\/codes\/([0-9a-f-]{36})\/revoke$/.exec(path);
+      if (rv && req.method === "POST") {
+        if (!q.revoke.run(nowIso(), rv[1]).changes) return send(res, 404, { error: "No such code, or it's already revoked." });
+        return send(res, 200, { ok: true });
+      }
+      if (path === "/api/admin/teachers" && req.method === "GET") {
+        return send(res, 200, {
+          teachers: q.allTeachers.all().map((r) => ({
+            id: r.id,
+            name: r.name,
+            email: r.email,
+            dino: Boolean(r.dino_sub),
+            createdAt: r.created_at,
+            lastSeenAt: r.last_seen_at,
+            school: r.school_id ? (q.school.get(r.school_id)?.name ?? null) : null,
+            licence: licenceOf(r),
+          })),
+        });
+      }
+      return send(res, 404, { error: "Not found." });
+    }
+
+    return null;
+  }
+
+  /** Deletes expired sign-in and reset tokens. */
+  function purge() {
+    q.oldTokens.run(nowIso());
+    q.oldResets.run(iso(nowMs() - 7 * DAY));
+  }
+
+  return { handle, teacher, requireTeacher, requireLicence, licenceOf, canView, me, purge };
+}
+
+export { ID as TEACHER_ID };

@@ -3,7 +3,7 @@
 # The server already runs a Cloudflare tunnel (container "cloudflared") on the external
 # "dino-app" network, so this stack joins that network and the tunnel reaches it as
 # http://materials-shop-web:8080. No second cloudflared is needed.
-# "api" (server/) keeps the SQLite database (flags, class leaderboard) in the api-data volume; only "web" can reach it.
+# "api" (server/) keeps the SQLite database (flags, class games, teachers, licences, classes) in the api-data volume; only "web" can reach it.
 services:
   web:
     build: .
@@ -28,8 +28,25 @@ services:
     container_name: materials-shop-api
     restart: unless-stopped
     environment:
-      # Teachers are checked against DINO before they can list flags.
+      # DINO teachers are checked against DINO (flags, class games, classes).
       DINO_ORIGIN: ${DINO_ORIGIN:-}
+      # Teacher accounts and licences: see docs/SUBSCRIPTIONS.md.
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      TRIAL_DAYS: ${TRIAL_DAYS:-30}
+      PADDLE_ENV: ${PADDLE_ENV:-sandbox}
+      PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-}
+      PADDLE_API_KEY: ${PADDLE_API_KEY:-}
+      PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
+      PADDLE_PRICE_TEACHER: ${PADDLE_PRICE_TEACHER:-}
+      PADDLE_PRICE_SCHOOL: ${PADDLE_PRICE_SCHOOL:-}
+      PRICE_TEACHER_LABEL: ${PRICE_TEACHER_LABEL:-£10 a year}
+      PRICE_SCHOOL_LABEL: ${PRICE_SCHOOL_LABEL:-£30 a year}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     volumes:
       - api-data:/data   # materials-shop.db lives here
     networks: [default]

@@ -1,7 +1,6 @@
 // Teacher screens for the class leaderboard: start a class game, list recent ones, and the board
 // itself, which is made to go on the classroom screen.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { Auth } from "../auth/useAuth";
 import type { Settings } from "../engine/game";
 import {
   describeSettings,
@@ -19,13 +18,7 @@ const REFRESH_MS = 3000;
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-async function tokenOrThrow(auth: Auth): Promise<string> {
-  const token = await auth.dinoToken();
-  if (!token) throw new Error("Your DINO sign-in has ended. Go back to the start and sign in again.");
-  return token;
-}
-
-export function ClassGames({ auth, settings, onBoard, onBack }: { auth: Auth; settings: Settings; onBoard: (code: string) => void; onBack: () => void }) {
+export function ClassGames({ token, settings, onBoard, onBack }: { token: () => Promise<string>; settings: Settings; onBoard: (code: string) => void; onBack: () => void }) {
   const [sessions, setSessions] = useState<ClassSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -36,11 +29,11 @@ export function ClassGames({ auth, settings, onBoard, onBack }: { auth: Auth; se
   const load = useCallback(async () => {
     setError(null);
     try {
-      setSessions(await listSessions(await tokenOrThrow(auth)));
+      setSessions(await listSessions(await token()));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load your class games.");
     }
-  }, [auth]);
+  }, [token]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -51,7 +44,7 @@ export function ClassGames({ auth, settings, onBoard, onBack }: { auth: Auth; se
     setStarting(true);
     setError(null);
     try {
-      const s = await startSession(await tokenOrThrow(auth), settings, title);
+      const s = await startSession(await token(), settings, title);
       onBoard(s.code);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start a class game.");
@@ -91,7 +84,7 @@ export function ClassGames({ auth, settings, onBoard, onBack }: { auth: Auth; se
                 {starting ? "Starting…" : "Start and show the leaderboard"}
               </button>
               <button type="button" className="btn ghost" onClick={onBack}>
-                Back to the start
+                Back to the teacher area
               </button>
             </div>
           </fieldset>
@@ -127,7 +120,7 @@ export function ClassGames({ auth, settings, onBoard, onBack }: { auth: Auth; se
   );
 }
 
-export function Board({ auth, code, onBack }: { auth: Auth; code: string; onBack: () => void }) {
+export function Board({ token, code, onBack }: { token: () => Promise<string>; code: string; onBack: () => void }) {
   const [data, setData] = useState<BoardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updated, setUpdated] = useState<Date | null>(null);
@@ -136,13 +129,13 @@ export function Board({ auth, code, onBack }: { auth: Auth; code: string; onBack
 
   const load = useCallback(async () => {
     try {
-      setData(await getBoard(await tokenOrThrow(auth), code));
+      setData(await getBoard(await token(), code));
       setUpdated(new Date());
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the leaderboard.");
     }
-  }, [auth, code]);
+  }, [token, code]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -160,7 +153,7 @@ export function Board({ auth, code, onBack }: { auth: Auth; code: string; onBack
   const act = async (fn: (token: string) => Promise<unknown>) => {
     setBusy(true);
     try {
-      await fn(await tokenOrThrow(auth));
+      await fn(await token());
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save.");

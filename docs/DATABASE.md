@@ -1,9 +1,11 @@
 # The database
 
 The game's API (`server/`) keeps everything shared between devices in one **SQLite** database:
-the flagged answers and the class leaderboard (class games, players and their games; deleted
-after 30 days, see [LEADERBOARD.md](LEADERBOARD.md)). It uses Node's built-in
-`node:sqlite`, so the API has no dependencies to install or update.
+the flagged answers, the class leaderboard (class games, players and their games; deleted
+after 30 days, see [LEADERBOARD.md](LEADERBOARD.md)), teachers, sign-ins, licence codes, school
+licences and Paddle subscriptions ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)), and classes with their
+pupils and games ([CLASSES.md](CLASSES.md)). It uses Node's built-in
+`node:sqlite`; the API's only dependency is nodemailer, for password-reset emails.
 
 | What | Where |
 | --- | --- |

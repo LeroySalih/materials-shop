@@ -1,0 +1,9 @@
+{
+  "name": "materials-shop-api",
+  "private": true,
+  "type": "module",
+  "description": "The game's API (see api.mjs). Runs on Node's built-in SQLite; nodemailer sends password-reset emails.",
+  "dependencies": {
+    "nodemailer": "10.6.0"
+  }
+}
