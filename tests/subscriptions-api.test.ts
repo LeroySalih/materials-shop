@@ -281,6 +281,33 @@ describe("licences", () => {
 describe("classes", () => {
   const G1 = "00000000-0000-4000-8000-000000000001";
 
+  it("a teacher starts a live game for a class, and its pupils join with their place in the class", async () => {
+    const kim = await signup();
+    const cls = (await call("POST", "/api/classes", { name: "10D", settings: null }, kim)).body;
+    const ana = (await call("POST", `/api/class/${cls.code}/join`, { name: "Ana" })).body;
+    const status = () => call("GET", `/api/class/${cls.code}/pupils/${ana.pupilId}`, undefined, ana.pupilToken);
+    expect((await status()).body.liveGame).toBeNull();
+
+    const other = await signup("lee@school.test", "Lee");
+    expect((await call("POST", "/api/sessions", { settings: SETTINGS, title: "", live: true, classId: cls.id }, other)).status).toBe(404);
+    const game = (await call("POST", "/api/sessions", { settings: SETTINGS, title: "10D lesson", live: true, classId: cls.id }, kim)).body;
+    expect(game).toMatchObject({ classId: cls.id, live: true });
+    expect((await status()).body.liveGame).toMatchObject({ code: game.code, title: "10D lesson", startedAt: null });
+
+    // Only the class's pupils can join that way; joining twice is the same player.
+    expect((await call("POST", `/api/sessions/${game.code}/join`, { classPupilId: ana.pupilId, classPupilToken: "wrong" })).status).toBe(401);
+    const p = await call("POST", `/api/sessions/${game.code}/join`, { classPupilId: ana.pupilId, classPupilToken: ana.pupilToken });
+    expect(p.status).toBe(201);
+    expect(p.body).toMatchObject({ name: "Ana", seed: null });
+    const again = await call("POST", `/api/sessions/${game.code}/join`, { classPupilId: ana.pupilId, classPupilToken: ana.pupilToken });
+    expect(again.body.playerId).toBe(p.body.playerId);
+
+    await call("POST", `/api/sessions/${game.code}/start`, undefined, kim);
+    expect((await status()).body.liveGame.startedAt).toBeTruthy();
+    await call("POST", `/api/sessions/${game.code}/open`, { open: false }, kim);
+    expect((await status()).body.liveGame).toBeNull();
+  });
+
   it("pupils join with the code and the teacher tracks every game", async () => {
     const kim = await signup();
     const cls = (await call("POST", "/api/classes", { name: " 10D  materials ", settings: SETTINGS }, kim)).body;
@@ -348,6 +375,11 @@ describe("upgrading an existing database", () => {
       outcome TEXT NOT NULL, content_version TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', game_id TEXT, checked_at TEXT);
       CREATE TABLE sessions (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, owner_sub TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
         settings TEXT NOT NULL, created_at TEXT NOT NULL, closes_at TEXT NOT NULL, closed_at TEXT);
+      CREATE TABLE players (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE, token_hash TEXT NOT NULL,
+        dino_sub TEXT, name TEXT NOT NULL, joined_at TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE (session_id, dino_sub));
+      CREATE TABLE plays (player_id TEXT NOT NULL REFERENCES players (id) ON DELETE CASCADE, game_id TEXT NOT NULL, started_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, money INTEGER NOT NULL DEFAULT 0, served INTEGER NOT NULL DEFAULT 0, full INTEGER NOT NULL DEFAULT 0,
+        finished INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player_id, game_id));
       INSERT INTO sessions VALUES ('s1', 'ABCDEF', 'dino-t1', '', '{}', '2026-12-02T10:00:00.000Z', '2026-12-02T13:00:00.000Z', NULL);
       INSERT INTO sessions VALUES ('s2', 'ABCDEG', 'dino-t1', '', '{}', '2026-12-02T11:00:00.000Z', '2026-12-02T14:00:00.000Z', NULL);
       PRAGMA user_version = 2;`);

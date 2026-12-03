@@ -127,7 +127,7 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
   await page.getByText("Against the clock").click();
   await page.getByRole("button", { name: "Classes and class leaderboards" }).click();
   await expect(page.getByText(/Free trial: \d+ days? left/)).toBeVisible();
-  await page.getByRole("button", { name: "Class leaderboard" }).click();
+  await page.getByRole("button", { name: "Quick class game (no class needed)" }).click();
   await expect(page.getByText("A day in the shop")).toHaveCount(0);
   await expect(page.getByText(/Everyone plays: Against the clock, 5 minutes/)).toBeVisible();
   await page.getByLabel(/Name for this game/).fill("10D materials");

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { SortHeader, useSort } from "../app/sort";
 import type { Settings } from "../engine/game";
-import { describeSettings, formatCode } from "../results/leaderboard";
+import { describeSettings, formatCode, listSessions, startSession, type ClassSession } from "../results/leaderboard";
+import { SettingsPicker } from "./SettingsPicker";
 import {
   deleteClass,
   fmtDate,
@@ -77,7 +78,25 @@ function downloadCsv(className: string, games: ClassGame[]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-export function ClassView({ teacher, classId, settings, onBack, onAccount }: { teacher: Teacher; classId: string; settings: Settings; onBack: () => void; onAccount: () => void }) {
+export function ClassView({
+  teacher,
+  classId,
+  settings,
+  onBack,
+  onAccount,
+  onBoard,
+  leaderboardOn = true,
+}: {
+  teacher: Teacher;
+  classId: string;
+  settings: Settings;
+  onBack: () => void;
+  onAccount: () => void;
+  /** Show a class game's board (a live game's lobby first). */
+  onBoard: (code: string) => void;
+  /** Class games are switched on for this site (LEADERBOARD). */
+  leaderboardOn?: boolean;
+}) {
   const [cls, setCls] = useState<ClassInfo | null>(null);
   const [pupils, setPupils] = useState<PupilRow[]>([]);
   const [licence, setLicence] = useState<Licence | null>(null);
@@ -173,6 +192,8 @@ export function ClassView({ teacher, classId, settings, onBack, onAccount }: { t
                 </div>
               )}
             </div>
+
+            {leaderboardOn && <LiveGames teacher={teacher} cls={cls} active={active} startSettings={cls.settings ?? settings} onBoard={onBoard} />}
 
             <h2>Pupils ({pupils.length})</h2>
             {pupils.length === 0 ? (
@@ -370,6 +391,122 @@ function AllGames({ teacher, classId, className }: { teacher: Teacher; classId: 
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+const when = (iso: string) => `${fmtDate(iso)} ${clock(iso)}`;
+
+/**
+ * Live games for this class: pick the game, open a lobby, and start it for everyone in the lesson.
+ * The class's pupils see it on their start screen and join with one tap; no second code.
+ */
+function LiveGames({
+  teacher,
+  cls,
+  active,
+  startSettings,
+  onBoard,
+}: {
+  teacher: Teacher;
+  cls: { id: string; name: string };
+  active: boolean;
+  startSettings: Settings;
+  onBoard: (code: string) => void;
+}) {
+  const id = useId();
+  const [game, setGame] = useState<Settings>(startSettings);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [past, setPast] = useState<ClassSession[] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const all = await listSessions(await teacher.token());
+        if (live) setPast(all.filter((s) => s.classId === cls.id));
+      } catch {
+        if (live) setPast([]);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [teacher.token, cls.id]);
+
+  const open = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const s = await startSession(await teacher.token(), game, title.trim() || cls.name, true, cls.id);
+      onBoard(s.code);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't open the live game.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="livegames" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>Live game in the lesson</h2>
+      <p className="hint">
+        Open a lobby: pupils in this class see <b>Join the live game</b> on their start screen (no extra code). When they're in, press
+        <b> Start the game for everyone</b> on the board. Everyone gets the same customers and plays one game, and it's recorded with
+        their other games. Out of lessons pupils carry on practising on their own as usual.
+      </p>
+      {active ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void open();
+          }}
+        >
+          <fieldset>
+            <legend>Set up the live game</legend>
+            <SettingsPicker value={game} onChange={setGame} />
+            <label className="field" htmlFor={`${id}-title`}>
+              Name (optional, pupils see it)
+              <input id={`${id}-title`} value={title} maxLength={60} placeholder={cls.name} onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <p className="hint">Everyone plays: {describeSettings(game)}.</p>
+            <button type="submit" className="btn" disabled={busy}>
+              {busy ? "Opening…" : "Open the lobby"}
+            </button>
+          </fieldset>
+        </form>
+      ) : (
+        <p className="hint">Live games need a free trial or a licence.</p>
+      )}
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+      {past && past.length > 0 && (
+        <details className="pastgames">
+          <summary>This class's live games ({past.length})</summary>
+          <ul className="sessions">
+            {past.map((g) => (
+              <li key={g.code}>
+                <span>
+                  <b>{g.title || formatCode(g.code)}</b>
+                  <br />
+                  <small>
+                    {when(g.createdAt)} · {g.players ?? 0} pupil{g.players === 1 ? "" : "s"} ·{" "}
+                    {!g.open ? "finished" : g.startedAt ? "playing" : "waiting to start"} · {describeSettings(g.settings)}
+                  </small>
+                </span>
+                <button type="button" className="btn ghost" onClick={() => onBoard(g.code)}>
+                  {g.open && !g.startedAt ? "Lobby" : "Results"}
+                  <span className="visually-hidden"> for {g.title || formatCode(g.code)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

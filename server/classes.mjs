@@ -46,6 +46,10 @@ export function createClasses(db, h, accounts) {
     byId: db.prepare("SELECT * FROM classes WHERE id = ?"),
     byCode: db.prepare("SELECT * FROM classes WHERE code = ?"),
     sessionCode: db.prepare("SELECT 1 FROM sessions WHERE code = ?"),
+    liveGames: db.prepare(
+      `SELECT code, title, settings, started_at AS startedAt FROM sessions
+       WHERE class_id = ? AND live = 1 AND closed_at IS NULL AND closes_at > ? ORDER BY created_at DESC LIMIT 1`,
+    ),
     update: db.prepare("UPDATE classes SET name = :name, settings = :settings, joining = :joining WHERE id = :id"),
     setCode: db.prepare("UPDATE classes SET code = ? WHERE id = ?"),
     remove: db.prepare("DELETE FROM classes WHERE id = ?"),
@@ -286,7 +290,12 @@ export function createClasses(db, h, accounts) {
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
       const p = bearer && UUID.test(pm[1]) ? q.pupil.get(c.id, pm[1]) : null;
       if (!p || p.token_hash !== hash(bearer)) return send(res, 401, { error: "You're no longer in this class. Join it again with the code." });
-      if (!pm[2] && req.method === "GET") return send(res, 200, { name: p.name, class: view });
+      if (!pm[2] && req.method === "GET") {
+        // The class's open live game, if the teacher has started one: the pupil's start screen offers it.
+        const g = view.tracking ? q.liveGames.get(c.id, nowIso()) : undefined;
+        const liveGame = g ? { code: g.code, title: g.title, settings: JSON.parse(g.settings), startedAt: g.startedAt ?? null } : null;
+        return send(res, 200, { name: p.name, class: view, liveGame });
+      }
       if (pm[2] && req.method === "POST") {
         if (!view.tracking) return send(res, 410, { error: "Your teacher's class isn't recording games at the moment." });
         const gameId = pm[3];

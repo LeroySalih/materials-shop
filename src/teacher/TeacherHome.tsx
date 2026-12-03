@@ -96,7 +96,10 @@ export function TeacherHome({
         <LicenceBanner licence={me.licence} onAccount={onAccount} />
 
         <h2>Your classes</h2>
-        <p className="hint">Pupils join a class once with its code, on the start screen. After that every game they play is recorded here for you.</p>
+        <p className="hint">
+          Pupils join a class once with its code, on the start screen. After that every game they play is recorded here for you. Open a
+          class to start a live game for it in a lesson.
+        </p>
         {classes === null && !error && <p role="status">Loading…</p>}
         {classes?.length === 0 && <p>No classes yet.</p>}
         {classes && classes.length > 0 && (
@@ -162,7 +165,7 @@ export function TeacherHome({
         <div className="row">
           {leaderboard && (
             <button type="button" className="btn ghost" onClick={onClassGames}>
-              Class leaderboard
+              Quick class game (no class needed)
             </button>
           )}
           <button type="button" className="btn ghost" onClick={onAccount}>

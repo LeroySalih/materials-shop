@@ -2,10 +2,11 @@
 // pupils join with it, signed in with DINO or as guests with a nickname, and every game they play
 // in the session reports its takings as it goes. The teacher's board ranks each pupil's best game.
 //
-//   POST /api/sessions                                  teacher with a live licence: start a session {settings, title, live}
+//   POST /api/sessions                                  teacher with a live licence: start a session {settings, title, live, classId?}
 //   GET  /api/sessions                                  teacher: their sessions from the last 30 days
 //   GET  /api/sessions/<code>                           anyone: title, settings, whether it is open
-//   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO Bearer token
+//   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO Bearer token;
+//                                                       a class game's pupils: {classPupilId, classPupilToken}
 //   GET  /api/sessions/<code>/players/<id>             the player (Bearer player token): has the live game started?
 //   POST /api/sessions/<code>/players/<id>/plays/<gameId>  the player (Bearer player token): {money, served, full, finished}
 //   GET  /api/sessions/<code>/board                     the session's teacher: the ranked board
@@ -142,8 +143,8 @@ export function purgeOldSessions(db, now = new Date()) {
 export function createLeaderboard(db, h) {
   const q = {
     insertSession: db.prepare(
-      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed)
-       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed)`,
+      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed, class_id)
+       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed, :classId)`,
     ),
     sessionByCode: db.prepare("SELECT * FROM sessions WHERE code = ?"),
     sessionsOf: db.prepare(
@@ -156,9 +157,12 @@ export function createLeaderboard(db, h) {
     namesOf: db.prepare("SELECT lower(name) AS n FROM players WHERE session_id = ?"),
     playerBySub: db.prepare("SELECT * FROM players WHERE session_id = ? AND dino_sub = ?"),
     playerById: db.prepare("SELECT * FROM players WHERE session_id = ? AND id = ?"),
+    playerByClassPupil: db.prepare("SELECT * FROM players WHERE session_id = ? AND class_pupil_id = ?"),
+    classOf: db.prepare("SELECT * FROM classes WHERE id = ?"),
+    classPupil: db.prepare("SELECT * FROM class_pupils WHERE class_id = ? AND id = ?"),
     insertPlayer: db.prepare(
-      `INSERT INTO players (id, session_id, token_hash, dino_sub, name, joined_at)
-       VALUES (:id, :sessionId, :tokenHash, :dinoSub, :name, :joinedAt)`,
+      `INSERT INTO players (id, session_id, token_hash, dino_sub, name, joined_at, class_pupil_id)
+       VALUES (:id, :sessionId, :tokenHash, :dinoSub, :name, :joinedAt, :classPupilId)`,
     ),
     setToken: db.prepare("UPDATE players SET token_hash = ? WHERE id = ?"),
     setHidden: db.prepare("UPDATE players SET hidden = ? WHERE id = ? AND session_id = ?"),
@@ -189,6 +193,7 @@ export function createLeaderboard(db, h) {
     open: isOpen(s),
     live: Boolean(s.live),
     startedAt: s.started_at ?? null,
+    classId: s.class_id ?? null,
     createdAt: s.created_at,
     closesAt: s.closed_at ?? s.closes_at,
   });
@@ -260,11 +265,17 @@ export function createLeaderboard(db, h) {
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
       const live = body?.live === true;
+      let classId = null;
+      if (body?.classId !== undefined && body?.classId !== null) {
+        const c = typeof body.classId === "string" && UUID.test(body.classId) ? q.classOf.get(body.classId) : null;
+        if (!c || c.teacher_id !== t.row.id) return send(res, 404, { error: "No such class." });
+        classId = c.id;
+      }
       const createdAt = nowIso();
       for (let tries = 0; tries < 10; tries++) {
         const code = newCode();
         if (h.codeTaken?.(code)) continue;
-        const s = { id: randomUUID(), code, ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60), live: live ? 1 : 0, seed: live ? randomInt(1, MAX_SEED) : null };
+        const s = { id: randomUUID(), code, ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60), live: live ? 1 : 0, seed: live ? randomInt(1, MAX_SEED) : null, classId };
         try {
           q.insertSession.run(s);
         } catch (e) {
@@ -294,7 +305,22 @@ export function createLeaderboard(db, h) {
       const signedIn = /^Bearer /.test(req.headers.authorization ?? "");
       let sub = null;
       let name = null;
-      if (signedIn) {
+      let classPupilId = null;
+      if (body?.classPupilId !== undefined) {
+        // A pupil in the class this game is for: their place in the class is enough, no second code.
+        const p = s.class_id && typeof body.classPupilId === "string" && UUID.test(body.classPupilId) ? q.classPupil.get(s.class_id, body.classPupilId) : null;
+        if (!p || typeof body.classPupilToken !== "string" || p.token_hash !== hash(body.classPupilToken)) {
+          return send(res, 401, { error: "You're not in the class this game is for." });
+        }
+        classPupilId = p.id;
+        sub = p.dino_sub;
+        const existing = q.playerByClassPupil.get(s.id, p.id) ?? (sub ? q.playerBySub.get(s.id, sub) : undefined);
+        if (existing && takesUpdates(s)) {
+          q.setToken.run(hash(token), existing.id);
+          return send(res, 200, { playerId: existing.id, playerToken: token, name: existing.name, session: publicSession(s), ...playerState(s, existing.id) });
+        }
+        name = p.name;
+      } else if (signedIn) {
         const u = await h.dinoUser(req);
         if (!u) return send(res, 401, { error: "Couldn't check your DINO sign-in. Sign in again, or sign out and join as a guest." });
         sub = u.sub;
@@ -309,7 +335,7 @@ export function createLeaderboard(db, h) {
         if (!name) return send(res, 400, { error: "Type a name for the leaderboard." });
       }
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
-      const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), dinoSub: sub, name: uniqueName(s.id, name), joinedAt: nowIso() };
+      const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), dinoSub: sub, name: uniqueName(s.id, name), joinedAt: nowIso(), classPupilId };
       q.insertPlayer.run(player);
       return send(res, 201, { playerId: player.id, playerToken: token, name: player.name, session: publicSession(s), ...playerState(s, player.id) });
     }

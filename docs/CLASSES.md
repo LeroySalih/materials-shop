@@ -65,3 +65,22 @@ customers, full sales, when, the settings, and where it was played (on their own
 a live game). **Every pupil's games** lists the whole class's games in one list, and **Download as
 a spreadsheet (CSV)** saves it. Games are recorded for pupils who have joined the class; a game in a
 class game or live game is recorded in the pupil's class too.
+
+## Live games in a lesson
+
+On a class page, **Live game in the lesson** sets up a game for that class: pick the game (a day in
+the shop or against the clock, minutes, difficulty, topics, past-paper customers only), give it a
+name if you like, and press **Open the lobby**. The board opens on the lobby.
+
+Pupils in the class see **Join the live game** on their start screen within a few seconds (it
+checks every 5 seconds); no second code. One tap puts them in the lobby, named as they are in the
+class. Press **Start the game for everyone** and every pupil's game starts at once with the same
+customers; each plays one game, which is recorded with their other games as a live game. **Stop
+new pupils joining** on the board ends the offer. **This class's live games** on the class page
+lists earlier ones, to show their results again.
+
+Out of lessons nothing changes: pupils press **Open the shop** and practise on their own, and those
+games are recorded too.
+
+A live game for anyone, not tied to a class, is still in the Teacher area under **Quick class game
+(no class needed)**; pupils join that with its code ([LEADERBOARD.md](LEADERBOARD.md)).

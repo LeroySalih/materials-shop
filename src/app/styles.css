@@ -240,3 +240,13 @@ th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color:
 .lobby-names li { background: var(--card); border: 2px solid var(--line); border-radius: 999px; padding: 0.15em 0.7em; font-weight: 700; }
 .lobby-names .linkbtn { color: var(--muted); text-decoration: none; font-size: 0.8em; }
 .btn.big { font-size: 1.1em; padding: 0.6em 1.4em; }
+
+/* A class's live games: the teacher's set-up on the class page, the pupil's offer on the start screen */
+.livegames { margin: 16px 0; }
+.picker { display: grid; gap: 10px; margin-bottom: 10px; }
+.pickerlabel { margin: 0; font-weight: 700; }
+.field.inline select { margin-left: 6px; max-width: 100%; }
+.picker .topics { margin: 0; }
+.liveoffer { margin: 8px 0; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--brand); background: var(--card); }
+.liveoffer p { margin: 0 0 8px; }
+.livegames fieldset, .picker fieldset { min-width: 0; }

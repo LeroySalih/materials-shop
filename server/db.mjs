@@ -179,6 +179,12 @@ const MIGRATIONS = [
    ALTER TABLE sessions ADD COLUMN started_at TEXT;
    ALTER TABLE sessions ADD COLUMN seed INTEGER;
    ALTER TABLE class_plays ADD COLUMN session_code TEXT;`,
+
+  // 5: live games for a class. A teacher starts one from the class page; the class's pupils see it on
+  // their start screen and join with their place in the class, without a second code.
+  `ALTER TABLE sessions ADD COLUMN class_id TEXT REFERENCES classes (id) ON DELETE SET NULL;
+   ALTER TABLE players ADD COLUMN class_pupil_id TEXT;
+   CREATE INDEX sessions_class ON sessions (class_id, created_at);`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

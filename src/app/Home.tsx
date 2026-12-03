@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { isStaff } from "../auth/dino";
 import type { Auth } from "../auth/useAuth";
 import { pendingCount } from "../results/callback";
-import { checkClassMembership, getClassPublic, joinClass, type ClassMembership } from "../results/classroom";
+import { checkClassMembership, getClassPublic, joinClass, type ClassMembership, type LiveGameOffer } from "../results/classroom";
 import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { isAllowedCallbackUrl } from "./config";
 import { CONTENT } from "../content";
@@ -10,6 +10,7 @@ import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Dif
 import { Scene } from "./Scene";
 
 const LOBBY_POLL_MS = 2000;
+const CLASS_POLL_MS = 5000;
 
 export function Home({
   settings,
@@ -88,7 +89,9 @@ export function Home({
         </p>
 
         <Account auth={auth} sendsResults={sendsResults} />
-        {auth.ready && <Classroom classroom={classroom} onChange={onJoinedClass} onLeave={onLeaveClass} inClassGame={Boolean(membership)} />}
+        {auth.ready && (
+          <Classroom classroom={classroom} onChange={onJoinedClass} onLeave={onLeaveClass} membership={membership} onJoinedGame={onJoined} leaderboard={auth.config.leaderboard} />
+        )}
         {auth.ready && auth.config.leaderboard && (
           <ClassGame
             auth={auth}
@@ -337,34 +340,80 @@ function TeacherSettings({
 }
 
 /** The class this pupil joined: every game they play is recorded for their teacher. */
-function Classroom({ classroom, onChange, onLeave, inClassGame }: { classroom: ClassMembership | null; onChange: (m: ClassMembership | null) => void; onLeave: () => void; inClassGame: boolean }) {
+function Classroom({
+  classroom,
+  onChange,
+  onLeave,
+  membership,
+  onJoinedGame,
+  leaderboard,
+}: {
+  classroom: ClassMembership | null;
+  onChange: (m: ClassMembership | null) => void;
+  onLeave: () => void;
+  membership: Membership | null;
+  onJoinedGame: (m: Membership) => void;
+  leaderboard: boolean;
+}) {
   const [tracking, setTracking] = useState(true);
   const [removed, setRemoved] = useState(false);
+  const [offer, setOffer] = useState<LiveGameOffer | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const id = useId();
   const code = classroom?.code;
   const token = classroom?.pupilToken;
+  const latest = useRef(classroom);
+  latest.current = classroom;
+  const inClassGame = Boolean(membership);
+  // While a pupil isn't in a live game, look every few seconds for one the teacher has opened for the class.
+  const watching = leaderboard && !(membership?.live && !membership.played);
 
-  // The teacher may have renamed the pupil, changed the class's game, or removed them.
+  // The teacher may have renamed the pupil, changed the class's game, removed them, or opened a live game.
   useEffect(() => {
     if (!classroom) return;
     let live = true;
-    checkClassMembership(classroom)
-      .then((r) => {
+    let timer = 0;
+    const check = async () => {
+      const current = latest.current;
+      if (!current) return;
+      try {
+        const r = await checkClassMembership(current);
         if (!live) return;
         setTracking(r.tracking);
-        if (JSON.stringify(r.membership) !== JSON.stringify(classroom)) onChange(r.membership);
-      })
-      .catch((e: { status?: number }) => {
-        if (live && (e.status === 401 || e.status === 404)) {
+        setOffer(r.liveGame);
+        if (JSON.stringify(r.membership) !== JSON.stringify(latest.current)) onChange(r.membership);
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        if (live && (status === 401 || status === 404)) {
           setRemoved(true);
           onChange(null);
+          return;
         }
-      });
+      }
+      if (live && watching) timer = window.setTimeout(() => void check(), CLASS_POLL_MS);
+    };
+    void check();
     return () => {
       live = false;
+      window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, token]);
+  }, [code, token, watching]);
+
+  const joinLive = async (g: LiveGameOffer) => {
+    if (!classroom) return;
+    setJoining(true);
+    setJoinError(null);
+    try {
+      onJoinedGame(await joinSession(g.code, { classPupil: { id: classroom.pupilId, token: classroom.pupilToken } }));
+    } catch (e) {
+      setJoinError(e instanceof Error ? e.message : "Couldn't join the live game.");
+    } finally {
+      setJoining(false);
+    }
+  };
+  const showOffer = offer && membership?.code !== offer.code;
 
   if (!classroom) {
     return removed ? (
@@ -384,6 +433,21 @@ function Classroom({ classroom, onChange, onLeave, inClassGame }: { classroom: C
         <p className="notice" role="status">
           Your class isn't recording games at the moment.
         </p>
+      )}
+      {showOffer && (
+        <div className="liveoffer" role="status">
+          <p>
+            <b>Your teacher has opened a live game{offer.title ? `: ${offer.title}` : ""}.</b> {describeSettings(offer.settings)}.
+          </p>
+          <button type="button" className="btn" disabled={joining} onClick={() => void joinLive(offer)}>
+            {joining ? "Joining…" : "Join the live game"}
+          </button>
+          {joinError && (
+            <p className="notice" role="alert">
+              {joinError}
+            </p>
+          )}
+        </div>
       )}
       <button type="button" className="btn ghost" onClick={() => window.confirm(`Leave ${classroom.name}? Your teacher will stop seeing your games.`) && onLeave()}>
         Leave the class

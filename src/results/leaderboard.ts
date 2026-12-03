@@ -16,6 +16,8 @@ export interface ClassSession {
   live: boolean;
   /** When the teacher started a live game; null while it waits. */
   startedAt: string | null;
+  /** The class it was started for, if any. */
+  classId?: string | null;
   createdAt: string;
   closesAt: string;
   /** In a teacher's list only. */
@@ -143,8 +145,8 @@ async function request<T>(path: string, init: RequestInit & { token?: string | n
 
 const at = (code: string) => `${SESSIONS_PATH}/${encodeURIComponent(code)}`;
 
-export const startSession = (token: string, settings: Settings, title: string, live = false, f?: typeof fetch) =>
-  request<ClassSession>(SESSIONS_PATH, { method: "POST", token, body: JSON.stringify({ settings, title, live }) }, f);
+export const startSession = (token: string, settings: Settings, title: string, live = false, classId: string | null = null, f?: typeof fetch) =>
+  request<ClassSession>(SESSIONS_PATH, { method: "POST", token, body: JSON.stringify({ settings, title, live, classId }) }, f);
 
 /** Starts a live game for everyone in its lobby. */
 export const startLive = (token: string, code: string, f?: typeof fetch) => request<ClassSession>(`${at(code)}/start`, { method: "POST", token }, f);
@@ -165,11 +167,19 @@ export const setOpen = (token: string, code: string, open: boolean, f?: typeof f
 export const setHidden = (token: string, code: string, playerId: string, hidden: boolean, f?: typeof fetch) =>
   request<unknown>(`${at(code)}/players/${playerId}/hidden`, { method: "POST", token, body: JSON.stringify({ hidden }) }, f);
 
-/** Joins with a DINO token (the board shows the pupil's first name and initial) or as a guest with a name. */
-export async function joinSession(code: string, opts: { dinoToken?: string | null; name?: string }, f?: typeof fetch): Promise<Membership> {
+/**
+ * Joins with a DINO token (the board shows the pupil's first name and initial), as a guest with a
+ * name, or, for a class's live game, with the pupil's place in the class.
+ */
+export async function joinSession(
+  code: string,
+  opts: { dinoToken?: string | null; name?: string; classPupil?: { id: string; token: string } },
+  f?: typeof fetch,
+): Promise<Membership> {
+  const body = opts.classPupil ? { classPupilId: opts.classPupil.id, classPupilToken: opts.classPupil.token } : opts.name ? { name: opts.name } : {};
   const r = await request<{ playerId: string; playerToken: string; name: string; session: ClassSession; seed?: number | null; played?: boolean }>(
     `${at(normaliseCode(code))}/join`,
-    { method: "POST", token: opts.dinoToken, body: JSON.stringify(opts.name ? { name: opts.name } : {}) },
+    { method: "POST", token: opts.classPupil ? null : opts.dinoToken, body: JSON.stringify(body) },
     f,
   );
   return {

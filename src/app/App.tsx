@@ -35,7 +35,7 @@ type Screen =
   | { name: "study" }
   | { name: "flags" }
   | { name: "classes" }
-  | { name: "board"; code: string }
+  | { name: "board"; code: string; classId?: string }
   | { name: "teacher" }
   | { name: "class"; id: string }
   | { name: "account" }
@@ -149,13 +149,29 @@ export function App() {
       />
     );
   }
-  if (screen.name === "class") return <ClassView teacher={teacher} classId={screen.id} settings={saved.settings} onBack={teacherArea} onAccount={() => setScreen({ name: "account" })} />;
+  if (screen.name === "class") {
+    const classId = screen.id;
+    return (
+      <ClassView
+        teacher={teacher}
+        classId={classId}
+        settings={saved.settings}
+        onBack={teacherArea}
+        onAccount={() => setScreen({ name: "account" })}
+        onBoard={(code) => setScreen({ name: "board", code, classId })}
+        leaderboardOn={auth.config.leaderboard}
+      />
+    );
+  }
   if (screen.name === "account") return <Account teacher={teacher} onBack={teacherArea} />;
   if (screen.name === "admin") return <Admin teacher={teacher} onBack={teacherArea} />;
   if (screen.name === "classes") {
     return <ClassGames token={teacher.token} settings={saved.settings} onBoard={(code) => setScreen({ name: "board", code })} onBack={teacherArea} />;
   }
-  if (screen.name === "board") return <Board token={teacher.token} code={screen.code} onBack={() => setScreen({ name: "classes" })} />;
+  if (screen.name === "board") {
+    const back = screen.classId;
+    return <Board token={teacher.token} code={screen.code} onBack={() => setScreen(back ? { name: "class", id: back } : { name: "classes" })} />;
+  }
   if (screen.name === "game") {
     return (
       <Game

@@ -75,10 +75,25 @@ export async function joinClass(code: string, opts: { dinoToken?: string | null;
   return { code: r.class.code, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilId: r.pupilId, pupilToken: r.pupilToken, pupilName: r.name };
 }
 
+/** A live game the teacher has opened for the class, offered on the pupil's start screen. */
+export interface LiveGameOffer {
+  code: string;
+  title: string;
+  settings: Settings;
+  startedAt: string | null;
+}
+
 /** The pupil's class as it is now (the teacher may have renamed them or changed the settings). Throws 401 if they were removed. */
-export async function checkClassMembership(m: ClassMembership, f?: typeof fetch): Promise<{ membership: ClassMembership; tracking: boolean }> {
-  const r = await request<{ name: string; class: ClassPublic }>(`${at(m.code)}/pupils/${m.pupilId}`, { token: m.pupilToken }, f);
-  return { membership: { ...m, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilName: r.name }, tracking: r.class.tracking };
+export async function checkClassMembership(
+  m: ClassMembership,
+  f?: typeof fetch,
+): Promise<{ membership: ClassMembership; tracking: boolean; liveGame: LiveGameOffer | null }> {
+  const r = await request<{ name: string; class: ClassPublic; liveGame?: LiveGameOffer | null }>(`${at(m.code)}/pupils/${m.pupilId}`, { token: m.pupilToken }, f);
+  return {
+    membership: { ...m, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilName: r.name },
+    tracking: r.class.tracking,
+    liveGame: r.liveGame ?? null,
+  };
 }
 
 export const classPlayUrl = (m: ClassMembership, gameId: string) => `${at(m.code)}/pupils/${m.pupilId}/plays/${gameId}`;
