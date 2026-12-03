@@ -78,9 +78,11 @@ Use that hostname in the DINO redirect URI (`https://<host>/auth/callback`).
 Updates: run `./scripts/deploy.sh`. It backs up the database to `./backups/` (a checked,
 consistent copy; the newest 14 are kept, `KEEP_BACKUPS=n` to change), runs `git pull --ff-only`,
 rebuilds and restarts both containers, waits until the game and the API answer on port 8081, then
-prunes Docker's build cache and dangling images to free disk space (volumes are never touched;
+removes every image no container uses, then the build cache, to free disk space (volumes are never touched;
 `SKIP_PRUNE=1` skips the prune). It stops at the first failure, so a failed backup means nothing
-is pulled or rebuilt. The prune is host-wide, so DINO's next build also starts without a cache.
+is pulled or rebuilt. The prune is host-wide: DINO's next build also starts without a cache, and an image for a
+stopped container is kept but one with no container at all is deleted (it is pulled or rebuilt
+when next needed).
 The manual equivalent is `git pull && docker compose up -d --build`. `.env` is read when the container starts and
 written into `/config.json`, so a config change needs only `docker compose up -d`. Empty values
 turn DINO sign-in or the callback off. The DINO compose project must be running first, because

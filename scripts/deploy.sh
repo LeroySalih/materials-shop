@@ -3,7 +3,7 @@
 #   1. back up the SQLite database to ./backups/ (a consistent copy, checked, old ones pruned)
 #   2. git pull (fast-forward only)
 #   3. rebuild and restart the containers, then wait until the game and the API answer
-#   4. prune Docker's build cache and dangling images to free disk space (never volumes)
+#   4. prune unused Docker images and the build cache to free disk space (never volumes)
 #
 # Usage: ./scripts/deploy.sh            (from anywhere; it works in the repo it lives in)
 # Settings (environment variables):
@@ -90,9 +90,12 @@ main() {
   if [ "${SKIP_PRUNE:-}" = "1" ]; then
     step "Skipping the build cache prune (SKIP_PRUNE=1)"
   else
-    step "Pruning the Docker build cache and dangling images (volumes are never touched)"
+    step "Pruning unused images and the Docker build cache (volumes are never touched)"
+    # Images first: with Docker's containerd image store the build cache backs the images, so
+    # it stays "in use" (and unprunable) until the old images that hold it are removed.
+    # -a removes every image no container uses (running or stopped), not just dangling ones.
+    docker image prune -af
     docker builder prune -af
-    docker image prune -f
   fi
   docker system df
 
