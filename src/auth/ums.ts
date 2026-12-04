@@ -43,7 +43,10 @@ export function signInErrorMessage(code: string | null): string | null {
     {
       cancelled: "Sign-in was cancelled.",
       expired: "That sign-in took too long. Please try again.",
-      no_account: "Your account isn't set up for Materials Shop yet. Ask your teacher.",
+      no_account: "Your sign-in worked, but the school sign-in service has no account for you. Ask your teacher.",
+      account_not_active: "Your school account is suspended. Ask your teacher.",
+      app_not_registered: "Materials Shop isn't switched on in the school sign-in service yet. Ask the site's admin.",
+      refused: "The school sign-in service didn't accept this sign-in. Ask the site's admin.",
       context: "Your school account can't use Materials Shop at the moment. Ask your teacher.",
       unreachable: "Couldn't reach the school sign-in service. Try again when you're online.",
     }[code] ?? "Sign-in didn't work. Please try again."

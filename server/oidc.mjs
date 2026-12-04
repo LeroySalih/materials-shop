@@ -201,7 +201,10 @@ export function createOidc(db, h, cfg) {
     try {
       reply = await ums("/v1/context", access, { method: "POST", body: JSON.stringify({ group_id: groupId }) });
     } catch (e) {
-      if (e.umsStatus === 401 || e.umsStatus === 403) throw fail(401, "Your school account can't use Materials Shop in that group.", e.umsError ?? "context_refused");
+      if (e.umsStatus === 401 || e.umsStatus === 403) {
+        console.error(`[auth] UMS refused /v1/context: ${e.umsStatus} ${e.umsError ?? ""}`);
+        throw fail(401, "Your school account can't use Materials Shop in that group.", e.umsError ?? "context_refused");
+      }
       throw fail(502, "Couldn't reach the school sign-in service. Try again.", "ums_unreachable");
     }
     const claims = await verifyContextToken(reply.context_token, { jwks: h.jwks, issuer: cfg.umsIssuer, audience: cfg.audience, nowMs: nowMs() });
@@ -321,8 +324,10 @@ export function createOidc(db, h, cfg) {
           .filter((x) => typeof x?.group_id === "string")
           .map((x) => ({ group_id: x.group_id, name: String(x.name ?? ""), schools: (Array.isArray(x.schools) ? x.schools : []).map((s) => String(s?.name ?? "")).filter(Boolean) }));
       } catch (e) {
-        console.error(`[auth] /v1/me/groups failed: ${e.umsStatus ?? e.message}`);
-        return redirect(res, `/?signin_error=${e.umsStatus === 403 ? "no_account" : "unreachable"}`);
+        // UMS's error code ("unknown_client", "no_account", "account_not_active" …) says which step failed. No personal data.
+        console.error(`[auth] UMS refused /v1/me/groups: ${e.umsStatus ?? "no reply"} ${e.umsError ?? e.message}`);
+        const why = { unknown_client: "app_not_registered", no_account: "no_account", account_not_active: "account_not_active" }[e.umsError];
+        return redirect(res, `/?signin_error=${why ?? (e.umsStatus === 403 || e.umsStatus === 401 ? "refused" : "unreachable")}`);
       }
       const raw = b64url(randomBytes(32));
       const idHash = sha256(raw);
@@ -341,7 +346,7 @@ export function createOidc(db, h, cfg) {
         try {
           await issueContext({ ...s }, groups[0].group_id);
         } catch (e) {
-          console.error(`[auth] context failed: ${e.code ?? e.message}`);
+          console.error(`[auth] UMS refused /v1/context: ${e.code ?? e.message}`);
           return redirect(res, "/?signin_error=context");
         }
       }

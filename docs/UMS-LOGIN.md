@@ -101,6 +101,24 @@ UMS must map the Keycloak client `material-shop` to the app code `material-shop`
 
 To go back, set `AUTH_PROVIDER=legacy` and deploy: nothing is deleted either way.
 
+### When sign-in fails
+
+The API logs which UMS step refused, with UMS's error code (no names, emails or tokens):
+
+```bash
+docker compose logs api --since 30m | grep '\[auth\]'
+# [auth] UMS refused /v1/me/groups: 403 unknown_client
+```
+
+| Log / message | Cause | Fix |
+| --- | --- | --- |
+| `/v1/me/groups: 403 unknown_client` · "Materials Shop isn't switched on in the school sign-in service yet" | UMS doesn't know the Keycloak client `material-shop` | In UMS's `.env` (dino-ums `deploy/`): `UMS_APPS=dino=dino,material-shop=material-shop`, then `docker compose up -d ums` |
+| `/v1/me/groups: 403 no_account` | Keycloak user has no UMS account | Link or import the account in UMS |
+| `/v1/me/groups: 403 account_not_active` | UMS account suspended | Reactivate it in UMS |
+| "Your account isn't in a school or group …" (no log line) | UMS returned no groups | Give the person an active membership |
+| `/v1/context: 403 …` | UMS refused the context token for that group | Check the person's status in that group |
+| `code exchange failed` | Wrong client secret or redirect URI | Check `MATERIAL_SHOP_OIDC_SECRET` and the Keycloak client |
+
 ## Existing users
 
 Before switching, match existing teachers to UMS people (run on the server):

@@ -222,6 +222,7 @@ let refreshTokens: Map<string, string>; // refresh token -> account
 let accessTokens: Map<string, { account: string; exp: number }>;
 let endedSessions: Set<string>;
 let n: number;
+let refuseGroups: string | null;
 
 function kcTokens(account: string) {
   n++;
@@ -268,6 +269,7 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
   const kc = accessTokens.get(bearer);
   const kcAccount = kc && kc.exp > clock && !endedSessions.has(kc.account) ? ACCOUNTS[kc.account] : null;
   if (url.href === `${UMS}/v1/me/groups`) {
+    if (refuseGroups) return Response.json({ error: refuseGroups, message: "refused" }, { status: 403 });
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
     return Response.json({ groups: kcAccount.groups.map((g) => ({ group_id: g.group_id, name: g.name, kind: "school", person_id: g.person, schools: [{ name: g.name }], caps: g.caps })) });
   }
@@ -290,6 +292,7 @@ beforeEach(async () => {
   clock = NOW;
   log = [];
   n = 0;
+  refuseGroups = null;
   pendingCodes = new Map();
   refreshTokens = new Map();
   accessTokens = new Map();
@@ -432,6 +435,20 @@ describe("UMS sign-in flow", () => {
     const r = await fetch(`${base}/api/auth/callback?code=x&state=forged`, { redirect: "manual" });
     expect(r.headers.get("location")).toBe("/?signin_error=expired");
     expect(r.headers.get("set-cookie")).toBeNull();
+  });
+
+  it.each([
+    ["unknown_client", "app_not_registered"],
+    ["no_account", "no_account"],
+    ["account_not_active", "account_not_active"],
+    ["something_new", "refused"],
+  ])("says which step failed when UMS refuses /v1/me/groups with %s", async (umsError, shown) => {
+    refuseGroups = umsError;
+    const start = await fetch(`${base}/api/auth/login`, { redirect: "manual" });
+    const to = new URL(start.headers.get("location")!);
+    pendingCodes.set("c", { account: "leroy", challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")! });
+    const back = await fetch(`${base}/api/auth/callback?code=c&state=${to.searchParams.get("state")}`, { redirect: "manual" });
+    expect(back.headers.get("location")).toBe(`/?signin_error=${shown}`);
   });
 
   it("refuses group changes from another site", async () => {
