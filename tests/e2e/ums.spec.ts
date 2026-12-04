@@ -257,3 +257,107 @@ test("a school's admin sees the School Licence trial; a teacher covered by the s
   await page.goto("/pricing/teacher-paid");
   await expect(page.getByText("Covered by your school")).toBeVisible();
 });
+
+// UMS owns sign-up, joining and class rosters (docs/CLASSES.md, "With school accounts").
+const page404 = (title: string) => ({ status: 200, contentType: "text/html", body: `<title>${title}</title><h1>${title}</h1>` });
+
+test("a guest's start screen offers Join your class and the pupil card; the menu's pupil account goes to UMS's join page", async ({ page }) => {
+  await ums(page, { state: "signed_out" });
+  await page.route("**/api/auth/join**", (r) => r.fulfill(page404("Join a class")));
+  await page.route("**/api/auth/login**", (r) => r.fulfill(page404("Pupil card")));
+  await page.goto("/play");
+  await expect(page.getByRole("group", { name: "Join your class" })).toBeVisible();
+  await expect(page.getByText("Playing a class game?")).toBeVisible();
+  await noA11y(page);
+  await page.getByRole("button", { name: "Sign in with a pupil card" }).click();
+  await expect(page.getByRole("heading", { name: "Pupil card" })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("pin")).toBe("1");
+  await page.goto("/play");
+  await page.getByRole("button", { name: "Join your class", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Join a class" })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/api/auth/join");
+  expect(new URL(page.url()).searchParams.get("return")).toBe("/play");
+
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: "Sign In / Up" }).click();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Create Pupil Account" }).click();
+  await expect(page.getByRole("heading", { name: "Join a class" })).toBeVisible();
+});
+
+test("Create a teacher account goes to UMS's sign-up page, and back to the page asked for", async ({ page }) => {
+  await ums(page, { state: "signed_out" });
+  await page.route("**/api/auth/signup**", (r) => r.fulfill(page404("Create your account")));
+  await page.goto("/signup?next=%2Fpricing%2Fteacher-paid");
+  await expect(page.getByRole("heading", { name: "Create a teacher account", level: 1 })).toBeVisible();
+  await noA11y(page);
+  await page.getByRole("button", { name: "Create a teacher account" }).click();
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+  const url = new URL(page.url());
+  expect(url.pathname).toBe("/api/auth/signup");
+  expect(url.searchParams.get("return")).toBe("/pricing/teacher-paid");
+});
+
+test("a signed-in pupil UMS has let in finds their class without a code", async ({ page }) => {
+  await ums(page, { ...signedIn("g-school"), user: { ...signedIn("g-school").user, sub: "sam-w", name: "Sam Taylor", caps: [{ r: "pupil", school: "s1", classes: ["uc-1"] }] } });
+  const cls = { code: "K7QM2X", name: "7A Materials", teacher: "Noor H.", settings: null, open: true, tracking: true };
+  await page.route("**/api/my-classes", (r) => json(r, { classes: [cls] }));
+  let joinedWith = "";
+  await page.route("**/api/class/K7QM2X/join", (r) => {
+    joinedWith = r.request().headers().authorization ?? "";
+    return json(r, { pupilId: "11111111-1111-4111-8111-111111111111", pupilToken: "pt", name: "Sam T.", class: cls });
+  });
+  await page.route("**/api/class/K7QM2X/pupils/**", (r) => json(r, { name: "Sam T.", class: cls, liveGame: null, homework: [] }));
+  await page.goto("/play");
+  await expect(page.getByText("Your class: 7A Materials")).toBeVisible();
+  expect(joinedWith).toBe("Bearer ctx-token");
+  await noA11y(page);
+});
+
+test("a teacher's class in UMS: join code, link and QR code, letting pupils in, and PIN cards", async ({ page }) => {
+  await ums(page, signedIn("g-school"));
+  await page.route("**/api/teacher/me", (r) => json(r, me(licence("teacher"))));
+  const id = "22222222-2222-4222-8222-222222222222";
+  let waiting = [{ personId: "sam-w", name: "Sam Taylor", askedAt: "2026-12-04T08:00:00Z" }];
+  const pupils: unknown[] = [];
+  const classPage = () => ({
+    class: { id, name: "7A Materials", code: "K7QM2X", settings: null, joining: true, tracking: true, createdAt: "2026-12-04T00:00:00Z", pupils: pupils.length, mine: true, ums: true },
+    pupils,
+    licence: licence("teacher"),
+    ums: { joinCode: "JN5ABC", joinUrl: "https://ums.example/join/JN5ABC?app=material-shop&return_to=https%3A%2F%2Fshop.test%2Fapi%2Fauth%2Flogin%3Freturn%3D%252Fplay", waiting },
+  });
+  await page.route(`**/api/classes/${id}`, (r) => json(r, classPage()));
+  await page.route(`**/api/classes/${id}/homework`, (r) => json(r, { homework: [] }));
+  await page.route("**/api/sessions**", (r) => json(r, { sessions: [] }));
+  let letIn = "";
+  await page.route(`**/api/classes/${id}/waiting/**`, (r) => {
+    letIn = new URL(r.request().url()).pathname;
+    waiting = [];
+    pupils.push({ id: "33333333-3333-4333-8333-333333333333", name: "Sam T.", joinedAt: "2026-12-04T09:00:00Z", dino: true, games: 0, served: 0, full: 0, money: 0, bestDay: null, lastPlayed: null, inUms: true, pinCard: false });
+    return json(r, { ok: true });
+  });
+  let cardsAsked: unknown = null;
+  await page.route(`**/api/classes/${id}/pin-cards`, (r) => {
+    cardsAsked = JSON.parse(r.request().postData() ?? "{}");
+    return json(r, { cards: [{ name: "Sara A", schoolCode: "westfield", pupilId: "sa11", username: "westfield.sa11", pin: "123456" }] }, 201);
+  });
+
+  await page.goto(`/teacher/classes/${id}`);
+  await expect(page.getByText("JN5ABC", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "QR code for joining 7A Materials" })).toBeVisible();
+  await expect(page.getByText(/^New code$/)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Waiting to join (1)" })).toBeVisible();
+  await noA11y(page);
+  await page.getByRole("button", { name: "Let in Sam Taylor" }).click();
+  await expect(page.getByRole("heading", { name: "Waiting to join", exact: true })).toBeVisible();
+  expect(letIn).toBe(`/api/classes/${id}/waiting/sam-w/let-in`);
+  await expect(page.getByRole("rowheader", { name: /Sam T\./ })).toBeVisible();
+  await expect(page.getByText("In the class in your school account")).toBeVisible();
+
+  await page.getByText("PIN cards for younger pupils").click();
+  await page.getByLabel("Pupils for PIN cards, one on each line").fill("Sara A");
+  await page.getByRole("button", { name: "Make PIN cards" }).click();
+  await expect(page.getByText("These PINs are shown only now.")).toBeVisible();
+  await expect(page.locator(".pincard")).toContainText("123456");
+  expect(cardsAsked).toEqual({ pupils: [{ givenName: "Sara", familyName: "A" }] });
+  await noA11y(page);
+});

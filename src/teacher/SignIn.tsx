@@ -82,20 +82,21 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
         ) : signUp ? (
           <>
             <p>
-              Create your teacher account: your name, email and a password on the next page, then confirm your email. You start on <b>Teacher Free</b>: one
-              class of up to 30 pupils, live class games and the game leaderboard, with no card and no time limit.{" "}
-              {next?.startsWith("/pricing/") ? "Then you come back here to start the free trial or buy." : <Link to="/pricing">More classes</Link>}
+              Create your teacher account on the mr-salih.org sign-up page: your name and email, then confirm your email with the link we send and choose a
+              password. You come straight back here, signed in, on <b>Teacher Free</b>: one class of up to 30 pupils, live class games and the game leaderboard, with
+              no card and no time limit.{" "}
+              {next?.startsWith("/pricing/") ? "Then start the free trial or buy here." : <Link to="/pricing">More classes</Link>}
             </p>
             <p className="hint">
-              Already have a school account? <b>Sign in</b> with it instead: if your school has made you a teacher, you're set up already. Pupils don't need an
-              account: they play free as guests and join their class with its code.
+              Already have a school account (DINO, or from your school)? <b>Sign in</b> with it instead. Pupils don't make an account here: they play free as
+              guests, or join their class with the code or link their teacher gives them.
             </p>
             <AgreeNote action="By creating an account" />
           </>
         ) : (
           <p className="hint">
             Teachers and pupils sign in with their school account. Forgotten your password? Use "Forgot password?" on the sign-in page.
-            Pupils don't have to sign in: they can play as guests and join a class with its code.
+            Pupils don't have to sign in: they can play as guests, and join their class with the code or link from their teacher.
           </p>
         )}
         {auth.error && (
@@ -115,9 +116,14 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
             </>
           )}
           {!auth.user && !auth.groupChoice && !signUp && (
-            <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
-              {auth.signingIn ? "Opening sign-in…" : "Sign in"}
-            </button>
+            <>
+              <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
+                {auth.signingIn ? "Opening sign-in…" : "Sign in"}
+              </button>
+              <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
+                Sign in with a pupil card
+              </button>
+            </>
           )}
           <Link to="/play" className="btn ghost">
             Play without signing in

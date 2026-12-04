@@ -27,6 +27,10 @@ export function verifyContextToken(
   token: unknown,
   opts: { jwks: { get(kid?: string): Promise<unknown> }; issuer: string; audience: string; nowMs?: number },
 ): Promise<ContextClaims>;
+export function verifyIdToken(
+  token: unknown,
+  opts: { jwks: { get(kid?: string): Promise<unknown> }; issuer: string; clientId: string; nonce: string | null; nowMs?: number },
+): Promise<Record<string, unknown>>;
 export function normaliseCaps(raw: unknown): UmsCap[];
 export const RULES: Record<"teach" | "review_flags", string[]>;
 export function capacityFor(caps: UmsCap[] | undefined, action: "teach" | "review_flags"): UmsCap | null;

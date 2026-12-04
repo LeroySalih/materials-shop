@@ -96,6 +96,35 @@ export async function verifyContextToken(token, { jwks, issuer, audience, nowMs 
   return { ...claims, caps: normaliseCaps(claims.caps) };
 }
 
+/**
+ * Checks Keycloak's id_token from the code exchange: RS256 with Keycloak's keys, `iss` the realm,
+ * `aud` this client, the `nonce` this sign-in sent, not expired. Returns its claims; throws
+ * TokenError otherwise.
+ */
+export async function verifyIdToken(token, { jwks, issuer, clientId, nonce, nowMs = Date.now() }) {
+  if (typeof token !== "string") throw new TokenError("No id_token.");
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new TokenError("Not a JWT.");
+  let header, claims;
+  try {
+    header = b64urlJson(parts[0]);
+    claims = b64urlJson(parts[1]);
+  } catch {
+    throw new TokenError("Not a JWT.");
+  }
+  if (header?.alg !== "RS256") throw new TokenError("Not RS256.");
+  const key = await jwks.get(header.kid ?? "");
+  if (!key) throw new TokenError("Unknown signing key.");
+  if (!verifySignature("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2], "base64url"))) throw new TokenError("Bad signature.");
+  if (claims?.iss !== issuer) throw new TokenError("Wrong issuer.");
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!aud.includes(clientId)) throw new TokenError("Wrong audience.");
+  if (aud.length > 1 && claims.azp !== clientId) throw new TokenError("Wrong azp.");
+  if (!nonce || claims.nonce !== nonce) throw new TokenError("Wrong nonce.");
+  if (typeof claims.exp !== "number" || claims.exp + CLOCK_LEEWAY_S <= nowMs / 1000) throw new TokenError("Expired.");
+  return claims;
+}
+
 /** Keeps the capacities we understand, in the token's order. */
 export function normaliseCaps(raw) {
   if (!Array.isArray(raw)) return [];
@@ -168,7 +197,7 @@ export function umsConfigFromEnv(env = process.env) {
   return {
     issuer: trim(env.OIDC_ISSUER) || "https://auth.mr-salih.org/realms/mrsalih",
     clientId: String(env.OIDC_CLIENT_ID ?? "").trim() || "material-shop",
-    clientSecret: String(env.MATERIAL_SHOP_OIDC_SECRET ?? ""),
+    clientSecret: String(env.KEYCLOAK_CLIENT_SECRET || env.MATERIAL_SHOP_OIDC_SECRET || ""),
     umsOrigin,
     umsIssuer: trim(env.UMS_ISSUER) || umsOrigin,
     audience: String(env.UMS_AUDIENCE ?? "").trim() || "material-shop",

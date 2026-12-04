@@ -14,6 +14,8 @@ export interface Teacher {
   refresh: () => Promise<Me | null>;
   signOut: () => void;
   error: string | null;
+  /** Under UMS: a new sign-in token now, so a class just made in UMS is in it. */
+  renew: () => Promise<void>;
 }
 
 export function useTeacher(auth: Auth): Teacher {
@@ -87,5 +89,6 @@ export function useTeacher(auth: Auth): Teacher {
     setMe(null);
   }, [own, ums, endSignIn]);
 
-  return { me, token, signedIn, setMe, refresh, signOut, error };
+  const { renewSession } = auth;
+  return { me, token, signedIn, setMe, refresh, signOut, error, renew: renewSession };
 }

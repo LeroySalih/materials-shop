@@ -39,6 +39,7 @@ services:
       # Sign-in: "legacy" (DINO + email teachers) or "ums" (docs/UMS-LOGIN.md).
       AUTH_PROVIDER: ${AUTH_PROVIDER:-legacy}
       MATERIAL_SHOP_OIDC_SECRET: ${MATERIAL_SHOP_OIDC_SECRET:-}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
       OIDC_ISSUER: ${OIDC_ISSUER:-https://auth.mr-salih.org/realms/mrsalih}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-material-shop}
       UMS_ORIGIN: ${UMS_ORIGIN:-https://ums.mr-salih.org}

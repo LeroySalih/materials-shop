@@ -259,10 +259,17 @@ const MIGRATIONS = [
    ALTER TABLE schools ADD COLUMN ums_group_id TEXT;
    CREATE UNIQUE INDEX schools_ums_group ON schools (ums_group_id) WHERE ums_group_id IS NOT NULL;`,
 
-  // 11: sign-up (docs/UMS-LOGIN.md, "Creating an account"). A sign-in that went to Keycloak's
-  // registration page says which kind of account it is making ('teacher'), so the callback can
-  // ask UMS to set the new account up (POST /v1/signup/teacher) before signing it in.
+  // 11: a sign-in's kind of sign-up. No longer used: UMS's own /signup page makes accounts now
+  // (migration 12). Kept, as migrations are never edited.
   `ALTER TABLE ums_logins ADD COLUMN signup TEXT;`,
+
+  // 12: UMS owns sign-up, classes and rosters (docs/UMS-LOGIN.md, docs/CLASSES.md). The nonce a
+  // sign-in sent Keycloak, checked in the id_token. A class here can be tied to a UMS class: its
+  // pupils join through UMS (join code or link, the teacher lets them in) and are keyed on their
+  // person_id; the class's settings, games, homework and live games stay here.
+  `ALTER TABLE ums_logins ADD COLUMN nonce TEXT;
+   ALTER TABLE classes ADD COLUMN ums_class_id TEXT;
+   CREATE UNIQUE INDEX classes_ums_class ON classes (ums_class_id) WHERE ums_class_id IS NOT NULL;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

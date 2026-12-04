@@ -4,9 +4,9 @@
 // browser holds only an HttpOnly session cookie and, in memory, the current context token, which
 // it sends as a Bearer token to the rest of the API. See docs/UMS-LOGIN.md.
 //
-//   GET  /api/auth/login              starts sign-in: redirects to Keycloak
-//        ?signup=teacher              …at its registration page (prompt=create); the callback then
-//                                     asks UMS to set the new teacher up (POST /v1/signup/teacher)
+//   GET  /api/auth/login              starts sign-in: redirects to Keycloak (?pin=1: the pupil card page)
+//   GET  /api/auth/signup             "Create teacher account": UMS's sign-up page, then back here to sign in
+//   GET  /api/auth/join[?code=]       "Join your class": UMS's join page (pupils), then back here to sign in
 //   GET  /api/auth/callback           Keycloak returns here (the redirect URI to register)
 //   GET  /api/auth/session            {state: "signed_out" | "no_group" | "pick_group" | "signed_in", …};
 //                                     renews the context token when it is near its end
@@ -15,13 +15,10 @@
 //
 // Nothing here logs tokens, names or emails: only ids and status codes.
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
-import { TokenError, verifyContextToken } from "./ums.mjs";
+import { createJwks, TokenError, verifyContextToken, verifyIdToken } from "./ums.mjs";
 
 const COOKIE = "ms_session";
-/** The accounts someone can make here (docs/UMS-LOGIN.md, "Creating an account"). */
-const SIGNUP_KINDS = new Set(["teacher"]);
-/** A group from /v1/me/groups in which the person is a teacher. */
-const isTeacherGroup = (g) => Array.isArray(g?.caps) && g.caps.some((c) => c?.r === "teacher");
+
 const LOGIN_MINUTES = 10;
 /** Renew the context token when it has less than this left. */
 export const RENEW_EARLY_MS = 2 * 60_000;
@@ -32,6 +29,14 @@ const IDLE_DAYS = 30;
 const DAY = 86_400_000;
 const NAME_TTL_MS = 60 * 60_000;
 
+/** A page of this site to return to, else "/". */
+const safeBack = (back) => (typeof back === "string" && /^\/(?!\/)[\w\-./?=&%]*$/.test(back) ? back : "/");
+/** Why UMS refused a context token, in words, by UMS's error code. */
+const CONTEXT_MESSAGES = {
+  app_access_pending: "Your account is waiting to be allowed into Materials Shop. Ask your teacher or the site's admin.",
+  app_access_revoked: "Your account can no longer use Materials Shop. Ask your teacher or the site's admin.",
+  signup_required: "Finish signing up first.",
+};
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const b64url = (b) => Buffer.from(b).toString("base64url");
 
@@ -76,7 +81,7 @@ export function sealer(secret) {
  */
 export function createOidc(db, h, cfg) {
   const q = {
-    insertLogin: db.prepare("INSERT INTO ums_logins (state_hash, verifier, return_to, created_at, signup) VALUES (?, ?, ?, ?, ?)"),
+    insertLogin: db.prepare("INSERT INTO ums_logins (state_hash, verifier, return_to, created_at, nonce) VALUES (?, ?, ?, ?, ?)"),
     login: db.prepare("SELECT * FROM ums_logins WHERE state_hash = ?"),
     dropLogin: db.prepare("DELETE FROM ums_logins WHERE state_hash = ?"),
     oldLogins: db.prepare("DELETE FROM ums_logins WHERE created_at < ?"),
@@ -101,6 +106,7 @@ export function createOidc(db, h, cfg) {
   const names = new Map(); // person id -> { name, until }; memory only, never stored
 
   let discovery = null;
+  let kcKeys = null; // Keycloak's signing keys, for the id_token
   let discoveredAt = 0;
   async function oidc() {
     if (discovery && nowMs() - discoveredAt < 3_600_000) return discovery;
@@ -108,6 +114,7 @@ export function createOidc(db, h, cfg) {
     if (!r.ok) throw new Error(`OIDC discovery ${r.status}`);
     const d = await r.json();
     if (d.issuer !== cfg.issuer) throw new Error("OIDC discovery: issuer does not match OIDC_ISSUER");
+    if (!discovery || discovery.jwks_uri !== d.jwks_uri) kcKeys = d.jwks_uri ? createJwks(d.jwks_uri, { fetchImpl: h.fetchImpl, now: nowMs }) : null;
     discovery = d;
     discoveredAt = nowMs();
     return d;
@@ -140,7 +147,7 @@ export function createOidc(db, h, cfg) {
       signal: AbortSignal.timeout(10_000),
     });
     const json = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(`UMS ${path} ${r.status} ${json?.error ?? ""}`.trim()), { umsStatus: r.status, umsError: json?.error });
+    if (!r.ok) throw Object.assign(new Error(`UMS ${path} ${r.status} ${json?.error ?? ""}`.trim()), { umsStatus: r.status, umsError: json?.error, umsDetails: json?.details ?? null });
     return json;
   }
 
@@ -209,7 +216,7 @@ export function createOidc(db, h, cfg) {
     } catch (e) {
       if (e.umsStatus === 401 || e.umsStatus === 403) {
         console.error(`[auth] UMS refused /v1/context: ${e.umsStatus} ${e.umsError ?? ""}`);
-        throw fail(401, "Your school account can't use Materials Shop in that group.", e.umsError ?? "context_refused");
+        throw Object.assign(fail(401, CONTEXT_MESSAGES[e.umsError] ?? "Your school account can't use Materials Shop in that group.", e.umsError ?? "context_refused"), { details: e.umsDetails });
       }
       throw fail(502, "Couldn't reach the school sign-in service. Try again.", "ums_unreachable");
     }
@@ -284,18 +291,30 @@ export function createOidc(db, h, cfg) {
     cookie(res, null);
   }
 
+  /** A sign-in UMS refused, as a `?signin_error=` code the start screen explains. */
+  function refusal(e) {
+    const why = { unknown_client: "app_not_registered", account_not_active: "account_not_active", app_access_pending: "app_access_pending", app_access_revoked: "app_access_revoked" }[e.umsError];
+    return why ?? (e.umsStatus === 403 || e.umsStatus === 401 ? "refused" : "unreachable");
+  }
+
+  /** Where the browser goes back to after UMS: this site's sign-in, which then returns to `back`. */
+  const backHere = (back) => `${cfg.appOrigin}/api/auth/login?${new URLSearchParams({ return: safeBack(back) })}`;
+
   /**
-   * The person's groups from UMS, well-formed entries only. Signing up, an account UMS doesn't
-   * know yet ("no_account") is expected: it is the account about to be made, so it is no groups.
+   * UMS's page to finish signing up (from `signup_required`), coming back here to sign in. Only a
+   * page on UMS's own origin is followed; anything else goes to UMS's /signup.
    */
-  async function umsGroups(accessToken, signup) {
+  function finishSignupUrl(raw, back) {
+    let u;
     try {
-      const g = await ums("/v1/me/groups", accessToken);
-      return (Array.isArray(g.groups) ? g.groups : []).filter((x) => typeof x?.group_id === "string");
-    } catch (e) {
-      if (signup && e.umsError === "no_account") return [];
-      throw e;
+      u = new URL(String(raw ?? ""));
+      if (u.origin !== cfg.umsOrigin) u = null;
+    } catch {
+      u = null;
     }
+    if (!u) u = new URL(`${cfg.umsOrigin}/signup?app=${encodeURIComponent(cfg.audience)}`);
+    u.searchParams.set("return_to", backHere(back));
+    return u.toString();
   }
 
   async function handle(req, res, path) {
@@ -308,23 +327,33 @@ export function createOidc(db, h, cfg) {
       if (!d) return redirect(res, "/?signin_error=unreachable");
       const state = b64url(randomBytes(24));
       const verifier = b64url(randomBytes(48));
-      const back = url.searchParams.get("return") ?? "/";
-      const returnTo = /^\/(?!\/)[\w\-./?=&%]*$/.test(back) ? back : "/";
-      const signup = SIGNUP_KINDS.has(url.searchParams.get("signup") ?? "") ? url.searchParams.get("signup") : null;
-      q.insertLogin.run(sha256(state), box.seal(verifier), returnTo, nowIso(), signup);
+      const returnTo = safeBack(url.searchParams.get("return"));
+      const nonce = b64url(randomBytes(24));
+      q.insertLogin.run(sha256(state), box.seal(verifier), returnTo, nowIso(), nonce);
       const auth = new URLSearchParams({
         response_type: "code",
         client_id: cfg.clientId,
         redirect_uri: redirectUri,
-        scope: "openid",
+        scope: "openid profile",
         state,
+        nonce,
         code_challenge: b64url(createHash("sha256").update(verifier).digest()),
         code_challenge_method: "S256",
       });
-      // OIDC "Initiating User Registration": Keycloak opens its registration page instead of sign-in
-      // (it has a "Back to login" link for someone who already has an account).
-      if (signup) auth.set("prompt", "create");
+      // Pupils with a card from their teacher (school code, pupil ID, PIN): Keycloak's pupil card page.
+      if (url.searchParams.get("pin") === "1") auth.set("pupil_login", "pin");
       return redirect(res, `${d.authorization_endpoint}?${auth}`);
+    }
+
+    // "Create teacher account" and "Join your class": UMS's own pages make the account (Keycloak
+    // checks a teacher's email; a pupil picks a username or email and a password there). Then UMS
+    // sends them to this site's sign-in, which is instant as they are signed in at Keycloak.
+    if ((path === "/api/auth/signup" || path === "/api/auth/join") && req.method === "GET") {
+      const back = safeBack(url.searchParams.get("return"));
+      const code = (url.searchParams.get("code") ?? "").trim().toUpperCase();
+      const page = path === "/api/auth/signup" ? "/signup" : /^[A-Z0-9]{4,12}$/.test(code) ? `/join/${code}` : "/join";
+      const p = new URLSearchParams({ app: cfg.audience, return_to: backHere(back) });
+      return redirect(res, `${cfg.umsOrigin}${page}?${p}`);
     }
 
     if (path === "/api/auth/callback" && req.method === "GET") {
@@ -341,29 +370,25 @@ export function createOidc(db, h, cfg) {
         console.error(`[auth] code exchange failed: ${e.code ?? e.message}`);
         return redirect(res, "/?signin_error=failed");
       }
-      let groups;
-      let newGroup = null;
       try {
-        let raw = await umsGroups(t.access_token, login.signup);
-        if (login.signup === "teacher" && !raw.some(isTeacherGroup)) {
-          // A new teacher (or someone with an account but no teacher group): UMS makes their own
-          // solo teacher group on the free plan, with them as its teacher and owner.
-          try {
-            const made = await ums("/v1/signup/teacher", t.access_token, { method: "POST", body: JSON.stringify({ app: "material-shop" }) });
-            newGroup = typeof made?.group_id === "string" ? made.group_id : null;
-          } catch (e) {
-            console.error(`[auth] UMS refused /v1/signup/teacher: ${e.umsStatus ?? "no reply"} ${e.umsError ?? e.message}`);
-            const why = { email_not_verified: "email_not_verified", account_not_active: "account_not_active", unknown_client: "app_not_registered" }[e.umsError];
-            return redirect(res, `/signup?signin_error=${why ?? (e.umsStatus === 404 ? "signup_unavailable" : "signup_failed")}`);
-          }
-          raw = await umsGroups(t.access_token, null);
-        }
-        groups = raw.map((x) => ({ group_id: x.group_id, name: String(x.name ?? ""), schools: (Array.isArray(x.schools) ? x.schools : []).map((s) => String(s?.name ?? "")).filter(Boolean) }));
+        await oidc();
+        if (!kcKeys) throw new TokenError("No Keycloak keys.");
+        await verifyIdToken(t.id_token, { jwks: kcKeys, issuer: cfg.issuer, clientId: cfg.clientId, nonce: login.nonce, nowMs: nowMs() });
       } catch (e) {
-        // UMS's error code ("unknown_client", "no_account", "account_not_active" …) says which step failed. No personal data.
+        console.error(`[auth] id_token refused: ${e instanceof TokenError ? e.message : "keys unavailable"}`);
+        return redirect(res, "/?signin_error=failed");
+      }
+      let groups;
+      try {
+        const g = await ums("/v1/me/groups", t.access_token);
+        groups = (Array.isArray(g.groups) ? g.groups : [])
+          .filter((x) => typeof x?.group_id === "string")
+          .map((x) => ({ group_id: x.group_id, name: String(x.name ?? ""), schools: (Array.isArray(x.schools) ? x.schools : []).map((s) => String(s?.name ?? "")).filter(Boolean) }));
+      } catch (e) {
+        // UMS's error code ("unknown_client", "signup_required", "account_not_active" …) says which step failed. No personal data.
         console.error(`[auth] UMS refused /v1/me/groups: ${e.umsStatus ?? "no reply"} ${e.umsError ?? e.message}`);
-        const why = { unknown_client: "app_not_registered", no_account: "no_account", account_not_active: "account_not_active" }[e.umsError];
-        return redirect(res, `/?signin_error=${why ?? (e.umsStatus === 403 || e.umsStatus === 401 ? "refused" : "unreachable")}`);
+        if (e.umsError === "signup_required") return redirect(res, finishSignupUrl(e.umsDetails?.signup_url, login.return_to));
+        return redirect(res, `/?signin_error=${refusal(e)}`);
       }
       const raw = b64url(randomBytes(32));
       const idHash = sha256(raw);
@@ -378,14 +403,17 @@ export function createOidc(db, h, cfg) {
       storeTokens(idHash, t);
       cookie(res, raw);
       const s = q.get.get(idHash);
-      // A new teacher goes straight into the group just made for them, even if they have others.
-      const only = newGroup && groups.some((g) => g.group_id === newGroup) ? newGroup : groups.length === 1 ? groups[0].group_id : null;
-      if (only) {
+      if (groups.length === 1) {
         try {
-          await issueContext({ ...s }, only);
+          await issueContext({ ...s }, groups[0].group_id);
         } catch (e) {
           console.error(`[auth] UMS refused /v1/context: ${e.code ?? e.message}`);
-          return redirect(res, "/?signin_error=context");
+          if (e.code === "signup_required") {
+            endSession(res, q.get.get(idHash));
+            return redirect(res, finishSignupUrl(e.details?.signup_url, login.return_to));
+          }
+          const known = { app_access_pending: "app_access_pending", app_access_revoked: "app_access_revoked", account_not_active: "account_not_active" }[e.code];
+          return redirect(res, `/?signin_error=${known ?? "context"}`);
         }
       }
       return redirect(res, login.return_to || "/");
@@ -402,7 +430,9 @@ export function createOidc(db, h, cfg) {
             const cur = q.get.get(s.id_hash);
             if (!cur) return { state: "signed_out" };
             const row = { ...cur };
-            if (row.context_token && Date.parse(row.context_expires_at) - nowMs() < RENEW_EARLY_MS) await issueContext(row, row.group_id);
+            // ?renew=1: a new context token now, e.g. after making a class, so it shows in caps.
+            const renew = url.searchParams.get("renew") === "1" && sameOrigin(req);
+            if (row.context_token && (renew || Date.parse(row.context_expires_at) - nowMs() < RENEW_EARLY_MS)) await issueContext(row, row.group_id);
             q.used.run(nowIso(), row.id_hash);
             return view(row);
           }),

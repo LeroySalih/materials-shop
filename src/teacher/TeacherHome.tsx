@@ -6,7 +6,7 @@ import { formatCode } from "../results/leaderboard";
 import type { Settings } from "../engine/game";
 import { Link } from "../app/router";
 import { SettingsPicker } from "./SettingsPicker";
-import { createClass, describeLicence, fmtDate, listClasses, type ClassInfo, type Licence } from "./api";
+import { addUmsClass, createClass, describeLicence, fmtDate, listClasses, type ClassInfo, type Licence, type UmsClass } from "./api";
 import type { Teacher } from "./useTeacher";
 
 export function LicenceBanner({ licence, onAccount }: { licence: Licence; onAccount?: () => void }) {
@@ -52,6 +52,8 @@ export function TeacherHome({
 }) {
   const me = teacher.me!;
   const [classes, setClasses] = useState<ClassInfo[] | null>(null);
+  // Under UMS: the teacher's classes in UMS that aren't in Materials Shop yet.
+  const [umsClasses, setUmsClasses] = useState<UmsClass[]>([]);
   // How many classes count towards the plan: the teacher's own, or (school licence) the whole school's.
   const [counted, setCounted] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +69,7 @@ export function TeacherHome({
     try {
       const r = await listClasses(await teacher.token());
       setClasses(r.classes);
+      setUmsClasses(r.umsClasses ?? []);
       setCounted(r.counted ?? r.classes.length);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load your classes.");
@@ -85,6 +88,8 @@ export function TeacherHome({
     setError(null);
     try {
       const c = await createClass(await teacher.token(), name, fixed ? game : null);
+      // Made in UMS too: a new sign-in token has it, so UMS lets this teacher manage it.
+      if (c.renew) await teacher.renew();
       onClass(c.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't make the class.");
@@ -92,6 +97,20 @@ export function TeacherHome({
     }
   };
 
+  const addFromUms = async (u: UmsClass) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const c = await addUmsClass(await teacher.token(), u.id, fixed ? game : null);
+      if (c.renew) await teacher.renew();
+      onClass(c.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't add the class.");
+      setBusy(false);
+    }
+  };
+
+  const ums = me.via === "ums";
   const max = me.licence.limits.classes;
   const roomForAnother = classes !== null && (max === null || counted < max);
   const schoolLicence = me.licence.limits.schoolResults;
@@ -113,8 +132,9 @@ export function TeacherHome({
 
         <h2>Your classes</h2>
         <p className="hint">
-          Pupils join a class once with its code, on the Play page. After that every game they play is recorded here for you. Open a class to start a live game for it in
-          a lesson.
+          {ums
+            ? "Pupils join a class with its join code or link and an account of their own, and you let each one in. After that every game they play signed in is recorded here for you. Open a class to start a live game for it in a lesson."
+            : "Pupils join a class once with its code, on the Play page. After that every game they play is recorded here for you. Open a class to start a live game for it in a lesson."}
         </p>
         {classes === null && !error && <p role="status">Loading…</p>}
         {classes?.length === 0 && <p>No classes yet.</p>}
@@ -123,7 +143,7 @@ export function TeacherHome({
             {classes.map((c) => (
               <li key={c.id}>
                 <span>
-                  <b>{c.name}</b> <span className="code">{formatCode(c.code)}</span>
+                  <b>{c.name}</b> {!c.ums && <span className="code">{formatCode(c.code)}</span>}
                   <br />
                   <small>
                     {c.pupils} pupil{c.pupils === 1 ? "" : "s"}
@@ -147,6 +167,28 @@ export function TeacherHome({
                 : `Your plan has ${max} classes. Delete one to make another, or look at a school licence (20 classes across the school).`}{" "}
             <Link to="/pricing">See the plans</Link>
           </p>
+        )}
+        {ums && umsClasses.length > 0 && (
+          <>
+            <h3>Your classes in your school account</h3>
+            <p className="hint">
+              Classes you already have (made in DINO or by your school). Add one to use it here: its pupils are already in it, and their games are recorded once they
+              sign in.
+            </p>
+            <ul className="sessions">
+              {umsClasses.map((u) => (
+                <li key={u.id}>
+                  <span>
+                    <b>{u.name}</b>
+                    {u.school && <small className="muted"> {u.school}</small>}
+                  </span>
+                  <button type="button" className="btn ghost" disabled={busy || !roomForAnother} onClick={() => void addFromUms(u)}>
+                    Use in Materials Shop<span className="visually-hidden"> {u.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
         {roomForAnother && (
           <form

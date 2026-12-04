@@ -75,6 +75,36 @@ export interface ClassInfo {
   mine?: boolean;
   /** Whose class it is, when it isn't the teacher's own. */
   teacher?: string | null;
+  /** Under UMS: the class is also a class in UMS, which pupils join with their school account. */
+  ums?: boolean;
+  /** Just made (or tied) in UMS: renew the sign-in so it is in the token. */
+  renew?: boolean;
+}
+
+/** A class the teacher has in UMS (made in DINO or by the school) that isn't in Materials Shop yet. */
+export interface UmsClass {
+  id: string;
+  name: string;
+  code: string | null;
+  school: string | null;
+}
+
+/** UMS's side of a class page: its join code and link, and pupils waiting to be let in. */
+export interface UmsClassSide {
+  joinCode?: string | null;
+  joinUrl?: string | null;
+  waiting?: { personId: string; name: string; askedAt: string | null }[];
+  /** UMS couldn't be asked just now. */
+  error?: string;
+}
+
+/** A pupil's sign-in for a PIN card, shown once. */
+export interface PinCard {
+  name: string;
+  schoolCode: string;
+  pupilId: string;
+  username: string;
+  pin: string;
 }
 
 /** A pupil in a class; the totals come with pupil history (the teacher plan and up). */
@@ -90,6 +120,9 @@ export interface PupilRow {
   money?: number;
   bestDay?: number | null;
   lastPlayed?: string | null;
+  /** Under UMS: on the class's roster in UMS, and whether they sign in with a PIN card. */
+  inUms?: boolean;
+  pinCard?: boolean;
 }
 
 /** Answers counted by outcome. */
@@ -289,9 +322,19 @@ export const joinSchool = (token: string, code: string) => api<Me>("/api/teacher
 export const leaveSchool = (token: string) => api<Me>("/api/teacher/school", { token, body: { leave: true } });
 export const removeSchoolMember = (token: string, id: string) => api<Me>(`/api/teacher/school/members/${id}/remove`, { token, method: "POST" });
 
-export const listClasses = (token: string) => api<{ classes: ClassInfo[]; licence: Licence; counted?: number }>("/api/classes", { token });
+export const listClasses = (token: string) =>
+  api<{ classes: ClassInfo[]; licence: Licence; counted?: number; umsClasses?: UmsClass[] | null }>("/api/classes", { token });
 export const createClass = (token: string, name: string, settings: Settings | null) => api<ClassInfo>("/api/classes", { token, body: { name, settings } });
-export const getClass = (token: string, id: string) => api<{ class: ClassInfo; pupils: PupilRow[]; licence: Licence }>(`/api/classes/${id}`, { token });
+/** Uses one of the teacher's UMS classes in Materials Shop too. */
+export const addUmsClass = (token: string, umsClassId: string, settings: Settings | null) => api<ClassInfo>("/api/classes", { token, body: { umsClassId, settings } });
+export const getClass = (token: string, id: string) => api<{ class: ClassInfo; pupils: PupilRow[]; licence: Licence; ums?: UmsClassSide }>(`/api/classes/${id}`, { token });
+/** An older class: made in UMS too, so pupils join it with their school account. */
+export const moveClassToUms = (token: string, id: string) => api<ClassInfo>(`/api/classes/${id}/ums`, { token, method: "POST" });
+export const letPupilIn = (token: string, id: string, personId: string, yes: boolean) =>
+  api<unknown>(`/api/classes/${id}/waiting/${encodeURIComponent(personId)}/${yes ? "let-in" : "turn-away"}`, { token, method: "POST" });
+export const makePinCards = (token: string, id: string, pupils: { givenName: string; familyName: string }[]) =>
+  api<{ cards: PinCard[] }>(`/api/classes/${id}/pin-cards`, { token, body: { pupils } });
+export const resetPupilPin = (token: string, id: string, pupilId: string) => api<{ name: string; username: string; pin: string }>(`/api/classes/${id}/pupils/${pupilId}/pin`, { token, method: "POST" });
 export const updateClass = (token: string, id: string, change: { name?: string; settings?: Settings | null; joining?: boolean }) =>
   api<ClassInfo>(`/api/classes/${id}`, { token, body: change });
 export const newClassCode = (token: string, id: string) => api<ClassInfo>(`/api/classes/${id}/code`, { token, method: "POST" });

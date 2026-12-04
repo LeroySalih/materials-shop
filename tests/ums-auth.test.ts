@@ -21,6 +21,8 @@ function keypair(kid: string) {
 }
 const KEY = keypair("k1");
 const OTHER = keypair("k2");
+/** Keycloak's own key, for its id_tokens. */
+const KC_KEY = keypair("kc1");
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 function jwt(claims: Record<string, unknown>, { key = KEY.privateKey, kid = "k1", alg = "RS256", typ = "at+jwt" }: { key?: KeyObject; kid?: string; alg?: string; typ?: string } = {}) {
@@ -194,6 +196,16 @@ const KC = {
   jwks_uri: `${ISSUER}/protocol/openid-connect/certs`,
 };
 
+/** A class in the fake UMS: its teacher, and each pupil waiting ("pending") or in it ("active"). */
+interface FakeClass {
+  id: string;
+  name: string;
+  join_code: string;
+  grp: string;
+  teacher: string;
+  members: Map<string, { status: "pending" | "active"; given: string; family: string; pinCard: boolean }>;
+}
+
 interface Account {
   groups: { group_id: string; name: string; person: string; caps: UmsCap[] }[];
   given: string;
@@ -217,15 +229,19 @@ let db: DatabaseSync;
 let base: string;
 let server: Server;
 let log: { url: string; method: string; body: string; auth: string | null }[];
-let pendingCodes: Map<string, { account: string; challenge: string; redirect: string }>;
+let pendingCodes: Map<string, { account: string; challenge: string; redirect: string; nonce?: string | null }>;
 let refreshTokens: Map<string, string>; // refresh token -> account
 let accessTokens: Map<string, { account: string; exp: number }>;
 let endedSessions: Set<string>;
 let n: number;
 let refuseGroups: string | null;
-// Sign-up (POST /v1/signup/teacher): accounts UMS made here, and whether UMS has the endpoint yet.
-let signups: Map<string, Account>;
-let signupEndpoint: boolean;
+// /v1/context refusing with this error (app_access_pending …), or null.
+let refuseContext: string | null;
+// Keycloak logins that never finished UMS sign-up (signup_required).
+let notSignedUp: Set<string>;
+let umsClasses: Map<string, FakeClass>;
+// Keycloak's id_token nonce per code, as Keycloak echoes the authorize request's nonce.
+let idNonce: string | null;
 // UMS billing (docs/SUBSCRIPTIONS.md): what each person gets, each group's plan, and who has had a trial.
 let plans: Map<string, Ent>;
 let groupPlans: Map<string, { plan_code: string; is_trial: boolean }>;
@@ -234,13 +250,86 @@ let trialsUsed: Set<string>;
 let entCalls: number;
 let entVersion: string;
 
-function kcTokens(account: string) {
+function kcTokens(account: string, nonce: string | null = null) {
   n++;
   const access = `kc-access-${n}`;
   const refresh = `kc-refresh-${n}`;
   accessTokens.set(access, { account, exp: clock + 300_000 });
   refreshTokens.set(refresh, account);
-  return { access_token: access, refresh_token: refresh, id_token: `kc-id-${n}`, expires_in: 300, refresh_expires_in: 1800, token_type: "Bearer" };
+  const id_token = jwt({ iss: ISSUER, aud: AUD, azp: AUD, sub: `kc-${account}`, nonce: nonce ?? undefined, iat: s(clock), exp: s(clock) + 300 }, { key: KC_KEY.privateKey, kid: "kc1", typ: "JWT" });
+  return { access_token: access, refresh_token: refresh, id_token, expires_in: 300, refresh_expires_in: 1800, token_type: "Bearer" };
+}
+
+/** The person an account has in a group (its first, when no group is named). */
+const personOf = (account: string, grp?: string) => (grp ? ACCOUNTS[account]!.groups.find((g) => g.group_id === grp) : ACCOUNTS[account]!.groups[0])!.person;
+
+/** UMS's class endpoints, with a context token (sub = person) or a Keycloak token for joining. */
+function umsClassApi(url: URL, method: string, bearer: string, body: string): Response | null {
+  const { sub = "", grp = "" } = subOf(bearer);
+  if (url.pathname === "/v1/classes" && method === "POST") {
+    const caps = (JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}").caps ?? []) as UmsCap[];
+    if (!caps.some((c) => c.r === "teacher")) return Response.json({ error: "forbidden", message: "no" }, { status: 403 });
+    const b = JSON.parse(body || "{}");
+    expect(b.subject).toBe("Design & Technology");
+    const id = `uc-${++n}`;
+    const c: FakeClass = { id, name: b.name, join_code: `JN${n}AB`, grp, teacher: sub, members: new Map() };
+    umsClasses.set(id, c);
+    return Response.json({ class: { id, name: c.name, join_code: c.join_code, join_url: `${UMS}/join/${c.join_code}` } }, { status: 201 });
+  }
+  const m = /^\/v1\/classes\/([^/]+)\/(join-requests|members|pupils)(?:\/([^/]+)\/(approve|reject))?$/.exec(url.pathname);
+  if (m) {
+    const c = umsClasses.get(m[1]!);
+    if (!c || c.grp !== grp) return Response.json({ error: "not_found", message: "No such class" }, { status: 404 });
+    if (c.teacher !== sub) return Response.json({ error: "forbidden", message: "no" }, { status: 403 });
+    if (m[2] === "join-requests" && !m[3]) {
+      const requests = [...c.members].filter(([, x]) => x.status === "pending").map(([id, x]) => ({ person_id: id, given_name: x.given, family_name: x.family, asked_at: "2026-12-03T08:00:00Z" }));
+      return Response.json({ requests });
+    }
+    if (m[2] === "join-requests" && method === "POST") {
+      const x = c.members.get(m[3]!);
+      if (!x || x.status !== "pending") return Response.json({ error: "not_found", message: "Nobody is waiting" }, { status: 404 });
+      if (m[4] === "approve") x.status = "active";
+      else c.members.delete(m[3]!);
+      return Response.json({ class_id: c.id, person_id: m[3], status: m[4] === "approve" ? "active" : "rejected" });
+    }
+    if (m[2] === "members") {
+      const members = [{ person_id: c.teacher, given_name: "T", family_name: "T", role: "teacher", email: "t@school.test" }].concat(
+        [...c.members].filter(([, x]) => x.status === "active").map(([id, x]) => ({ person_id: id, given_name: x.given, family_name: x.family, role: "pupil", email: null as unknown as string, ...(x.pinCard ? { pupil_code: "sa11" } : {}) })),
+      );
+      return Response.json({ class: { id: c.id }, members });
+    }
+    if (m[2] === "pupils" && method === "POST") {
+      const list = JSON.parse(body) as { given_name: string; family_name?: string }[];
+      const pupils = list.map((p) => {
+        const id = `pin-${++n}`;
+        c.members.set(id, { status: "active", given: p.given_name, family: p.family_name ?? "", pinCard: true });
+        return { person_id: id, school_code: "westfield", pupil_id: `p${n}`, username: `westfield.p${n}`, pin: "123456" };
+      });
+      return Response.json({ pupils, note: "PINs are shown once." }, { status: 201 });
+    }
+  }
+  const pin = /^\/v1\/persons\/([^/]+)\/pin$/.exec(url.pathname);
+  if (pin && method === "POST") {
+    const c = [...umsClasses.values()].find((k) => k.teacher === sub && k.members.get(pin[1]!)?.status === "active");
+    if (!c) return Response.json({ error: "forbidden", message: "no" }, { status: 403 });
+    return Response.json({ username: "westfield.p1", pin: "654321", note: "Shown once." });
+  }
+  return null;
+}
+
+/** The UMS class an app class is tied to. */
+const umsIdOf = (classId: string) => (db.prepare("SELECT ums_class_id FROM classes WHERE id = ?").get(classId) as { ums_class_id: string }).ums_class_id;
+
+/** A pupil already let into the UMS class (asked to join, and the teacher said yes in UMS). */
+function inClass(account: string, classId: string) {
+  askToJoin(account, umsIdOf(classId));
+  umsClasses.get(umsIdOf(classId))!.members.get(personOf(account))!.status = "active";
+}
+
+/** A pupil asks to join a UMS class on UMS's join page (outside this app). */
+function askToJoin(account: string, umsClassId: string) {
+  const a = ACCOUNTS[account]!;
+  umsClasses.get(umsClassId)!.members.set(personOf(account), { status: "pending", given: a.given, family: a.family, pinCard: false });
 }
 
 interface Ent {
@@ -317,7 +406,7 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
       pendingCodes.delete(f.get("code") ?? "");
       const challenge = createHash("sha256").update(f.get("code_verifier") ?? "").digest("base64url");
       if (!p || p.challenge !== challenge || p.redirect !== f.get("redirect_uri")) return Response.json({ error: "invalid_grant" }, { status: 400 });
-      return Response.json(kcTokens(p.account));
+      return Response.json(kcTokens(p.account, idNonce ?? p.nonce ?? null));
     }
     if (f.get("grant_type") === "refresh_token") {
       const account = refreshTokens.get(f.get("refresh_token") ?? "");
@@ -333,26 +422,14 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     return new Response(null, { status: 204 });
   }
   if (url.href === `${UMS}/.well-known/jwks.json`) return Response.json({ keys: [KEY.jwk] });
+  if (url.href === KC.jwks_uri) return Response.json({ keys: [KC_KEY.jwk] });
   const kc = accessTokens.get(bearer);
-  const kcLive = kc && kc.exp > clock && !endedSessions.has(kc.account) ? kc.account : null;
-  const kcAccount = kcLive ? (signups.get(kcLive) ?? ACCOUNTS[kcLive]) : null;
-  if (url.href === `${UMS}/v1/signup/teacher` && init.method === "POST" && signupEndpoint) {
-    if (!kcLive) return Response.json({ error: "bad_token" }, { status: 401 });
-    if (kcLive === "unverified") return Response.json({ error: "email_not_verified", message: "Confirm your email first" }, { status: 403 });
-    expect(JSON.parse(body)).toEqual({ app: "material-shop" });
-    // A copy, so the shared ACCOUNTS stay as they are for the other tests.
-    const acc: Account = kcAccount ? { ...kcAccount, groups: [...kcAccount.groups] } : { given: "Rana", family: "Khalil", groups: [] };
-    let solo = acc.groups.find((g) => g.group_id === `solo-${kcLive}`);
-    if (!solo) {
-      solo = { group_id: `solo-${kcLive}`, name: "Solo teacher", person: `${kcLive}-solo`, caps: [{ r: "teacher", school: `ps-${kcLive}`, classes: [] }] };
-      acc.groups.push(solo);
-      signups.set(kcLive, acc);
-    }
-    return Response.json({ group_id: solo.group_id, person_id: solo.person }, { status: 201 });
+  const kcAccount = kc && kc.exp > clock && !endedSessions.has(kc.account) ? ACCOUNTS[kc.account] : null;
+  if (kcAccount && notSignedUp.has(kc!.account) && (url.pathname === "/v1/me/groups" || url.pathname === "/v1/context")) {
+    return Response.json({ error: "signup_required", message: "not signed up", details: { signup_url: `${UMS}/signup?app=material-shop` } }, { status: 403 });
   }
   if (url.href === `${UMS}/v1/me/groups`) {
     if (refuseGroups) return Response.json({ error: refuseGroups, message: "refused" }, { status: 403 });
-    if (kcLive && !kcAccount) return Response.json({ error: "no_account", message: "no account" }, { status: 403 });
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
     return Response.json({ groups: kcAccount.groups.map((g) => ({ group_id: g.group_id, name: g.name, kind: "school", person_id: g.person, schools: [{ name: g.name }], caps: g.caps })) });
   }
@@ -360,6 +437,7 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
     const g = kcAccount.groups.find((x) => x.group_id === JSON.parse(body).group_id);
     if (!g) return Response.json({ error: "not_in_group" }, { status: 403 });
+    if (refuseContext) return Response.json({ error: refuseContext, message: "refused" }, { status: 403 });
     const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, ent: entVersion, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}` });
     return Response.json({ context_token: token, token_type: "Bearer", expires_in: 900 });
   }
@@ -370,17 +448,26 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
   if (url.href === `${UMS}/v1/me/classes`) {
     const { sub = "" } = subOf(bearer);
     if (!sub) return Response.json({ error: "bad_token" }, { status: 401 });
-    return Response.json({ classes: [{ id: "c-7a", code: "7A-DT", name: "7A Design", subject: "D&T", year_group: "7", academic_year: "2026-27", role: sub === "sam-w" ? "pupil" : "teacher", school_name: "Westfield", school_id: "s1" }] });
+    const made = [...umsClasses.values()].flatMap((c) =>
+      c.teacher === sub
+        ? [{ id: c.id, code: null, name: c.name, role: "teacher", school_name: "Westfield", school_id: "s1", join_code: c.join_code, join_url: `${UMS}/join/${c.join_code}` }]
+        : c.members.get(sub)?.status === "active"
+          ? [{ id: c.id, code: null, name: c.name, role: "pupil", school_name: "Westfield", school_id: "s1" }]
+          : [],
+    );
+    return Response.json({ classes: [{ id: "c-7a", code: "7A-DT", name: "7A Design", subject: "D&T", year_group: "7", academic_year: "2026-27", role: sub === "sam-w" ? "pupil" : "teacher", school_name: "Westfield", school_id: "s1" }, ...made] });
   }
   if (url.href === `${UMS}/v1/me/person`) {
     const sub = JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}").sub;
-    const acc = [...Object.values(ACCOUNTS), ...signups.values()].find((a) => a.groups.some((g) => g.person === sub));
+    const acc = Object.values(ACCOUNTS).find((a) => a.groups.some((g) => g.person === sub));
     const grp = acc?.groups.find((g) => g.person === sub);
     return acc ? Response.json({ id: sub, given_name: acc.given, family_name: acc.family, group_name: grp?.name }) : Response.json({}, { status: 404 });
   }
   if (url.origin === UMS) {
     const billing = umsBilling(url, init.method ?? "GET", bearer, body);
     if (billing) return billing;
+    const cls = umsClassApi(url, init.method ?? "GET", bearer, body);
+    if (cls) return cls;
   }
   return new Response("not found", { status: 404 });
 }) as unknown as typeof fetch;
@@ -390,8 +477,10 @@ beforeEach(async () => {
   log = [];
   n = 0;
   refuseGroups = null;
-  signups = new Map();
-  signupEndpoint = true;
+  refuseContext = null;
+  notSignedUp = new Set();
+  umsClasses = new Map();
+  idNonce = null;
   plans = new Map();
   groupPlans = new Map();
   managers = new Set(["leroy"]);
@@ -420,11 +509,12 @@ async function signIn(account: string): Promise<string> {
   const to = new URL(start.headers.get("location")!);
   expect(to.origin + to.pathname).toBe(KC.authorization_endpoint);
   expect(to.searchParams.get("client_id")).toBe("material-shop");
-  expect(to.searchParams.get("scope")).toBe("openid");
+  expect(to.searchParams.get("scope")).toBe("openid profile");
+  expect(to.searchParams.get("nonce")).toBeTruthy();
   expect(to.searchParams.get("redirect_uri")).toBe("https://shop.test/api/auth/callback");
   expect(to.searchParams.get("code_challenge_method")).toBe("S256");
   const code = `code-${account}`;
-  pendingCodes.set(code, { account, challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")! });
+  pendingCodes.set(code, { account, challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
   const back = await fetch(`${base}/api/auth/callback?code=${code}&state=${to.searchParams.get("state")}`, { redirect: "manual" });
   expect(back.status).toBe(302);
   expect(back.headers.get("location")).toBe("/");
@@ -448,7 +538,7 @@ describe("UMS sign-in flow", () => {
     expect(s1.user).toMatchObject({ sub: "sam-w", grp: "g-school", name: "Sam Taylor", group: "Westfield" });
     expect(s1.token).toMatch(/^ey/);
     // The refresh token never reaches the browser, and is stored encrypted.
-    expect(JSON.stringify(s1)).not.toMatch(/kc-refresh|kc-access|kc-id/);
+    expect(JSON.stringify(s1)).not.toMatch(/kc-refresh|kc-access|"kid":"kc1"/);
     const row = db.prepare("SELECT refresh_token FROM ums_sessions").get() as { refresh_token: string };
     expect(row.refresh_token).toMatch(/^v1\./);
     expect(row.refresh_token).not.toContain("kc-refresh");
@@ -529,7 +619,7 @@ describe("UMS sign-in flow", () => {
     const to = new URL(redirect);
     expect(to.origin + to.pathname).toBe(KC.end_session_endpoint);
     expect(to.searchParams.get("post_logout_redirect_uri")).toBe("https://shop.test/");
-    expect(to.searchParams.get("id_token_hint")).toMatch(/^kc-id-/);
+    expect(to.searchParams.get("id_token_hint")).toMatch(/^ey/);
     expect(endedSessions.has("sam")).toBe(true);
     const ends = log.findIndex((l) => l.url === KC.end_session_endpoint);
     expect(ends).toBeGreaterThan(-1);
@@ -544,14 +634,14 @@ describe("UMS sign-in flow", () => {
 
   it.each([
     ["unknown_client", "app_not_registered"],
-    ["no_account", "no_account"],
+    ["app_access_revoked", "app_access_revoked"],
     ["account_not_active", "account_not_active"],
     ["something_new", "refused"],
   ])("says which step failed when UMS refuses /v1/me/groups with %s", async (umsError, shown) => {
     refuseGroups = umsError;
     const start = await fetch(`${base}/api/auth/login`, { redirect: "manual" });
     const to = new URL(start.headers.get("location")!);
-    pendingCodes.set("c", { account: "leroy", challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")! });
+    pendingCodes.set("c", { account: "leroy", challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
     const back = await fetch(`${base}/api/auth/callback?code=c&state=${to.searchParams.get("state")}`, { redirect: "manual" });
     expect(back.headers.get("location")).toBe(`/?signin_error=${shown}`);
   });
@@ -573,15 +663,6 @@ describe("UMS sign-in flow", () => {
     expect((await api("/api/teacher/me", "ms_old")).status).toBe(401);
   });
 
-  it("a pupil joins a class with their UMS token, stored by person id with a short name", async () => {
-    const t = (await session(await signIn("leroy"))).token;
-    const cls = await (await api("/api/classes", t, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "7A" }) })).json();
-    const p = (await session(await signIn("sam"))).token;
-    const joined = await (await api(`/api/class/${cls.code}/join`, p, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json();
-    expect(joined.name).toBe("Sam T.");
-    expect(db.prepare("SELECT dino_sub FROM class_pupils").get()).toEqual({ dino_sub: "sam-w" });
-  });
-
   it("nothing is sent anywhere but Keycloak and UMS", async () => {
     await signIn("noor");
     const hosts = new Set(log.map((l) => new URL(l.url).host));
@@ -589,52 +670,193 @@ describe("UMS sign-in flow", () => {
   });
 });
 
-/** Starts a sign-up at Keycloak's registration page as `account`; returns the callback's response. */
-async function signUp(account: string, back = "/pricing/teacher-paid"): Promise<Response> {
-  const start = await fetch(`${base}/api/auth/login?signup=teacher&return=${encodeURIComponent(back)}`, { redirect: "manual" });
+const json = { "content-type": "application/json" };
+const post = (path: string, token: string, body: unknown) => api(path, token, { method: "POST", headers: json, body: JSON.stringify(body) });
+
+/** Starts a sign-in and returns Keycloak's authorize URL and a function that finishes it as `account`. */
+async function startSignIn(query = "") {
+  const start = await fetch(`${base}/api/auth/login${query}`, { redirect: "manual" });
   const to = new URL(start.headers.get("location")!);
-  expect(to.searchParams.get("prompt")).toBe("create");
-  pendingCodes.set(`code-${account}`, { account, challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")! });
-  return fetch(`${base}/api/auth/callback?code=code-${account}&state=${to.searchParams.get("state")}`, { redirect: "manual" });
+  const finish = (account: string) => {
+    pendingCodes.set(`code-${account}`, { account, challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
+    return fetch(`${base}/api/auth/callback?code=code-${account}&state=${to.searchParams.get("state")}`, { redirect: "manual" });
+  };
+  return { to, finish };
 }
 
-describe("creating a teacher account", () => {
-  it("plain sign-in never opens the registration page", async () => {
-    const start = await fetch(`${base}/api/auth/login?signup=pupil`, { redirect: "manual" });
-    expect(new URL(start.headers.get("location")!).searchParams.get("prompt")).toBeNull();
+describe("sign-up and joining happen in UMS", () => {
+  it("Create teacher account and Join your class go to UMS's pages, coming back to this site's sign-in", async () => {
+    const r = await fetch(`${base}/api/auth/signup?return=${encodeURIComponent("/pricing/teacher-paid")}`, { redirect: "manual" });
+    const to = new URL(r.headers.get("location")!);
+    expect(to.origin + to.pathname).toBe(`${UMS}/signup`);
+    expect(to.searchParams.get("app")).toBe("material-shop");
+    expect(to.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fpricing%2Fteacher-paid");
+
+    const j = new URL((await fetch(`${base}/api/auth/join?code=jn5ab&return=/play`, { redirect: "manual" })).headers.get("location")!);
+    expect(j.origin + j.pathname).toBe(`${UMS}/join/JN5AB`);
+    expect(j.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fplay");
+    const plain = new URL((await fetch(`${base}/api/auth/join?return=//evil.test`, { redirect: "manual" })).headers.get("location")!);
+    expect(plain.pathname).toBe("/join");
+    expect(plain.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2F");
   });
 
-  it("a new person registers at Keycloak; UMS makes their teacher group; they land signed in on Teacher Free", async () => {
-    const back = await signUp("rana");
-    expect(back.headers.get("location")).toBe("/pricing/teacher-paid");
-    const cookie = back.headers.get("set-cookie")!.split(";")[0]!;
-    const s1 = await session(cookie);
-    expect(s1.state).toBe("signed_in");
-    expect(s1.user).toMatchObject({ sub: "rana-solo", grp: "solo-rana", name: "Rana Khalil" });
-    const me = await (await api("/api/teacher/me", s1.token)).json();
-    expect(me).toMatchObject({ via: "ums", name: "Rana Khalil" });
-    expect(log.filter((l) => l.url === `${UMS}/v1/signup/teacher`)).toHaveLength(1);
+  it("a Keycloak login that never finished UMS sign-up is sent to finish it, then back here", async () => {
+    notSignedUp.add("rana" as string);
+    ACCOUNTS.rana = { given: "Rana", family: "Khalil", groups: [] };
+    try {
+      const { finish } = await startSignIn("?return=%2Fteacher");
+      const back = await finish("rana");
+      const to = new URL(back.headers.get("location")!);
+      expect(to.origin + to.pathname).toBe(`${UMS}/signup`);
+      expect(to.searchParams.get("app")).toBe("material-shop");
+      expect(to.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fteacher");
+    } finally {
+      delete ACCOUNTS.rana;
+    }
   });
 
-  it("a school teacher who presses Create just signs in: no second group", async () => {
-    const back = await signUp("leroy", "/teacher");
-    expect(back.headers.get("location")).toBe("/teacher");
-    expect(log.some((l) => l.url === `${UMS}/v1/signup/teacher`)).toBe(false);
+  it("says so when UMS hasn't let the account into Materials Shop", async () => {
+    refuseContext = "app_access_pending";
+    const { finish } = await startSignIn();
+    expect((await finish("sam")).headers.get("location")).toBe("/?signin_error=app_access_pending");
   });
 
-  it("someone with groups but none as a teacher gets their own teacher group, and goes straight into it", async () => {
-    const cookie = (await signUp("sam")).headers.get("set-cookie")!.split(";")[0]!;
-    const s1 = await session(cookie);
-    expect(s1.state).toBe("signed_in");
-    expect(s1.user).toMatchObject({ grp: "solo-sam" });
+  it("refuses an id_token with the wrong nonce", async () => {
+    idNonce = "not-the-one";
+    const { finish } = await startSignIn();
+    const back = await finish("sam");
+    expect(back.headers.get("location")).toBe("/?signin_error=failed");
+    expect(back.headers.get("set-cookie")).toBeNull();
   });
 
-  it("says why when UMS can't set the account up", async () => {
-    expect((await signUp("unverified")).headers.get("location")).toBe("/signup?signin_error=email_not_verified");
-    signupEndpoint = false;
-    const r = await signUp("rana");
-    expect(r.headers.get("location")).toBe("/signup?signin_error=signup_unavailable");
-    expect(r.headers.get("set-cookie")).toBeNull();
+  it("pupils with a PIN card get Keycloak's pupil card page", async () => {
+    const { to } = await startSignIn("?pin=1");
+    expect(to.searchParams.get("pupil_login")).toBe("pin");
+    expect((await startSignIn()).to.searchParams.get("pupil_login")).toBeNull();
+  });
+});
+
+describe("classes in UMS", () => {
+  /** Leroy's context token, renewed after making a class (as the browser does when told to). */
+  async function teacher() {
+    const cookie = await signIn("leroy");
+    return { cookie, token: (await session(cookie)).token as string };
+  }
+
+  it("a teacher makes a class: UMS makes it too, and the class page shows its join code and link", async () => {
+    const { token } = await teacher();
+    const r = await post("/api/classes", token, { name: "7A Materials" });
+    expect(r.status).toBe(201);
+    const cls = await r.json();
+    expect(cls).toMatchObject({ name: "7A Materials", ums: true, renew: true });
+    const made = [...umsClasses.values()][0]!;
+    expect(made).toMatchObject({ name: "7A Materials", teacher: "leroy" });
+    const page = await (await api(`/api/classes/${cls.id}`, token)).json();
+    expect(page.ums.joinCode).toBe(made.join_code);
+    const link = new URL(page.ums.joinUrl);
+    expect(link.origin + link.pathname).toBe(`${UMS}/join/${made.join_code}`);
+    expect(link.searchParams.get("app")).toBe("material-shop");
+    expect(link.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fplay");
+    expect(page.ums.waiting).toEqual([]);
+  });
+
+  it("a pupil joins in UMS, waits, the teacher lets them in, and the pupil's games are recorded", async () => {
+    const { token } = await teacher();
+    const cls = await (await post("/api/classes", token, { name: "7A" })).json();
+    const umsId = [...umsClasses.keys()][0]!;
+    const samCookie = await signIn("sam");
+    const p = (await session(samCookie)).token;
+
+    // Not let in yet: no class here, and the class can't be joined around UMS.
+    expect((await (await api("/api/my-classes", p)).json()).classes).toEqual([]);
+    expect((await post(`/api/class/${cls.code}/join`, p, {})).status).toBe(403);
+    const guest = await fetch(`${base}/api/class/${cls.code}/join`, { method: "POST", headers: json, body: JSON.stringify({ name: "Guest" }) });
+    expect(guest.status).toBe(403);
+
+    askToJoin("sam", umsId);
+    const page = await (await api(`/api/classes/${cls.id}`, token)).json();
+    expect(page.ums.waiting).toEqual([{ personId: "sam-w", name: "Sam Taylor", askedAt: expect.any(String) }]);
+    expect((await post(`/api/classes/${cls.id}/waiting/sam-w/let-in`, token, {})).status).toBe(200);
+    expect(umsClasses.get(umsId)!.members.get("sam-w")!.status).toBe("active");
+
+    const mine = await (await api("/api/my-classes", p)).json();
+    expect(mine.classes).toEqual([expect.objectContaining({ code: cls.code, name: "7A", teacher: "Leroy S." })]);
+    const joined = await (await post(`/api/class/${cls.code}/join`, p, {})).json();
+    expect(joined.name).toBe("Sam T.");
+    expect(db.prepare("SELECT dino_sub FROM class_pupils").all()).toEqual([{ dino_sub: "sam-w" }]);
+    const game = "22222222-2222-4222-8222-222222222222";
+    const settings = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
+    expect((await post(`/api/class/${cls.code}/pupils/${joined.pupilId}/plays/${game}`, joined.pupilToken, { settings, money: 50, served: 1, full: 1, finished: false })).status).toBe(200);
+    // On another device, the pupil's own sign-in is enough.
+    expect((await api(`/api/class/${cls.code}/pupils/${joined.pupilId}`, p)).status).toBe(200);
+    expect((await api(`/api/class/${cls.code}/pupils/${joined.pupilId}`, (await session(await signIn("noor"))).token)).status).toBe(401);
+
+    const after = await (await api(`/api/classes/${cls.id}`, token)).json();
+    expect(after.pupils).toEqual([expect.objectContaining({ name: "Sam T.", inUms: true })]);
+  });
+
+  it("the teacher can turn a pupil away", async () => {
+    const { token } = await teacher();
+    const cls = await (await post("/api/classes", token, { name: "7A" })).json();
+    askToJoin("sam", [...umsClasses.keys()][0]!);
+    expect((await post(`/api/classes/${cls.id}/waiting/sam-w/turn-away`, token, {})).status).toBe(200);
+    expect((await (await api(`/api/classes/${cls.id}`, token)).json()).ums.waiting).toEqual([]);
+    expect(db.prepare("SELECT count(*) AS n FROM class_pupils").get()).toEqual({ n: 0 });
+  });
+
+  it("PIN cards: pupils made in UMS, their sign-ins shown once and never stored here", async () => {
+    const { token } = await teacher();
+    const cls = await (await post("/api/classes", token, { name: "7A" })).json();
+    const r = await post(`/api/classes/${cls.id}/pin-cards`, token, { pupils: [{ givenName: "Sara", familyName: "A" }, { givenName: "Omar", familyName: "B" }] });
+    expect(r.status).toBe(201);
+    const { cards } = await r.json();
+    expect(cards).toEqual([
+      expect.objectContaining({ name: "Sara A", schoolCode: "westfield", username: expect.stringMatching(/^westfield\./), pin: "123456" }),
+      expect.objectContaining({ name: "Omar B", pin: "123456" }),
+    ]);
+    const dump = JSON.stringify(db.prepare("SELECT * FROM class_pupils").all());
+    expect(dump).not.toMatch(/123456|westfield\./);
+    const page = await (await api(`/api/classes/${cls.id}`, token)).json();
+    expect(page.pupils.map((p: { name: string; pinCard: boolean }) => [p.name, p.pinCard])).toEqual([["Omar B.", true], ["Sara A.", true]]);
+    const reset = await (await post(`/api/classes/${cls.id}/pupils/${page.pupils[0].id}/pin`, token, {})).json();
+    expect(reset).toEqual({ name: "Omar B.", username: "westfield.p1", pin: "654321" });
+    expect((await post(`/api/classes/${cls.id}/pin-cards`, token, { pupils: [{ givenName: "" }] })).status).toBe(400);
+  });
+
+  it("a teacher's UMS classes made elsewhere can be used here, and an older class can move to UMS", async () => {
+    const { token } = await teacher();
+    // An older class, made before school accounts (no UMS class).
+    db.prepare("INSERT INTO teachers (id, dino_sub, name, created_at, trial_ends_at) VALUES ('t-l', 'leroy', 'Leroy Salih', '2026-01-01', '2026-01-01')").run();
+    db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('00000000-0000-4000-8000-000000000001', 't-l', 'Old 9C', 'OLD9CC', '2026-01-01')").run();
+    const list = await (await api("/api/classes", token)).json();
+    expect(list.classes[0]).toMatchObject({ name: "Old 9C", ums: false });
+    expect(list.umsClasses).toEqual([{ id: "c-7a", name: "7A Design", code: "7A-DT", school: "Westfield" }]);
+    // Free plan: one class, and the old one already counts.
+    expect((await post("/api/classes", token, { umsClassId: "c-7a" })).status).toBe(402);
+    const moved = await (await post("/api/classes/00000000-0000-4000-8000-000000000001/ums", token, {})).json();
+    expect(moved).toMatchObject({ ums: true, renew: true });
+    expect([...umsClasses.values()][0]).toMatchObject({ name: "Old 9C" });
+    expect((await post("/api/classes/00000000-0000-4000-8000-000000000001/ums", token, {})).status).toBe(409);
+  });
+
+  it("a free teacher is stopped at max_classes; the trial lifts it, and a UMS class can then be added", async () => {
+    const { token } = await teacher();
+    expect((await post("/api/classes", token, { name: "7A" })).status).toBe(201);
+    expect((await post("/api/classes", token, { name: "7B" })).status).toBe(402);
+    expect(umsClasses.size).toBe(1); // nothing made in UMS for a class refused here
+    expect((await post("/api/billing/trial", token, { plan: "teacher" })).status).toBe(200);
+    const linked = await post("/api/classes", token, { umsClassId: "c-7a" });
+    expect(linked.status).toBe(201);
+    expect(await linked.json()).toMatchObject({ name: "7A Design", ums: true });
+    expect((await (await api("/api/classes", token)).json()).umsClasses).toEqual([]);
+    expect((await post("/api/classes", token, { umsClassId: "c-7a" })).status).toBe(409);
+  });
+
+  it("?renew=1 gives a new context token straight away", async () => {
+    const { cookie, token } = await teacher();
+    clock += 1000;
+    const r = await (await fetch(`${base}/api/auth/session?renew=1`, { headers: { cookie } })).json();
+    expect(r.token).not.toBe(token);
   });
 });
 
@@ -668,6 +890,7 @@ describe("Your profile (/profile)", () => {
     const cls = await (await api("/api/classes", t, { method: "POST", headers: json, body: JSON.stringify({ name: "7A" }) })).json();
     const samCookie = await signIn("sam");
     const p = (await session(samCookie)).token;
+    inClass("sam", cls.id);
     const joined = await (await api(`/api/class/${cls.code}/join`, p, { method: "POST", headers: json, body: "{}" })).json();
     const game = "11111111-1111-4111-8111-111111111111";
     const play = await api(`/api/class/${cls.code}/pupils/${joined.pupilId}/plays/${game}`, joined.pupilToken, {
@@ -793,7 +1016,8 @@ describe("plans from UMS", () => {
     const second = await (await post("/api/classes", t, { name: "7B" })).json();
     const calls = entCalls;
     const p = (await session(await signIn("sam"))).token;
-    expect((await post(`/api/class/${second.code}/join`, p, {})).status).toBe(201);
+    inClass("sam", second.id);
+    expect((await post(`/api/class/${second.code}/join`, p, {})).status).toBe(200);
     expect(entCalls).toBe(calls);
   });
 });

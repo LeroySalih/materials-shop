@@ -48,38 +48,39 @@ flow under UMS (`/api/teacher/signup|signin|forgot|reset` answer 410, and old em
 device are ignored). Pupils without email use Keycloak's *pupil card* page (school code, pupil ID,
 PIN); nothing here is different for them.
 
-## Creating an account
+## Creating an account and joining a class
 
-*Create a teacher account* (on `/signup`, and the signed-out button of the Teacher Paid page) sends the browser to `/api/auth/login?signup=teacher&return=<page>`, which opens
-Keycloak's **registration page** (`prompt=create`) instead of sign-in. When Keycloak returns:
+UMS owns sign-up (its `/signup` and `/join` pages); nothing here collects a password.
 
-1. `GET /v1/me/groups`. A new account isn't in UMS yet (`no_account`): that counts as no groups.
-2. If none of the person's groups has a `teacher` capacity, `POST /v1/signup/teacher`
-   (Keycloak access token, body `{"app": "material-shop"}`). UMS makes the account (from the
-   token's verified email and name) if needed, and the person's own `solo_teacher` group with its
-   hidden personal school, them as its teacher and owner, on the free plan, and returns
-   `{group_id, person_id}`. It is idempotent: a second call returns the same group.
-3. Groups are read again and the new group is used straight away (no picker). They land on the
-   page they came from: `/teacher` (Teacher Free), or the plan page to start its trial or buy.
+- **Create a teacher account** (`/signup`, the Teacher Free and Teacher Paid pages) goes to
+  `/api/auth/signup?return=<page>`, which sends the browser to
+  `https://ums.mr-salih.org/signup?app=material-shop&return_to=https://materials.mr-salih.org/api/auth/login?return=<page>`.
+  UMS has Keycloak check the teacher's email by link and make their own group on the free plan,
+  then returns to this site's sign-in, which is instant as they are signed in at Keycloak.
+- **Join your class** (the start screen for guests, and the menu's *Create Pupil Account*) goes
+  to `/api/auth/join?return=/play` (with `&code=` it opens that class): UMS's join page, where the
+  pupil types the teacher's code and picks a username or email and a password (no email check).
+  They wait until the teacher lets them in (docs/CLASSES.md).
+- **Sign in with a pupil card** adds `pupil_login=pin` to the Keycloak sign-in (school code,
+  pupil ID, PIN from a card the teacher printed).
+- **Schools** don't sign up (Leroy, 4 Dec 2026): the School Licence page asks a signed-out visitor
+  to sign in; a signed-in teacher starts its trial or buys it for their group.
 
-Someone who is already a teacher somewhere just signs in; nothing is made. A pupil (or a guardian)
-who presses it gets their own teacher group alongside their others.
+`return_to` must start with `https://materials.mr-salih.org/` (UMS: `scripts/app-signup.sh
+material-shop https://materials.mr-salih.org/`).
 
-When UMS can't: `email_not_verified` → "confirm your email first"; 404 (UMS doesn't have the
-endpoint yet) → "teacher accounts can't be set up here yet"; anything else → "sign in to try again".
-Logged as `[auth] UMS refused /v1/signup/teacher: <status> <code>`.
+### When UMS refuses
 
-**Needed outside this app**: in Keycloak, realm `mrsalih` → Realm settings → Login: *User
-registration* and *Verify email* on (and the realm's SMTP set, sending from KSA). In UMS, the
-`/v1/signup/teacher` endpoint (designed in dino-ums `docs/design/03-api.md`).
+| UMS says | Where | What the person sees |
+| --- | --- | --- |
+| 403 `signup_required` (a Keycloak login that never finished UMS sign-up) | `/v1/me/groups` or `/v1/context` | sent to `details.signup_url` (UMS's own origin only) with `return_to` back to this site's sign-in |
+| 403 `app_access_pending` / `app_access_revoked` | `/v1/context` | "waiting to be allowed into Materials Shop" / "can no longer use Materials Shop" |
+| 409 `group_required` | `/v1/context` | not sent: this app always names the group, after its own picker |
 
-**Schools** don't sign up (Leroy, 4 Dec 2026): self sign-up is Teacher Free and Teacher Paid only.
-The School Licence page asks a signed-out visitor to sign in; a signed-in teacher starts its trial
-or buys it for their group as before.
-
-**Pupils** don't make accounts here: they play as guests and join their class with its code, or
-sign in with the school account their school made. Pupil self sign-up (`/v1/signup/pupil`, with
-UMS's age check and parent consent) is not built.
+The id_token from the code exchange is checked: RS256 with Keycloak's keys (`jwks_uri` from
+discovery), `iss`, `aud` `material-shop`, and the `nonce` this sign-in sent (kept in `ums_logins`).
+The scope is `openid profile`. `GET /api/auth/session?renew=1` issues a new context token at once
+(after making a class, so it is in the token's `caps`).
 
 ## Who may do what
 
@@ -112,7 +113,8 @@ On the server's `.env` (see `.env.example`), then `./scripts/deploy.sh`:
 ```
 AUTH_PROVIDER=ums
 APP_ORIGIN=https://materials.mr-salih.org
-MATERIAL_SHOP_OIDC_SECRET=…        # from Keycloak, client material-shop, Credentials tab; never commit it
+KEYCLOAK_CLIENT_SECRET=…           # from Keycloak, client material-shop, Credentials tab; never commit it
+                                   # (MATERIAL_SHOP_OIDC_SECRET, its old name, still works)
 ADMIN_PERSON_IDS=…                 # your UMS person_id (comma-separated for more admins)
 # Defaults, only if they change:
 # OIDC_ISSUER=https://auth.mr-salih.org/realms/mrsalih

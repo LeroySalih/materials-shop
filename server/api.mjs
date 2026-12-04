@@ -13,7 +13,7 @@
 //   /api/sessions…                  the class leaderboard: see leaderboard.mjs
 //   /api/teacher…, /api/admin…      teacher accounts, licences, codes: see accounts.mjs
 //   /api/billing…                   plans, trials and checkout through UMS: see billing.mjs
-//   /api/classes…, /api/class/…     classes and their pupils: see classes.mjs
+//   /api/classes…, /api/class/…, /api/my-classes   classes and their pupils: see classes.mjs
 //   GET  /api/me/data               the signed-in person: everything stored about them (profile.mjs)
 //
 // Run: node server/api.mjs   (env: see .env.example and docs/SUBSCRIPTIONS.md)
@@ -199,7 +199,7 @@ export function createApiServer({
   const billing = createBilling(db, helpers, useUms ? umsCfg.umsOrigin : null, () => accounts);
   helpers.billing = billing;
   accounts = createAccounts(db, helpers);
-  const classes = createClasses(db, helpers, accounts);
+  const classes = createClasses(db, helpers, accounts, useUms ? { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience } : null);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts, codeTaken: classes.freeCodeCheck });
   const profile = createProfile(db);
 
@@ -260,7 +260,7 @@ export function createApiServer({
       const handled = await billing.handle(req, res, path);
       if (handled !== null) return handled;
     }
-    if (path.startsWith("/api/classes") || path.startsWith("/api/class/") || path === "/api/school" || path.startsWith("/api/school/")) {
+    if (path.startsWith("/api/classes") || path.startsWith("/api/class/") || path === "/api/my-classes" || path === "/api/school" || path.startsWith("/api/school/")) {
       const handled = await classes.handle(req, res, path);
       if (handled !== null) return handled;
     }

@@ -67,6 +67,34 @@ materials most often wrongly chosen. A class's results also give each pupil's sh
 marks per type. The server keeps only ids (`server/classes.mjs`, `analyse`); the page names them
 from the content.
 
+## With school accounts (UMS)
+
+Under `AUTH_PROVIDER=ums` a class is also a class in UMS, which owns its join code, who is in it
+and PIN cards; this app keeps the class's settings, games, homework and live games
+(`classes.ums_class_id`, migration 12; `server/ums-classes.mjs`). Every UMS call is made with the
+caller's own context token, so UMS decides who may do what.
+
+- **Make a class**: `POST /api/classes {name, settings}` makes it in UMS too (`POST /v1/classes`,
+  subject "Design & Technology"), within the plan's classes. The reply has `renew: true`; the page
+  then asks `/api/auth/session?renew=1`, so the new class is in the token's `caps`.
+- **Classes made elsewhere** (DINO, the school): `GET /api/classes` lists them as `umsClasses`;
+  `POST /api/classes {umsClassId, settings}` uses one here (it counts towards the plan).
+- **Older classes** (from before school accounts): *Move to school accounts*
+  (`POST /api/classes/<id>/ums`) makes the UMS class. Their pupils and games stay; nothing is deleted.
+- **Pupils join** on UMS's join page with the join code or link (`/join/<code>?app=material-shop&return_to=…`,
+  also shown as a QR code), then wait. The class page lists them under *Waiting to join*: *Let in*
+  (`POST /api/classes/<id>/waiting/<person_id>/let-in`, refused when the class is full) or *Turn away*
+  (`…/turn-away`). Everyone on the UMS roster gets a place here keyed on their person_id
+  (`class_pupils.dino_sub`), shown as "Sara A.".
+- **Signed in, a pupil's class is found by itself**: `GET /api/my-classes` (their context token)
+  gives the classes here that UMS has let them into; the start screen joins the first, and on any
+  device their own sign-in works for the class's pupil calls. A class tied to UMS can't be joined
+  with its old code, or as a guest.
+- **PIN cards**: `POST /api/classes/<id>/pin-cards {pupils: [{givenName, familyName}]}` makes the
+  pupils in UMS and returns each card (school code, pupil ID, PIN) **once**, to print; nothing is
+  stored here. *New PIN* (`POST /api/classes/<id>/pupils/<pid>/pin`) gives a pupil a new one.
+- A pupil on the UMS roster is removed in UMS (the school's admin), not here.
+
 ## API
 
 | Request | Who | Does |

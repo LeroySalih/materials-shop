@@ -1,6 +1,7 @@
 // The bar across the top of every page except the game itself: the name (back to the landing page),
 // Play, Pricing, and when signed in the teacher's page, Your profile and Sign out; else the Sign In / Up menu.
 import { useEffect, useId, useRef, useState } from "react";
+import { umsPageUrl } from "../auth/ums";
 import { Link } from "./router";
 
 /** The Sign In / Up menu, in Leroy's order (4 Dec 2026): sign-in, then each account's own page, which has its sign-up. Pupils have no account of their own here, so theirs is the pupils' page. No school sign-up (Leroy, 4 Dec 2026): a school licence is bought by a teacher who is signed in. */
@@ -53,6 +54,9 @@ function AccountMenu({ path, onSignIn }: { path: string; onSignIn?: () => void }
               >
                 {l.label}
               </button>
+            ) : onSignIn && l.to === "/pricing/pupils" ? (
+              // School accounts: a pupil's account is made on UMS's join page with their teacher's code.
+              <a href={umsPageUrl("join", "/play")}>{l.label}</a>
             ) : (
               <Link to={l.to} aria-current={path === l.to ? "page" : undefined} onClick={() => setOpen(false)}>
                 {l.label}

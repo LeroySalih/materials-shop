@@ -66,6 +66,9 @@ const at = (code: string) => `/api/class/${encodeURIComponent(normaliseCode(code
 
 export const getClassPublic = (code: string, f?: typeof fetch) => request<ClassPublic>(at(code), {}, f);
 
+/** Under UMS: the classes here that UMS has let this signed-in pupil into. */
+export const myClasses = (token: string, f?: typeof fetch) => request<{ classes: ClassPublic[] }>("/api/my-classes", { token }, f);
+
 export async function joinClass(code: string, opts: { dinoToken?: string | null; name?: string }, f?: typeof fetch): Promise<ClassMembership> {
   const r = await request<{ pupilId: string; pupilToken: string; name: string; class: ClassPublic }>(
     `${at(code)}/join`,

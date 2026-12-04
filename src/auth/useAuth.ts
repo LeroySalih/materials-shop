@@ -4,7 +4,7 @@ import { captureStartupToken, flushQueue } from "../results/callback";
 import { flushFlags } from "../results/flags";
 import { navigate, safeNext } from "../app/router";
 import { CALLBACK_PATH, currentAccessToken, fetchUser, finishSignIn, signOut, startSignIn } from "./dino";
-import { chooseGroup, createTokenKeeper, rolesOf, startUmsSignIn, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
+import { chooseGroup, createTokenKeeper, fetchSession, rolesOf, startUmsSignIn, umsPageUrl, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
 
 /** The signed-in person. Under UMS `roles` lists one entry per capacity (teacher, guardian …). */
 export interface SignedInUser {
@@ -30,8 +30,14 @@ export interface Auth {
   startupToken: string | null;
   error: string | null;
   signIn: () => void;
-  /** UMS only: Keycloak's registration page for a new teacher, then back to `next` (a page of this site). */
+  /** UMS only: UMS's "Create teacher account" page, then back to `next` (a page of this site). */
   signUpTeacher: (next: string) => void;
+  /** UMS only: UMS's "Join your class" page for a pupil (with the teacher's code, if known), then back to `next`. */
+  joinClassUms: (next: string, code?: string) => void;
+  /** UMS only: sign in with the pupil card a teacher printed (school code, pupil ID, PIN). */
+  signInWithCard: () => void;
+  /** UMS only: a new context token now (after making a class, so it is in the token's capacities). */
+  renewSession: () => Promise<void>;
   /** True from pressing Sign in until the browser leaves for the sign-in page (or it fails). */
   signingIn: boolean;
   signOut: () => void;
@@ -154,10 +160,33 @@ export function useAuth(): Auth {
       if (!ums) return;
       setError(null);
       setSigningIn(true);
-      startUmsSignIn({ signup: "teacher", back: next });
+      window.location.assign(umsPageUrl("signup", next));
     },
     [ums],
   );
+  const joinClassUms = useCallback(
+    (next: string, code?: string) => {
+      if (!ums) return;
+      setError(null);
+      setSigningIn(true);
+      window.location.assign(umsPageUrl("join", next, code));
+    },
+    [ums],
+  );
+  const signInWithCard = useCallback(() => {
+    if (!ums) return;
+    setError(null);
+    setSigningIn(true);
+    startUmsSignIn({ pin: true });
+  }, [ums]);
+  const renewSession = useCallback(async () => {
+    if (!ums) return;
+    try {
+      keeper.take(await fetchSession(undefined, true));
+    } catch {
+      /* the next request renews it in the usual way */
+    }
+  }, [ums, keeper]);
 
   const doSignOut = useCallback(() => {
     setUser(null);
@@ -203,6 +232,9 @@ export function useAuth(): Auth {
     error,
     signIn,
     signUpTeacher,
+    joinClassUms,
+    signInWithCard,
+    renewSession,
     signingIn,
     signOut: doSignOut,
     callbackToken,

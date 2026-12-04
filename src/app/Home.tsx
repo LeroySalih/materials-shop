@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
-import { checkClassMembership, getClassPublic, joinClass, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
+import { checkClassMembership, getClassPublic, joinClass, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
 import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { Link } from "./router";
 import { CONTENT } from "../content";
@@ -74,6 +74,7 @@ export function Home({
         <h1 id={`${id}-h`}>Get ready to open the shop</h1>
 
         <Account auth={auth} sendsResults={sendsResults} />
+        {auth.ready && auth.provider === "ums" && <UmsClassJoin auth={auth} classroom={classroom} onJoined={onJoinedClass} />}
         {auth.ready && (
           <Classroom
             classroom={classroom}
@@ -290,6 +291,66 @@ function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) 
       )}
       {!auth.user && auth.startupToken && sendsResults && <p className="hint">You opened this from your teacher's link, so your results will be sent to them.</p>}
     </>
+  );
+}
+
+/**
+ * Under UMS (school accounts): a pupil joins a class on UMS's join page with the teacher's code,
+ * and the teacher lets them in. Signed in, their class here is found and joined by itself; signed
+ * out, the start screen offers "Join your class" and "Sign in with a pupil card".
+ */
+function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: ClassMembership | null; onJoined: (m: ClassMembership) => void }) {
+  const [none, setNone] = useState(false);
+  const teacherLike = Boolean(auth.user?.roles.some((r) => r === "teacher" || r === "school_admin"));
+  const sub = auth.user?.sub;
+  useEffect(() => {
+    if (!sub || classroom || teacherLike) return;
+    let live = true;
+    void (async () => {
+      try {
+        const token = await auth.userToken();
+        if (!token) return;
+        const { classes } = await myClasses(token);
+        if (!live) return;
+        const first = classes.find((c) => c.tracking) ?? null;
+        if (!first) return setNone(true);
+        onJoined(await joinClass(first.code, { dinoToken: token }));
+      } catch {
+        /* try again next time the start screen opens */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sub, classroom?.code, teacherLike]);
+
+  if (classroom || teacherLike) return null;
+  if (auth.user) {
+    return none ? (
+      <p className="hint">
+        Not in a class here yet. Joined with your teacher's code? They need to let you in: once they have, it shows here.{" "}
+        <button type="button" className="linkbtn" onClick={() => auth.joinClassUms("/play")}>
+          Join a class with a code
+        </button>
+      </p>
+    ) : null;
+  }
+  return (
+    <div className="classgame" role="group" aria-label="Join your class">
+      <p>
+        <b>Join your class</b> Got a join code or link from your teacher? Make your account with it, and your teacher lets you in. Your games are then kept for
+        your teacher wherever you sign in. You can always play as a guest instead.
+      </p>
+      <div className="row">
+        <button type="button" className="btn" onClick={() => auth.joinClassUms("/play")} disabled={auth.signingIn}>
+          Join your class
+        </button>
+        <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
+          Sign in with a pupil card
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -616,8 +677,8 @@ function ClassGame({
       }}
     >
       <p id={`${id}-h`}>
-        <b>{inClass ? "Playing a class game?" : "Join your class"}</b>{" "}
-        {inClass ? "Type the code from the board to join the class leaderboard." : "Type the code from your teacher or the board."}
+        <b>{inClass || auth.provider === "ums" ? "Playing a class game?" : "Join your class"}</b>{" "}
+        {inClass || auth.provider === "ums" ? "Type the code from the board to join the class leaderboard." : "Type the code from your teacher or the board."}
       </p>
       <div className="joinrow">
         <label className="field">

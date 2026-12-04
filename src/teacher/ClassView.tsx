@@ -14,7 +14,9 @@ import {
   getClassAnalysis,
   getClassGames,
   getPupil,
+  moveClassToUms,
   newClassCode,
+  resetPupilPin,
   removePupil,
   renamePupil,
   updateClass,
@@ -23,7 +25,9 @@ import {
   type Licence,
   type PupilGame,
   type PupilRow,
+  type UmsClassSide,
 } from "./api";
+import { UmsClassPanel } from "./UmsClass";
 import { HomeworkSection } from "./Homework";
 import { MaterialResults } from "./MaterialResults";
 import { LicenceBanner } from "./TeacherHome";
@@ -125,6 +129,8 @@ export function ClassView({
   const [cls, setCls] = useState<ClassInfo | null>(null);
   const [pupils, setPupils] = useState<PupilRow[]>([]);
   const [licence, setLicence] = useState<Licence | null>(null);
+  const [umsSide, setUmsSide] = useState<UmsClassSide | undefined>(undefined);
+  const [pinShown, setPinShown] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -138,6 +144,7 @@ export function ClassView({
       setCls(r.class);
       setPupils(r.pupils);
       setLicence(r.licence);
+      setUmsSide(r.ums);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the class.");
@@ -165,6 +172,32 @@ export function ClassView({
   const mine = cls?.mine !== false;
   const active = Boolean(cls?.tracking) && mine;
   const history = Boolean(licence?.limits.history);
+  const umsTeacher = teacher.me?.via === "ums";
+  const resetPin = (p: PupilRow) =>
+    void act(async (t) => {
+      const r = await resetPupilPin(t, classId, p.id);
+      setPinShown(`${r.name}'s new PIN is ${r.pin} (pupil ID on their card: ${r.username.split(".").pop() ?? r.username}). It is shown only now.`);
+    });
+  const rowActions = (p: PupilRow) => (
+    <>
+      {mine && (
+        <PupilActions
+          p={p}
+          active={active}
+          onRename={(name) => void act((t) => renamePupil(t, classId, p.id, name))}
+          onRemove={() => void act((t) => removePupil(t, classId, p.id))}
+        />
+      )}
+      {mine && active && p.pinCard && (
+        <>
+          {" "}
+          <button type="button" className="linkbtn" onClick={() => window.confirm(`Give ${p.name} a new PIN? Their old card stops working.`) && resetPin(p)}>
+            New PIN<span className="visually-hidden"> for {p.name}</span>
+          </button>
+        </>
+      )}
+    </>
+  );
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -204,28 +237,59 @@ export function ClassView({
         {cls && (
           <>
             <div className="classgame">
-              <p>
-                Class code: <b className="code bigcode">{formatCode(cls.code)}</b>
-              </p>
-              <p className="hint">
-                Pupils type it under <b>Join your class</b> on the start screen, or open <span className="code">{link}</span>.
-                {cls.joining ? "" : " New pupils can't join at the moment."}
-              </p>
+              {cls.ums ? (
+                mine && <UmsClassPanel teacher={teacher} classId={cls.id} className={cls.name} side={umsSide} active={active} onChanged={load} />
+              ) : (
+                <>
+                  <p>
+                    Class code: <b className="code bigcode">{formatCode(cls.code)}</b>
+                  </p>
+                  <p className="hint">
+                    Pupils type it under <b>Join your class</b> on the start screen, or open <span className="code">{link}</span>.
+                    {cls.joining ? "" : " New pupils can't join at the moment."}
+                  </p>
+                  {umsTeacher && mine && active && (
+                    <div className="licence ok" role="status">
+                      <p>
+                        This class is from before school accounts. Move it to school accounts and pupils join it with an account of their own (you let each one in),
+                        so their games are kept wherever they sign in. Its pupils and games so far stay here.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          void act(async (t) => {
+                            await moveClassToUms(t, cls.id);
+                            await teacher.renew();
+                          })
+                        }
+                      >
+                        Move to school accounts
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
               <p className="hint">Game: {cls.settings ? describeSettings(cls.settings) : "pupils choose their own"}.</p>
               {active && (
                 <div className="row">
-                  <button type="button" className="btn ghost" onClick={() => void act((t) => updateClass(t, cls.id, { joining: !cls.joining }))}>
-                    {cls.joining ? "Stop new pupils joining" : "Let new pupils join"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() =>
-                      window.confirm("Make a new code? The old one stops working. Pupils already in the class stay in it.") && void act((t) => newClassCode(t, cls.id))
-                    }
-                  >
-                    New code
-                  </button>
+                  {!cls.ums && (
+                    <>
+                      <button type="button" className="btn ghost" onClick={() => void act((t) => updateClass(t, cls.id, { joining: !cls.joining }))}>
+                        {cls.joining ? "Stop new pupils joining" : "Let new pupils join"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() =>
+                          window.confirm("Make a new code? The old one stops working. Pupils already in the class stay in it.") &&
+                          void act((t) => newClassCode(t, cls.id))
+                        }
+                      >
+                        New code
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="btn ghost"
@@ -283,8 +347,13 @@ export function ClassView({
                 </button>
               </div>
             )}
+            {pinShown && (
+              <p className="notice" role="status">
+                {pinShown}
+              </p>
+            )}
             {pupils.length === 0 ? (
-              <p>No pupils yet. Put the code on the board.</p>
+              <p>{cls.ums ? "No pupils yet. Put the join code or QR code on the board, then let pupils in as they ask." : "No pupils yet. Put the code on the board."}</p>
             ) : !history ? (
               <div className="tablewrap">
                 <table className="pupils">
@@ -310,14 +379,7 @@ export function ClassView({
                         </th>
                         <td>{fmtDate(p.joinedAt)}</td>
                         <td className="actions">
-                          {mine && (
-                            <PupilActions
-                              p={p}
-                              active={active}
-                              onRename={(name) => void act((t) => renamePupil(t, cls.id, p.id, name))}
-                              onRemove={() => void act((t) => removePupil(t, cls.id, p.id))}
-                            />
-                          )}
+                          {rowActions(p)}
                         </td>
                       </tr>
                     ))}
@@ -367,14 +429,7 @@ export function ClassView({
                         <td>{pct(p.full ?? 0, p.served ?? 0)}</td>
                         <td>{p.lastPlayed ? fmtDate(p.lastPlayed) : "–"}</td>
                         <td className="actions">
-                          {mine && (
-                            <PupilActions
-                              p={p}
-                              active={active}
-                              onRename={(name) => void act((t) => renamePupil(t, cls.id, p.id, name))}
-                              onRemove={() => void act((t) => removePupil(t, cls.id, p.id))}
-                            />
-                          )}
+                          {rowActions(p)}
                         </td>
                       </tr>
                     ))}
@@ -445,9 +500,13 @@ function PupilActions({ p, active, onRename, onRemove }: { p: PupilRow; active: 
           Rename<span className="visually-hidden"> {p.name}</span>
         </button>
       )}{" "}
-      <button type="button" className="linkbtn" onClick={() => window.confirm(`Remove ${p.name} and their games from the class?`) && onRemove()}>
-        Remove<span className="visually-hidden"> {p.name}</span>
-      </button>
+      {p.inUms ? (
+        <small className="muted">In the class in your school account</small>
+      ) : (
+        <button type="button" className="linkbtn" onClick={() => window.confirm(`Remove ${p.name} and their games from the class?`) && onRemove()}>
+          Remove<span className="visually-hidden"> {p.name}</span>
+        </button>
+      )}
     </>
   );
 }

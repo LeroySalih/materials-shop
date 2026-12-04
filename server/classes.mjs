@@ -36,6 +36,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createHomework, isCompleted } from "./homework.mjs";
 import { cleanNickname, newCode, normaliseCode, parseProgress, parseSettings, percentOf, shortName } from "./leaderboard.mjs";
+import { createUmsClasses } from "./ums-classes.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_CLASSES = 60; // even with no plan limit (a school licence)
@@ -73,9 +74,13 @@ export function cleanClassName(raw) {
   return s || null;
 }
 
-export function createClasses(db, h, accounts) {
+export function createClasses(db, h, accounts, umsCfg = null) {
+  // Under UMS, classes are made in UMS and pupils join through it (ums-classes.mjs).
+  const ums = umsCfg ? createUmsClasses(h, umsCfg) : null;
   const q = {
-    insert: db.prepare("INSERT INTO classes (id, teacher_id, name, code, settings, created_at) VALUES (:id, :teacherId, :name, :code, :settings, :createdAt)"),
+    insert: db.prepare("INSERT INTO classes (id, teacher_id, name, code, settings, created_at, ums_class_id) VALUES (:id, :teacherId, :name, :code, :settings, :createdAt, :umsClassId)"),
+    byUms: db.prepare("SELECT * FROM classes WHERE ums_class_id = ?"),
+    linkUms: db.prepare("UPDATE classes SET ums_class_id = ? WHERE id = ? AND ums_class_id IS NULL"),
     count: db.prepare("SELECT count(*) AS n FROM classes WHERE teacher_id = ?"),
     of: db.prepare(
       `SELECT c.*, (SELECT count(*) FROM class_pupils p WHERE p.class_id = c.id) AS pupils,
@@ -227,6 +232,51 @@ export function createClasses(db, h, accounts) {
       createdAt: c.created_at,
       pupils: c.pupils,
       lastPlayed: c.last_played ?? null,
+      /** Tied to a class in UMS: pupils join it with the school account (join code or link). */
+      ums: Boolean(c.ums_class_id),
+    };
+  }
+
+  /** The caller's context token (UMS), for asking UMS on their behalf. */
+  async function umsToken(req) {
+    const u = await h.dinoUser(req);
+    if (!u?.token) throw Object.assign(new Error("Sign in again."), { status: 401 });
+    return u.token;
+  }
+
+  /**
+   * A UMS pupil's place in a class here, keyed on their person_id: found, or made (named "Sara A."
+   * from UMS) when the class has room. Null when it is full.
+   */
+  function ensureUmsPupil(c, personId, name, owner) {
+    const found = q.pupilBySub.get(c.id, personId);
+    if (found) return found;
+    const full = accounts.licenceOf(owner).limits.pupilsPerClass;
+    if (q.pupilCount.get(c.id).n >= full) return null;
+    const p = { id: randomUUID(), classId: c.id, tokenHash: hash(randomBytes(24).toString("base64url")), dinoSub: personId, name: uniqueName(c.id, shortName(name) || "Pupil"), joinedAt: nowIso() };
+    q.insertPupil.run(p);
+    return q.pupil.get(c.id, p.id);
+  }
+
+  /** UMS's side of a class page: join code and link, who is waiting, and pupils on its roster. */
+  async function umsSide(req, c, owner) {
+    const token = await umsToken(req);
+    const [mine, requests, roster] = await Promise.all([
+      ums.myClasses(token).catch(() => []),
+      ums.joinRequests(token, c.ums_class_id),
+      ums.members(token, c.ums_class_id),
+    ]);
+    const u = mine.find((x) => x.id === c.ums_class_id);
+    // Every pupil on the UMS roster has a place here, so their games are recorded.
+    const pupils = roster.filter((p) => p.role === "pupil");
+    for (const p of pupils) ensureUmsPupil(c, p.personId, `${p.givenName} ${p.familyName}`, owner);
+    const pinCard = new Set(pupils.filter((p) => p.pinCard).map((p) => p.personId));
+    return {
+      joinCode: typeof u?.join_code === "string" ? u.join_code : null,
+      joinUrl: ums.joinUrl(typeof u?.join_code === "string" ? u.join_code : null),
+      waiting: requests.map((r) => ({ personId: r.personId, name: [r.givenName, r.familyName].filter(Boolean).join(" ") || "A pupil", askedAt: r.askedAt })),
+      onRoster: new Set(pupils.map((p) => p.personId)),
+      pinCard,
     };
   }
 
@@ -284,7 +334,19 @@ export function createClasses(db, h, accounts) {
       const licence = accounts.licenceOf(t.row);
       if (req.method === "GET") {
         const active = accounts.activeClassIds(t.row);
-        return send(res, 200, { classes: q.of.all(t.row.id).map((c) => teacherView(c, active.has(c.id))), licence, counted: accounts.classesCounted(t.row) });
+        const rows = q.of.all(t.row.id);
+        // Under UMS: the teacher's classes in UMS (made in DINO or by the school) not here yet.
+        let umsClasses;
+        if (ums) {
+          try {
+            umsClasses = (await ums.myClasses(await umsToken(req)))
+              .filter((x) => x.role === "teacher" && !q.byUms.get(x.id))
+              .map((x) => ({ id: x.id, name: String(x.name ?? ""), code: x.code ?? null, school: x.school_name ?? null }));
+          } catch {
+            umsClasses = null; // UMS unreachable: the list just isn't offered
+          }
+        }
+        return send(res, 200, { classes: rows.map((c) => teacherView(c, active.has(c.id))), licence, counted: accounts.classesCounted(t.row), ...(ums ? { umsClasses } : {}) });
       }
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
       const n = q.count.get(t.row.id).n;
@@ -299,14 +361,30 @@ export function createClasses(db, h, accounts) {
         return send(res, 402, { error: `${has} ${next}` });
       }
       const body = await readBody(req);
-      const name = cleanClassName(body?.name);
-      if (!name) return send(res, 400, { error: "Give the class a name." });
+      let name = cleanClassName(body?.name);
       const parsed = parseClassSettings(body?.settings);
       if (parsed.error) return send(res, 400, { error: parsed.error });
       if (n >= MAX_CLASSES) return send(res, 409, { error: `You can have up to ${MAX_CLASSES} classes. Delete an old one first.` });
-      const c = { id: randomUUID(), teacherId: t.row.id, name, code: freeCode(), settings: parsed.settings ? JSON.stringify(parsed.settings) : null, createdAt: nowIso() };
+      let umsClassId = null;
+      if (ums) {
+        const token = await umsToken(req);
+        if (typeof body?.umsClassId === "string") {
+          // One of the teacher's UMS classes, used here too.
+          const x = (await ums.myClasses(token)).find((k) => k.id === body.umsClassId && k.role === "teacher");
+          if (!x) return send(res, 404, { error: "That isn't one of your classes in your school account." });
+          if (q.byUms.get(x.id)) return send(res, 409, { error: "That class is already in Materials Shop." });
+          name = name ?? cleanClassName(x.name);
+          umsClassId = x.id;
+        } else {
+          if (!name) return send(res, 400, { error: "Give the class a name." });
+          umsClassId = (await ums.createClass(token, name)).id;
+        }
+      }
+      if (!name) return send(res, 400, { error: "Give the class a name." });
+      const c = { id: randomUUID(), teacherId: t.row.id, name, code: freeCode(), settings: parsed.settings ? JSON.stringify(parsed.settings) : null, createdAt: nowIso(), umsClassId };
       q.insert.run(c);
-      return send(res, 201, teacherView({ ...q.byId.get(c.id), pupils: 0 }, true));
+      // A new UMS class shows in the context token's caps once it is renewed.
+      return send(res, 201, { ...teacherView({ ...q.byId.get(c.id), pupils: 0 }, true), renew: Boolean(umsClassId) });
     }
 
     let m = /^\/api\/classes\/([^/]+)(\/.*)?$/.exec(path);
@@ -316,17 +394,28 @@ export function createClasses(db, h, accounts) {
       const licence = accounts.licenceOf(t.row);
 
       if (rest === "" && req.method === "GET") {
-        const counted = { ...c, pupils: q.pupilCount.get(c.id).n };
         const owner = mine ? t.row : q.teacher.get(c.teacher_id);
+        let side = null;
+        if (ums && c.ums_class_id && mine) {
+          try {
+            side = await umsSide(req, c, owner);
+          } catch (e) {
+            side = { error: e.message };
+          }
+        }
+        const counted = { ...c, pupils: q.pupilCount.get(c.id).n };
         const history = licence.limits.history;
         // Without pupil history: the pupils' names only, not their games or totals.
-        const pupils = q.pupils.all(c.id).map((p) =>
-          history ? { ...p, dino: Boolean(p.dino) } : { id: p.id, name: p.name, joinedAt: p.joinedAt, dino: Boolean(p.dino) },
-        );
+        const pupils = q.pupils.all(c.id).map((p) => {
+          const row = history ? { ...p, dino: Boolean(p.dino) } : { id: p.id, name: p.name, joinedAt: p.joinedAt, dino: Boolean(p.dino) };
+          const sub = side?.onRoster ? q.pupil.get(c.id, p.id)?.dino_sub : null;
+          return side?.onRoster ? { ...row, inUms: Boolean(sub && side.onRoster.has(sub)), pinCard: Boolean(sub && side.pinCard.has(sub)) } : row;
+        });
         return send(res, 200, {
           class: { ...teacherView(counted, accounts.activeClassIds(owner).has(c.id)), mine, teacher: mine ? null : owner.name || "Another teacher" },
           pupils,
           licence,
+          ...(side ? { ums: side.error ? { error: side.error } : { joinCode: side.joinCode, joinUrl: side.joinUrl, waiting: side.waiting } } : {}),
         });
       }
       if (rest === "/analysis" && req.method === "GET") {
@@ -336,6 +425,56 @@ export function createClasses(db, h, accounts) {
       const hw = await homework.handleTeacher(req, res, { t, c, mine, licence, rest });
       if (hw !== null) return hw;
       if (req.method !== "GET" && !mine) return send(res, 403, { error: "This is another teacher's class: you can see its results but not change it." });
+      if (ums && rest === "/ums" && req.method === "POST") {
+        // An older class (from before school accounts): made in UMS too, so pupils join it there.
+        // Its pupils so far stay, with their games.
+        if (c.ums_class_id) return send(res, 409, { error: "This class already uses school accounts." });
+        accounts.requireActiveClass(t, c.id, "change things");
+        const made = await ums.createClass(await umsToken(req), c.name);
+        q.linkUms.run(made.id, c.id);
+        return send(res, 200, { ...teacherView({ ...q.byId.get(c.id), pupils: q.pupilCount.get(c.id).n }, true), renew: true });
+      }
+      const wm = /^\/waiting\/([^/]+)\/(let-in|turn-away)$/.exec(rest);
+      if (ums && wm && req.method === "POST") {
+        if (!c.ums_class_id) return send(res, 404, { error: "Not found." });
+        const token = await umsToken(req);
+        const personId = decodeURIComponent(wm[1]);
+        const letIn = wm[2] === "let-in";
+        let who = null;
+        if (letIn) {
+          accounts.requireActiveClass(t, c.id, "let pupils in");
+          who = (await ums.joinRequests(token, c.ums_class_id)).find((r) => r.personId === personId);
+          if (!who) return send(res, 404, { error: "That pupil isn't waiting any more." });
+          const full = licence.limits.pupilsPerClass;
+          if (!q.pupilBySub.get(c.id, personId) && q.pupilCount.get(c.id).n >= full) return send(res, 409, { error: `This class is full (${full} pupils).` });
+        }
+        await ums.decide(token, c.ums_class_id, personId, letIn);
+        if (who) ensureUmsPupil(c, personId, `${who.givenName} ${who.familyName}`, t.row);
+        return send(res, 200, { ok: true });
+      }
+      if (ums && rest === "/pin-cards" && req.method === "POST") {
+        if (!c.ums_class_id) return send(res, 404, { error: "Not found." });
+        accounts.requireActiveClass(t, c.id, "add pupils");
+        const body = await readBody(req);
+        const list = Array.isArray(body?.pupils) ? body.pupils : [];
+        const pupils = list
+          .map((p) => ({ givenName: cleanNickname(p?.givenName) ?? "", familyName: cleanNickname(p?.familyName) ?? "" }))
+          .filter((p) => p.givenName);
+        if (!pupils.length || pupils.length !== list.length) return send(res, 400, { error: "Type each pupil's first name (and family name or initial)." });
+        const full = licence.limits.pupilsPerClass;
+        if (q.pupilCount.get(c.id).n + pupils.length > full) return send(res, 409, { error: `A class holds ${full} pupils on your plan.` });
+        const cards = await ums.pinCards(await umsToken(req), c.ums_class_id, pupils);
+        cards.forEach((card, i) => card.personId && ensureUmsPupil(c, card.personId, `${pupils[i]?.givenName ?? ""} ${pupils[i]?.familyName ?? ""}`, t.row));
+        // Shown once, to print: never stored or logged here.
+        return send(res, 201, { cards: cards.map((card, i) => ({ name: [pupils[i]?.givenName, pupils[i]?.familyName].filter(Boolean).join(" "), ...card })) });
+      }
+      const rp = /^\/pupils\/([0-9a-f-]{36})\/pin$/.exec(rest);
+      if (ums && rp && req.method === "POST") {
+        const p = q.pupil.get(c.id, rp[1]);
+        if (!p?.dino_sub || !c.ums_class_id) return send(res, 404, { error: "No such pupil." });
+        const r = await ums.resetPin(await umsToken(req), p.dino_sub);
+        return send(res, 200, { name: p.name, ...r });
+      }
       if (rest === "" && req.method === "POST") {
         accounts.requireActiveClass(t, c.id, "change things");
         const body = await readBody(req);
@@ -418,6 +557,15 @@ export function createClasses(db, h, accounts) {
       });
     }
 
+    // A pupil signed in with UMS: their classes here, found from their classes in UMS. The start
+    // screen joins them (below) without a code: UMS already let them in.
+    if (ums && path === "/api/my-classes" && req.method === "GET") {
+      const u = await h.dinoUser(req);
+      if (!u?.token) return send(res, 401, { error: "Sign in first." });
+      const list = (await ums.myClasses(u.token)).filter((x) => x.role === "pupil").map((x) => q.byUms.get(x.id)).filter(Boolean);
+      return send(res, 200, { classes: list.map((c) => pupilView(c, q.teacher.get(c.teacher_id))) });
+    }
+
     m = /^\/api\/class\/([^/]+)(\/.*)?$/.exec(path);
     if (!m) return null;
     const rest = m[2] ?? "";
@@ -429,6 +577,20 @@ export function createClasses(db, h, accounts) {
     const view = pupilView(c, owner);
 
     if (rest === "" && req.method === "GET") return send(res, 200, view);
+
+    if (rest === "/join" && req.method === "POST" && ums && c.ums_class_id) {
+      // A class tied to UMS: only pupils UMS has let in, signed in with their school account.
+      if (!view.tracking) return send(res, 410, { error: "This class isn't taking pupils at the moment. Ask your teacher." });
+      const u = /^Bearer /.test(req.headers.authorization ?? "") ? await h.dinoUser(req) : null;
+      if (!u?.token) return send(res, 403, { error: "Join this class with \"Join your class\": make an account with your teacher's code, then sign in.", ums: true });
+      const inIt = (await ums.myClasses(u.token)).some((x) => x.id === c.ums_class_id && x.role === "pupil");
+      if (!inIt) return send(res, 403, { error: "Your teacher hasn't let you into this class yet. Ask them to, then try again.", ums: true });
+      const p = ensureUmsPupil(c, u.sub, u.name, owner);
+      if (!p) return send(res, 409, { error: "This class is full. Ask your teacher." });
+      const token = randomBytes(24).toString("base64url");
+      q.setToken.run(hash(token), p.id);
+      return send(res, 200, { pupilId: p.id, pupilToken: token, name: p.name, class: view });
+    }
 
     if (rest === "/join" && req.method === "POST") {
       if (!view.tracking) return send(res, 410, { error: "This class isn't taking pupils at the moment. Ask your teacher." });
@@ -462,7 +624,9 @@ export function createClasses(db, h, accounts) {
     if (pm) {
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
       const p = bearer && UUID.test(pm[1]) ? q.pupil.get(c.id, pm[1]) : null;
-      if (!p || p.token_hash !== hash(bearer)) return send(res, 401, { error: "You're no longer in this class. Join it again with the code." });
+      // The pupil's device token, or (signed in with UMS, on any device) their own context token.
+      const own = p && p.token_hash !== hash(bearer) && ums && p.dino_sub ? (await h.dinoUser(req))?.sub === p.dino_sub : false;
+      if (!p || (p.token_hash !== hash(bearer) && !own)) return send(res, 401, { error: "You're no longer in this class. Join it again with the code." });
       if (!pm[2] && req.method === "GET") {
         // The class's open live game, if the teacher has started one: the pupil's start screen offers it.
         const g = view.tracking ? q.liveGames.get(c.id, nowIso()) : undefined;
