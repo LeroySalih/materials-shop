@@ -136,7 +136,7 @@ export function TeacherFreePlan({ signedIn }: { signedIn: boolean }) {
     <PlanPage
       id="plan-free"
       title="Teacher Free"
-      price="£0"
+      price="Free"
       intro="For a teacher trying the Materials Shop with one class: run live games in lessons with a leaderboard, for as long as you like."
       action={
         <Link to={signedIn ? "/teacher" : "/signup"} className="btn">

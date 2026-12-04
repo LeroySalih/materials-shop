@@ -61,7 +61,7 @@ export function Pricing({
           <h2>
             <Link to={PLAN_PAGES.free}>Teacher Free</Link>
           </h2>
-          <p className="price">£0</p>
+          <p className="price">Free</p>
           <ul>
             <li>
               <b>1 class</b> of up to <b>30 pupils</b>
