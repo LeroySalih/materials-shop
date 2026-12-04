@@ -43,3 +43,23 @@ what goes to Paddle (`server/billing.mjs`), sign-in (`AUTH_PROVIDER`), the servi
 Points still open that the privacy page words neutrally: data residency outside KSA (Cloudflare,
 the VPS, Paddle; BILLING-DECISIONS B3), and the legal basis wording, which depends on the
 governing law.
+
+## Logs: 14 days
+
+The privacy page says web server logs (which hold IP addresses) are kept 14 days. Docker keeps the
+containers' output with no age limit, so:
+
+- `compose.yml` sets the `json-file` log driver for both containers, at most 5 files of 20 MB each;
+- `scripts/prune-logs.sh` deletes log lines older than 14 days (`KEEP_DAYS`) from both containers'
+  logs. It must run as root. Install the daily run (03:30) once on the server:
+
+  ```bash
+  sudo ./scripts/prune-logs.sh --install-cron   # adds it to root's crontab, only once
+  sudo ./scripts/prune-logs.sh                  # run it now
+  ```
+
+  Its output goes to `/var/log/materials-shop-prune-logs.log`.
+
+Only this project's containers are covered. The `cloudflared` container belongs to the DINO compose
+project: check its logs (`docker logs <cloudflared container>`) for visitors' IP addresses; at its
+default log level it normally logs tunnel connections, not each visitor.
