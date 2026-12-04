@@ -223,6 +223,9 @@ let accessTokens: Map<string, { account: string; exp: number }>;
 let endedSessions: Set<string>;
 let n: number;
 let refuseGroups: string | null;
+// Sign-up (POST /v1/signup/teacher): accounts UMS made here, and whether UMS has the endpoint yet.
+let signups: Map<string, Account>;
+let signupEndpoint: boolean;
 // UMS billing (docs/SUBSCRIPTIONS.md): what each person gets, each group's plan, and who has had a trial.
 let plans: Map<string, Ent>;
 let groupPlans: Map<string, { plan_code: string; is_trial: boolean }>;
@@ -331,9 +334,25 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
   }
   if (url.href === `${UMS}/.well-known/jwks.json`) return Response.json({ keys: [KEY.jwk] });
   const kc = accessTokens.get(bearer);
-  const kcAccount = kc && kc.exp > clock && !endedSessions.has(kc.account) ? ACCOUNTS[kc.account] : null;
+  const kcLive = kc && kc.exp > clock && !endedSessions.has(kc.account) ? kc.account : null;
+  const kcAccount = kcLive ? (signups.get(kcLive) ?? ACCOUNTS[kcLive]) : null;
+  if (url.href === `${UMS}/v1/signup/teacher` && init.method === "POST" && signupEndpoint) {
+    if (!kcLive) return Response.json({ error: "bad_token" }, { status: 401 });
+    if (kcLive === "unverified") return Response.json({ error: "email_not_verified", message: "Confirm your email first" }, { status: 403 });
+    expect(JSON.parse(body)).toEqual({ app: "material-shop" });
+    // A copy, so the shared ACCOUNTS stay as they are for the other tests.
+    const acc: Account = kcAccount ? { ...kcAccount, groups: [...kcAccount.groups] } : { given: "Rana", family: "Khalil", groups: [] };
+    let solo = acc.groups.find((g) => g.group_id === `solo-${kcLive}`);
+    if (!solo) {
+      solo = { group_id: `solo-${kcLive}`, name: "Solo teacher", person: `${kcLive}-solo`, caps: [{ r: "teacher", school: `ps-${kcLive}`, classes: [] }] };
+      acc.groups.push(solo);
+      signups.set(kcLive, acc);
+    }
+    return Response.json({ group_id: solo.group_id, person_id: solo.person }, { status: 201 });
+  }
   if (url.href === `${UMS}/v1/me/groups`) {
     if (refuseGroups) return Response.json({ error: refuseGroups, message: "refused", ...(refuseGroups === "signup_required" ? { details: { signup_url: `${UMS}/signup?app=material-shop` } } : {}) }, { status: 403 });
+    if (kcLive && !kcAccount) return Response.json({ error: "no_account", message: "no account" }, { status: 403 });
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
     return Response.json({ groups: kcAccount.groups.map((g) => ({ group_id: g.group_id, name: g.name, kind: "school", person_id: g.person, schools: [{ name: g.name }], caps: g.caps })) });
   }
@@ -355,7 +374,7 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
   }
   if (url.href === `${UMS}/v1/me/person`) {
     const sub = JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}").sub;
-    const acc = Object.values(ACCOUNTS).find((a) => a.groups.some((g) => g.person === sub));
+    const acc = [...Object.values(ACCOUNTS), ...signups.values()].find((a) => a.groups.some((g) => g.person === sub));
     const grp = acc?.groups.find((g) => g.person === sub);
     return acc ? Response.json({ id: sub, given_name: acc.given, family_name: acc.family, group_name: grp?.name }) : Response.json({}, { status: 404 });
   }
@@ -371,6 +390,8 @@ beforeEach(async () => {
   log = [];
   n = 0;
   refuseGroups = null;
+  signups = new Map();
+  signupEndpoint = true;
   plans = new Map();
   groupPlans = new Map();
   managers = new Set(["leroy"]);
@@ -577,6 +598,55 @@ describe("UMS sign-in flow", () => {
     await signIn("noor");
     const hosts = new Set(log.map((l) => new URL(l.url).host));
     expect([...hosts].sort()).toEqual(["auth.test", "ums.test"]);
+  });
+});
+
+/** Starts a sign-up at Keycloak's registration page as `account`; returns the callback's response. */
+async function signUp(account: string, back = "/pricing/teacher-paid"): Promise<Response> {
+  const start = await fetch(`${base}/api/auth/login?signup=teacher&return=${encodeURIComponent(back)}`, { redirect: "manual" });
+  const to = new URL(start.headers.get("location")!);
+  expect(to.searchParams.get("prompt")).toBe("create");
+  pendingCodes.set(`code-${account}`, { account, challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")! });
+  return fetch(`${base}/api/auth/callback?code=code-${account}&state=${to.searchParams.get("state")}`, { redirect: "manual" });
+}
+
+describe("creating a teacher account", () => {
+  it("plain sign-in never opens the registration page", async () => {
+    const start = await fetch(`${base}/api/auth/login?signup=pupil`, { redirect: "manual" });
+    expect(new URL(start.headers.get("location")!).searchParams.get("prompt")).toBeNull();
+  });
+
+  it("a new person registers at Keycloak; UMS makes their teacher group; they land signed in on Teacher Free", async () => {
+    const back = await signUp("rana");
+    expect(back.headers.get("location")).toBe("/pricing/teacher-paid");
+    const cookie = back.headers.get("set-cookie")!.split(";")[0]!;
+    const s1 = await session(cookie);
+    expect(s1.state).toBe("signed_in");
+    expect(s1.user).toMatchObject({ sub: "rana-solo", grp: "solo-rana", name: "Rana Khalil" });
+    const me = await (await api("/api/teacher/me", s1.token)).json();
+    expect(me).toMatchObject({ via: "ums", name: "Rana Khalil" });
+    expect(log.filter((l) => l.url === `${UMS}/v1/signup/teacher`)).toHaveLength(1);
+  });
+
+  it("a school teacher who presses Create just signs in: no second group", async () => {
+    const back = await signUp("leroy", "/teacher");
+    expect(back.headers.get("location")).toBe("/teacher");
+    expect(log.some((l) => l.url === `${UMS}/v1/signup/teacher`)).toBe(false);
+  });
+
+  it("someone with groups but none as a teacher gets their own teacher group, and goes straight into it", async () => {
+    const cookie = (await signUp("sam")).headers.get("set-cookie")!.split(";")[0]!;
+    const s1 = await session(cookie);
+    expect(s1.state).toBe("signed_in");
+    expect(s1.user).toMatchObject({ grp: "solo-sam" });
+  });
+
+  it("says why when UMS can't set the account up", async () => {
+    expect((await signUp("unverified")).headers.get("location")).toBe("/signup?signin_error=email_not_verified");
+    signupEndpoint = false;
+    const r = await signUp("rana");
+    expect(r.headers.get("location")).toBe("/signup?signin_error=signup_unavailable");
+    expect(r.headers.get("set-cookie")).toBeNull();
   });
 });
 

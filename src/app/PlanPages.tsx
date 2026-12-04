@@ -110,7 +110,6 @@ export function PupilsPlan() {
         <li>
           <b>No account needed</b>: play as a guest. Progress and best scores are kept on the device.
         </li>
-        <li>Pupils at a school that uses DINO or a school account can sign in with it, so their results can go to their teacher.</li>
       </ul>
       <h2>Classes and live games</h2>
       <ul>

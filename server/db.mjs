@@ -258,6 +258,11 @@ const MIGRATIONS = [
    ALTER TABLE teachers ADD COLUMN ums_teacher_trial_used INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE schools ADD COLUMN ums_group_id TEXT;
    CREATE UNIQUE INDEX schools_ums_group ON schools (ums_group_id) WHERE ums_group_id IS NOT NULL;`,
+
+  // 11: sign-up (docs/UMS-LOGIN.md, "Creating an account"). A sign-in that went to Keycloak's
+  // registration page says which kind of account it is making ('teacher'), so the callback can
+  // ask UMS to set the new account up (POST /v1/signup/teacher) before signing it in.
+  `ALTER TABLE ums_logins ADD COLUMN signup TEXT;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

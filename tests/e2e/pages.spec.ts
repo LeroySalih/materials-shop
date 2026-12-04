@@ -35,7 +35,6 @@ test("the landing page leads to the game, sign-in and sign-up", async ({ page })
     ["Create Pupil Account", "/pricing/pupils"],
     ["Create Free Teacher Account", "/pricing/teacher-free"],
     ["Create Teacher Paid Account", "/pricing/teacher-paid"],
-    ["Create School Licence", "/pricing/school-licence"],
   ] as const) await expect(site.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   await noA11y(page);
   await page.keyboard.press("Escape");

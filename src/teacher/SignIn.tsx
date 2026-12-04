@@ -60,15 +60,20 @@ function NotTeacher({ auth }: { auth: Auth }) {
   );
 }
 
-/** With AUTH_PROVIDER=ums: one Sign in button. Accounts come from the school; Keycloak resets passwords. */
+/**
+ * With AUTH_PROVIDER=ums: one Sign in button; on /signup, Create a teacher account too, which opens
+ * Keycloak's registration page and has UMS make the new teacher's own group (docs/UMS-LOGIN.md).
+ * Keycloak resets passwords.
+ */
 function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeacher: boolean; signUp: boolean }) {
+  const next = nextPage();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby="ums-signin-h">
         <h1 id="ums-signin-h" ref={heading} tabIndex={-1}>
-          {signUp ? "Sign up free" : "Sign in"}
+          {signUp ? "Create a teacher account" : "Sign in"}
         </h1>
         {auth.groupChoice ? (
           <GroupPicker auth={auth} groups={auth.groupChoice} />
@@ -77,11 +82,15 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
         ) : signUp ? (
           <>
             <p>
-              Teacher accounts come from your school account, so there's nothing to fill in here. Sign in with it to start on the{" "}
-              <b>free plan</b>: one class of up to 30 pupils, with every pupil's games and live class games. <Link to="/pricing">More classes</Link>
+              Create your teacher account: your name, email and a password on the next page, then confirm your email. You start on <b>Teacher Free</b>: one
+              class of up to 30 pupils, live class games and the game leaderboard, with no card and no time limit.{" "}
+              {next?.startsWith("/pricing/") ? "Then you come back here to start the free trial or buy." : <Link to="/pricing">More classes</Link>}
             </p>
-            <p className="hint">Not got a school account yet? Ask your school's admin to add you as a teacher. Pupils always play free.</p>
-            <AgreeNote action="By signing in as a teacher" />
+            <p className="hint">
+              Already have a school account? <b>Sign in</b> with it instead: if your school has made you a teacher, you're set up already. Pupils don't need an
+              account: they play free as guests and join their class with its code.
+            </p>
+            <AgreeNote action="By creating an account" />
           </>
         ) : (
           <p className="hint">
@@ -95,9 +104,19 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
           </p>
         )}
         <div className="row">
-          {!auth.user && !auth.groupChoice && (
+          {!auth.user && !auth.groupChoice && signUp && (
+            <>
+              <button type="button" className="btn" onClick={() => auth.signUpTeacher(next ?? "/teacher")} disabled={auth.signingIn}>
+                {auth.signingIn ? "Opening sign-up…" : "Create a teacher account"}
+              </button>
+              <button type="button" className="btn ghost" onClick={auth.signIn} disabled={auth.signingIn}>
+                Sign in
+              </button>
+            </>
+          )}
+          {!auth.user && !auth.groupChoice && !signUp && (
             <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
-              {auth.signingIn ? "Opening sign-in…" : signUp ? "Sign in with your school account" : "Sign in"}
+              {auth.signingIn ? "Opening sign-in…" : "Sign in"}
             </button>
           )}
           <Link to="/play" className="btn ghost">
@@ -111,7 +130,7 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
             </>
           ) : (
             <>
-              New teacher? <Link to="/signup">Sign up free</Link>
+              New teacher? <Link to="/signup">Create a teacher account</Link>
             </>
           )}
         </p>

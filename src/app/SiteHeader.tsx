@@ -3,13 +3,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "./router";
 
-/** The Sign In / Up menu, in Leroy's order (4 Dec 2026): sign-in, then each account's own page, which has its sign-up. Pupils have no account of their own here, so theirs is the pupils' page. */
+/** The Sign In / Up menu, in Leroy's order (4 Dec 2026): sign-in, then each account's own page, which has its sign-up. Pupils have no account of their own here, so theirs is the pupils' page. No school sign-up (Leroy, 4 Dec 2026): a school licence is bought by a teacher who is signed in. */
 const ACCOUNT_LINKS = [
   { to: "/signin", label: "Sign In" },
   { to: "/pricing/pupils", label: "Create Pupil Account" },
   { to: "/pricing/teacher-free", label: "Create Free Teacher Account" },
   { to: "/pricing/teacher-paid", label: "Create Teacher Paid Account" },
-  { to: "/pricing/school-licence", label: "Create School Licence" },
 ];
 
 /** A disclosure button with a list of links: Escape, a click outside or picking a link closes it. */

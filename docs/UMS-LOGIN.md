@@ -48,6 +48,39 @@ flow under UMS (`/api/teacher/signup|signin|forgot|reset` answer 410, and old em
 device are ignored). Pupils without email use Keycloak's *pupil card* page (school code, pupil ID,
 PIN); nothing here is different for them.
 
+## Creating an account
+
+*Create a teacher account* (on `/signup`, and the signed-out button of the Teacher Paid page) sends the browser to `/api/auth/login?signup=teacher&return=<page>`, which opens
+Keycloak's **registration page** (`prompt=create`) instead of sign-in. When Keycloak returns:
+
+1. `GET /v1/me/groups`. A new account isn't in UMS yet (`no_account`): that counts as no groups.
+2. If none of the person's groups has a `teacher` capacity, `POST /v1/signup/teacher`
+   (Keycloak access token, body `{"app": "material-shop"}`). UMS makes the account (from the
+   token's verified email and name) if needed, and the person's own `solo_teacher` group with its
+   hidden personal school, them as its teacher and owner, on the free plan, and returns
+   `{group_id, person_id}`. It is idempotent: a second call returns the same group.
+3. Groups are read again and the new group is used straight away (no picker). They land on the
+   page they came from: `/teacher` (Teacher Free), or the plan page to start its trial or buy.
+
+Someone who is already a teacher somewhere just signs in; nothing is made. A pupil (or a guardian)
+who presses it gets their own teacher group alongside their others.
+
+When UMS can't: `email_not_verified` → "confirm your email first"; 404 (UMS doesn't have the
+endpoint yet) → "teacher accounts can't be set up here yet"; anything else → "sign in to try again".
+Logged as `[auth] UMS refused /v1/signup/teacher: <status> <code>`.
+
+**Needed outside this app**: in Keycloak, realm `mrsalih` → Realm settings → Login: *User
+registration* and *Verify email* on (and the realm's SMTP set, sending from KSA). In UMS, the
+`/v1/signup/teacher` endpoint (designed in dino-ums `docs/design/03-api.md`).
+
+**Schools** don't sign up (Leroy, 4 Dec 2026): self sign-up is Teacher Free and Teacher Paid only.
+The School Licence page asks a signed-out visitor to sign in; a signed-in teacher starts its trial
+or buys it for their group as before.
+
+**Pupils** don't make accounts here: they play as guests and join their class with its code, or
+sign in with the school account their school made. Pupil self sign-up (`/v1/signup/pupil`, with
+UMS's age check and parent consent) is not built.
+
 ## Who may do what
 
 All data is keyed on the token's `sub`, the UMS **person_id**. It is stored in the existing
