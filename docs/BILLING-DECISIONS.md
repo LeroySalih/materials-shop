@@ -13,14 +13,20 @@ their UMS person_id and act inside a UMS group. UMS already has **plans per grou
 (`free`, `school`, with per-app features such as `dino.max_classes`) and an admin call
 `set_group_plan(group, plan, ends_at, billing_ref)`.
 
+**Update 04-12-2026 (commit 39aef0d, the pricing page work).** Some of these are now built;
+each is marked **Built** below with what was built. Plans are in `PLANS` (`server/accounts.mjs`):
+free 1 class × 30, teacher (£20) 5 classes × 30, school licence no class limit × 30 per class.
+Paddle sells only the £20 teacher plan; schools use *Ask for a quote* on `/pricing`, which emails
+`QUOTE_EMAIL`. `docs/SUBSCRIPTIONS.md` describes what is built. You can still overrule any of it.
+
 ## The five to settle first
 
 1. **Where entitlement lives** (A1): Material Shop's own database, or UMS group plans.
 2. **Who the seller is and whether Paddle stays** (B1, B2): Paddle needs a verified business, and
    its checkout is outside KSA.
 3. **What a school licence is** (D1, D2): what a quote buys, and how it is switched on.
-4. **What happens over the free limit** (H1, H2): a lapsed teacher with 5 classes, a 31st pupil.
-5. **Whether the free trial and licence codes survive** (C3, C4) now there is a free tier.
+4. **What happens over the free limit** (H1, H2): built one way (oldest classes keep working);
+   confirm or change.
 
 ---
 
@@ -84,10 +90,11 @@ count; they aren't recorded against the class.
 
 **C3. Keep the 30-day free trial?** a. Drop it: the free tier is the trial; b. keep a 30-day trial
 of the £20 plan (5 classes) from first sign-in. **Rec.** a. Simpler to explain; a teacher who
-needs a second class can pay. Existing trials run out as they are.
+needs a second class can pay. **Built:** trial dropped; existing trials moved to the free plan at
+once rather than running out.
 
 **C4. Keep admin licence codes?** a. Keep, as "£20 plan for N days" (promotions, your own
-school, schools paying by invoice before UMS licences exist); b. drop. **Rec.** a, unchanged.
+school, schools paying by invoice before UMS licences exist); b. drop. **Rec.** a, unchanged. **Built:** codes kept; they grant the teacher plan.
 
 **C5. Old £10 teacher / £30 school prices.** If anyone has paid (live, not sandbox): a. honour them
 until they end, then renew at the new price; b. move them now. **Rec.** a. If only sandbox, just
@@ -105,11 +112,14 @@ a. A school code (`SCH-…`, today) teachers type in; b. the UMS group's plan (`
 an end date and the invoice number as `billing_ref`), so every teacher in that school's UMS group
 gets it with nothing to type; c. a multi-use admin licence code.
 **Rec.** b under UMS (it ties to A1 c); c for schools not on UMS, or until b is built.
+**Built:** a. The admin makes a school's `SCH-` code in the *School licences* tab with an end date
+(and renews it there); not tied to UMS yet. b remains the open question.
 
 **D3. How is a quote raised and paid?**
 a. Paddle invoices (Paddle issues the invoice, takes card or bank transfer, handles tax); b. your
 own invoice and bank transfer; c. a request form on the pricing page that emails you, then a or b.
-**Rec.** c then a: a "Get a quote" form (school, country, approximate pupils, contact) stored on
+**Built (partly):** *Ask for a quote* on `/pricing` emails `QUOTE_EMAIL`; Paddle refuses a
+school checkout. Not built: storing requests for the admin page. **Rec.** c then a: a "Get a quote" form (school, country, approximate pupils, contact) stored on
 the server and shown in the admin page, then a Paddle invoice. Schools often need a PO number and
 30-day terms; Paddle invoices allow both.
 
@@ -176,8 +186,10 @@ which is about how long Paddle keeps retrying a card.
 | b. The oldest (or most recent) class stays active, others view-only | No step; may keep the wrong class. |
 | c. Everything view-only until they pay (today's rule) | Harsh now there is a free tier. |
 
-**Rec.** a, defaulting to the most recently used class until they choose. Keep today's rule that
-view-only data is deleted 12 months after the plan ended.
+**Rec.** a, defaulting to the most recently used class until they choose.
+**Built:** b, with the **oldest** classes kept (as many as the plan allows); the rest are paused
+(visible, no joins, no recording) and nothing is deleted (the 12-month delete is gone). Confirm
+this, or ask for a "choose which class stays" step.
 
 **H2. The 31st pupil tries to join a class.** a. Refused with "this class is full, ask your
 teacher"; b. allowed, teacher warned and asked to upgrade. **Rec.** a for free and £20 classes;
@@ -229,12 +241,12 @@ and the seller's name and contact. **Rec.** draft them once B1 and G3 are decide
 | B3 | Paddle checkout outside KSA OK? | Yes, opaque id only | |
 | C1 | Free tier features | Everything, for 1 class | |
 | C2 | What counts as a pupil | Class members | |
-| C3 | 30-day trial | Drop | |
-| C4 | Licence codes | Keep | |
+| C3 | 30-day trial | Drop | Built: dropped |
+| C4 | Licence codes | Keep | Built: kept, grant teacher plan |
 | C5 | Old £10/£30 subscribers | Honour to end | |
 | D1 | School licence covers | Unlimited teachers, priced by pupils | |
-| D2 | Switch-on | UMS group plan; code otherwise | |
-| D3 | Quote and invoice | Quote form, then Paddle invoice | |
+| D2 | Switch-on | UMS group plan; code otherwise | Built: SCH- code (UMS open) |
+| D3 | Quote and invoice | Quote form, then Paddle invoice | Built: quote email |
 | D4 | Unpaid invoice | On at once, off after 30 days | |
 | E1 | Currency | Local prices at checkout | |
 | E2 | VAT | Inclusive for teachers, exclusive in quotes | |
@@ -248,7 +260,7 @@ and the seller's name and contact. **Rec.** draft them once B1 and G3 are decide
 | G3 | Refunds | 14 days | |
 | G4 | Renewal reminder | Paddle's | |
 | G5 | Failed payment grace | 14 days | |
-| H1 | Plan ends over the limit | Pick one class to keep | |
+| H1 | Plan ends over the limit | Pick one class to keep | Built: oldest kept, rest paused; confirm |
 | H2 | 31st pupil | Refused | |
 | H3 | Live games | Unlimited | |
 | I1 | Receipts | Paddle | |
