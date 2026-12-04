@@ -21,6 +21,7 @@ import { Flags } from "./Flags";
 import { Home } from "./Home";
 import { Landing } from "./Landing";
 import { Privacy, Refunds, Terms } from "./Legal";
+import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
 import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
 import { Link, matchPath, navigate, usePath } from "./router";
@@ -166,6 +167,11 @@ export function App() {
     if (game) setGame(null);
     if (homework) setHomework(null);
   }, [path, game, homework]);
+
+  // Each public page's own tab title (the static HTML has it too: src/prerender.tsx).
+  useEffect(() => {
+    document.title = PAGE_META[path]?.title ?? DEFAULT_TITLE;
+  }, [path]);
 
   const withBar = (page: ReactNode) => (
     <>

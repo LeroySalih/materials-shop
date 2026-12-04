@@ -33,3 +33,18 @@ Class links are `https://<host>/play?join=<code>`; older `/?join=<code>` links o
 Coming back from sign-in: UMS passes the page through the server (`/api/auth/login?return=`);
 DINO keeps it in `sessionStorage` and returns there from `/auth/callback`. A UMS sign-in that fails
 comes back to `/` with the reason shown.
+
+## Static HTML for the public pages (search engines)
+
+The landing page, `/pricing`, the four plan pages, `/terms`, `/privacy` and `/refunds` are built as
+HTML at build time (`npm run build` runs `npm run prerender`: `src/prerender.tsx` renders each page
+as someone signed out, and `scripts/prerender.mjs` writes `dist/_pages/<page>.html` with the page's
+`<title>`, meta description, canonical address and Open Graph tags, plus `dist/sitemap.xml` and
+`dist/robots.txt`). nginx serves those files at the pages' addresses (`deploy/nginx.conf`); every
+other address (the game, sign-in, the teacher pages) gets the app's shell as before. In the browser
+the app starts and draws the same page over the static one, so a signed-in teacher still sees their
+own header. Titles and descriptions live in `src/app/pageMeta.ts`, which the app also uses for the
+tab title. The service worker still caches only the app's shell, so an installed or offline app is
+unchanged and never shows an old static page. `SITE_ORIGIN` (at build time) sets the address in
+canonical links and the sitemap; the default is `https://materials.mr-salih.org`. A new public page
+needs an entry in `STATIC_PAGES` and `PAGE_META`.

@@ -5,14 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run validate && tsc -b && vite build",
+    "build": "npm run validate && tsc -b && vite build && npm run prerender",
     "preview": "vite preview",
     "validate": "tsx scripts/validate-content.ts",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "check": "npm run validate && npm run typecheck && npm run test",
     "e2e": "playwright test --trace off",
-    "api": "DATA_DIR=.data node server/api.mjs"
+    "api": "DATA_DIR=.data node server/api.mjs",
+    "prerender": "vite build --ssr src/prerender.tsx --outDir dist-ssr --emptyOutDir && node scripts/prerender.mjs"
   },
   "dependencies": {
     "react": "^19.2.9",

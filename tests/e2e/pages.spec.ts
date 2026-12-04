@@ -1,7 +1,8 @@
 // The site's pages: landing, sign in, sign up, teacher (needs sign-in), Play (the start screen) and
 // the game, each at its own address, with the browser's back button working between them.
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 async function noA11y(page: Page) {
   const r = await new AxeBuilder({ page: page as never }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -138,4 +139,38 @@ test("each plan on the pricing page opens a page describing it in full", async (
   }
   await page.getByRole("link", { name: "School Licence", exact: true }).click();
   await expect(page).toHaveURL(/\/pricing\/school-licence$/);
+});
+
+test("the public pages are built as HTML with their own title and description, and the app takes over in the browser", async ({ browser }) => {
+  // nginx serves dist/_pages/<page>.html for these addresses (deploy/nginx.conf); vite preview doesn't, so serve them here.
+  const serve = async (ctx: BrowserContext) =>
+    ctx.route(/\/(pricing(\/[a-z-]+)?|terms|privacy|refunds)?$/, (r) => {
+      const path = new URL(r.request().url()).pathname;
+      return r.fulfill({ contentType: "text/html", body: readFileSync(`dist/_pages/${path === "/" ? "index" : path.slice(1)}.html`, "utf8") });
+    });
+  // Without JavaScript (as a crawler sees it): the content, title, description and canonical address.
+  const plain = await browser.newContext({ javaScriptEnabled: false });
+  await serve(plain);
+  const page = await plain.newPage();
+  await page.goto("/pricing/school-licence");
+  await expect(page.getByRole("heading", { name: "School Licence", level: 1 })).toBeVisible();
+  await expect(page.getByText(/Results by material type/).first()).toBeVisible();
+  await expect(page).toHaveTitle("School Licence: £100 a year | The Materials Shop");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /20 classes across a school/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/pricing\/school-licence$/);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
+  await plain.close();
+
+  // With JavaScript the app replaces the page (one header, not two) and links work in place.
+  const live = await browser.newContext();
+  await serve(live);
+  const app = await live.newPage();
+  await app.goto("/pricing");
+  await expect(app.locator("header.sitebar")).toHaveCount(1);
+  await app.getByRole("link", { name: "Full details of Teacher Free" }).click();
+  await expect(app).toHaveURL(/\/pricing\/teacher-free$/);
+  await expect(app).toHaveTitle("Teacher Free | The Materials Shop");
+  await noA11y(app);
+  await live.close();
 });
