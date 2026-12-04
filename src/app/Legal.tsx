@@ -37,7 +37,7 @@ function LegalPage({ id, title, children }: { id: string; title: string; childre
 
 const Who = () => (
   <>
-    The Materials Shop is run by <Fill k="seller" /> ("we", "us"), <Fill k="address" />. You can reach us at <Fill k="email" />.
+    The Materials Shop is run by <Fill k="seller" /> ("we", "us"), a sole trader in Saudi Arabia. You can reach us at <Fill k="email" />.
   </>
 );
 
@@ -177,7 +177,7 @@ export function Terms() {
 
       <h2>Contact</h2>
       <p>
-        <Fill k="seller" />, <Fill k="address" />. Email <Fill k="email" />.
+        <Fill k="seller" />, Saudi Arabia. Email <Fill k="email" />.
       </p>
     </LegalPage>
   );
@@ -316,7 +316,7 @@ export function Privacy() {
       <p>
         You can ask to see, correct or delete your information, or object to how it is used. Pupils and parents should ask the school, which
         can do most of this itself (a teacher can rename or remove a pupil, and deleting a class deletes its games); we will help. Teachers can
-        write to us at <Fill k="email" />. You can also complain to the data protection authority where you live.
+        write to us at <Fill k="email" />. You can also complain to the data protection authority: in Saudi Arabia, the Saudi Data and AI Authority (SDAIA), or the authority where you live.
       </p>
 
       <h2>Changes</h2>

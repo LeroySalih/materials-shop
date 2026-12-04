@@ -13,14 +13,19 @@ next to the Paddle *Subscribe* button:
 They are a **draft written from what the code does, not legal advice**: have them checked before
 Paddle's website review.
 
-## Filling in the owner's details
+## The owner's details
+
+Filled in 04-12-2026 (Leroy): seller mr-salih.org, a sole trader (no company) in Saudi Arabia, no
+postal address shown, contact leroy@mr-salih.org, Saudi law and courts, server in Saudi Arabia,
+logs kept 14 days.
+
+### Changing them
 
 Every fact only the owner can give is in `src/app/legal.ts` (`LEGAL`). A value still in
 `[square brackets]` is shown highlighted on the pages, and while any is left the pages say
 "Draft". Fill in:
 
 - `seller`: the seller's legal name (the person or business Paddle verifies; BILLING-DECISIONS B1)
-- `address`: their postal address
 - `email`: contact email for the service, data requests and refunds
 - `law`: governing law and courts (e.g. "the laws of England and Wales and the courts of England")
 - `serverCountry`: the country the VPS is in
