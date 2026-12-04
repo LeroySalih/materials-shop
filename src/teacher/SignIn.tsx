@@ -41,6 +41,15 @@ export function SignUpPage({ auth, teacher }: { auth: Auth; teacher: Teacher }) 
   return <EmailSignIn auth={auth} teacher={teacher} initial="signup" notTeacher={notTeacher} />;
 }
 
+function AgreeNote({ action }: { action: string }) {
+  return (
+    <p className="hint">
+      {action} you agree to the <Link to="/terms">terms of service</Link>. The <Link to="/privacy">privacy notice</Link> says what we keep about you
+      and your pupils.
+    </p>
+  );
+}
+
 function NotTeacher({ auth }: { auth: Auth }) {
   return (
     <p className="notice" role="status">
@@ -72,6 +81,7 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
               <b>free plan</b>: one class of up to 30 pupils, with every pupil's games and live class games. <Link to="/pricing">More classes</Link>
             </p>
             <p className="hint">Not got a school account yet? Ask your school's admin to add you as a teacher. Pupils always play free.</p>
+            <AgreeNote action="By signing in as a teacher" />
           </>
         ) : (
           <p className="hint">
@@ -198,6 +208,7 @@ function EmailSignIn({ auth, teacher, initial, notTeacher }: { auth: Auth; teach
               />
             </label>
           )}
+          {mode === "signup" && <AgreeNote action="By making an account" />}
           <div className="row">
             <button type="submit" className="btn" disabled={busy}>
               {busy ? "Please wait…" : mode === "signup" ? "Make my free account" : mode === "signin" ? "Sign in" : "Email me a reset link"}

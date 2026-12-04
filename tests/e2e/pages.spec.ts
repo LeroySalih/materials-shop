@@ -90,3 +90,28 @@ test("the pricing page shows the plans, and the school quote goes by email", asy
   await page.getByRole("link", { name: "Sign up free", exact: true }).last().click();
   await expect(page).toHaveURL(/\/signup$/);
 });
+
+test("the terms, privacy and refund pages open from the footer and the pricing page", async ({ page }) => {
+  await config(page);
+  await page.goto("/");
+  const footer = page.getByRole("contentinfo");
+  await footer.getByRole("link", { name: "Terms of service" }).click();
+  await expect(page).toHaveURL(/\/terms$/);
+  await expect(page.getByRole("heading", { name: "Terms of service", level: 1 })).toBeVisible();
+  await expect(page.getByText("Paddle.com is the Merchant of Record for all our orders.")).toBeVisible();
+  await noA11y(page);
+
+  await footer.getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByRole("heading", { name: "Privacy notice", level: 1 })).toBeVisible();
+  await noA11y(page);
+
+  await page.goto("/pricing");
+  await page.getByRole("link", { name: "refund policy" }).click();
+  await expect(page).toHaveURL(/\/refunds$/);
+  await expect(page.getByRole("heading", { name: "Refund policy", level: 1 })).toBeVisible();
+  await noA11y(page);
+
+  await page.goto("/signup");
+  await expect(page.getByRole("main").getByRole("link", { name: "terms of service" })).toBeVisible();
+});

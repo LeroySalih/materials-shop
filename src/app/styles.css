@@ -283,3 +283,15 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .plans .price small { font-size: 15px; font-weight: 600; color: var(--muted); }
 .plans ul { padding-left: 18px; margin: 0 0 12px; flex: 1; }
 .plans ul li { margin-bottom: 4px; }
+
+/* The footer and the policy pages (terms, privacy, refunds). */
+.sitefoot { max-width: 880px; margin: 0 auto; padding: 0 16px 32px; }
+.sitefoot nav, .legal-links { display: flex; flex-wrap: wrap; gap: 4px 16px; border-top: 2px solid var(--line); padding-top: 12px; font-size: 14px; }
+.sitefoot a, .legal-links a { color: var(--muted); min-height: 32px; display: inline-flex; align-items: center; }
+.legal-links { margin-top: 20px; }
+.legal h2 { font-size: 19px; margin-top: 22px; }
+.legal h3 { font-size: 16px; margin: 14px 0 4px; }
+.legal p, .legal li { max-width: 44em; }
+.legal li { margin-bottom: 4px; }
+mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed var(--warn); border-radius: 4px; padding: 0 4px; }
+.notice.draft { background: var(--warn-bg); }
