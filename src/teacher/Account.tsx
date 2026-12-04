@@ -1,5 +1,6 @@
-// A teacher's account: their plan, subscribing to the teacher plan (through Paddle), managing the
-// subscription, a licence code from Leroy, and joining or running a school licence (sold by quote).
+// A teacher's account: their plan, subscribing to the teacher plan or buying a school licence
+// (through Paddle), managing the subscription, a licence code from Leroy, and joining or running
+// a school licence.
 import { useEffect, useId, useRef, useState } from "react";
 import { LEGAL } from "../app/legal";
 import { Link } from "../app/router";
@@ -25,6 +26,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
   const [billing, setBilling] = useState<BillingConfig | null>(null);
   const [code, setCode] = useState("");
   const [schoolCode, setSchoolCode] = useState("");
+  const [schoolName, setSchoolName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -54,28 +56,33 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
   };
 
   /** After paying, Paddle tells our server within seconds; check until the licence shows. */
-  const waitForLicence = async () => {
+  const waitForLicence = async (plan: "teacher" | "school") => {
     setMessage("Thank you! Setting up your plan…");
     for (let i = 0; i < 20; i++) {
       await wait(i < 5 ? 1500 : 3000);
       const m = await teacher.refresh();
-      if (m && m.licence.source === "teacher") {
-        setMessage("You're on the teacher plan: up to 5 classes. Thank you!");
+      if (m && m.licence.source === plan) {
+        setMessage(
+          plan === "school"
+            ? "Your school licence is ready: 20 classes across the school. Share the school code below with your colleagues. Thank you!"
+            : "You're on the teacher plan: up to 5 classes, with each pupil's history. Thank you!",
+        );
         return;
       }
     }
     setMessage("Your payment went through. Your licence can take a few minutes to show; reload this page in a moment. If it still hasn't shown after an hour, email the receipt to the site's owner.");
   };
 
-  const buy = () =>
-    run("teacher", async (token) => {
+  const buy = (plan: "teacher" | "school") =>
+    run(plan, async (token) => {
       if (!billing?.enabled) throw new Error("Paying online isn't set up yet.");
-      const c = await startCheckout(token, "teacher");
-      await openCheckout(billing, c, { onDone: () => void waitForLicence(), onClosed: () => undefined });
+      const c = await startCheckout(token, plan, plan === "school" ? schoolName : undefined);
+      await openCheckout(billing, c, { onDone: () => void waitForLicence(plan), onClosed: () => undefined });
     });
 
   const l = me.licence;
   const paid = l.active && (l.source === "teacher" || l.source === "school");
+  const canBuySchool = l.plan !== "school";
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -105,12 +112,12 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
           </p>
         )}
 
-        {!paid && (
+        {canBuySchool && (
           <fieldset>
             <legend>Upgrade</legend>
             {billing === null ? (
               <p className="hint">Checking whether paying online is set up…</p>
-            ) : !billing.enabled || !billing.plans.teacher ? (
+            ) : !billing.enabled || (!billing.plans.teacher && !billing.plans.school) ? (
               <p className="hint">Paying online isn't set up yet. Ask for a licence code instead.</p>
             ) : (
               <>
@@ -118,16 +125,43 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
                   Payments are taken by Paddle, who send your receipt or invoice. The plan renews each year; you can cancel any time. Have a
                   discount code? Choose <i>Add discount</i> in Paddle's checkout.
                 </p>
-                <div className="plan">
-                  <p>
-                    <b>Teacher plan, {billing.plans.teacher.label}</b>
-                    <br />
-                    <small>Up to 5 classes of up to 30 pupils, with every pupil's games and live class games.</small>
-                  </p>
-                  <button type="button" className="btn" disabled={busy !== null} onClick={() => void buy()}>
-                    {busy === "teacher" ? "Opening Paddle…" : "Subscribe"}
-                  </button>
-                </div>
+                {!paid && billing.plans.teacher && (
+                  <div className="plan">
+                    <p>
+                      <b>Teacher plan, {billing.plans.teacher.label}</b>
+                      <br />
+                      <small>Up to 5 classes of up to 30 pupils, with each pupil's history and live class games.</small>
+                    </p>
+                    <button type="button" className="btn" disabled={busy !== null} onClick={() => void buy("teacher")}>
+                      {busy === "teacher" ? "Opening Paddle…" : "Subscribe"}
+                    </button>
+                  </div>
+                )}
+                {billing.plans.school && (
+                  <form
+                    className="plan"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void buy("school");
+                    }}
+                  >
+                    <p>
+                      <b>School licence, {billing.plans.school.label}</b>
+                      <br />
+                      <small>
+                        20 classes of up to 30 pupils across the school, for all its teachers: everything in the teacher plan, every class's
+                        results shared between the school's teachers, and results by material type.
+                      </small>
+                    </p>
+                    <label className="field">
+                      Your school's name
+                      <input value={schoolName} maxLength={100} autoComplete="organization" onChange={(e) => setSchoolName(e.target.value)} required />
+                    </label>
+                    <button type="submit" className="btn" disabled={busy !== null || !schoolName.trim()}>
+                      {busy === "school" ? "Opening Paddle…" : "Buy the school licence"}
+                    </button>
+                  </form>
+                )}
                 <p className="hint">
                   By subscribing you agree to the <Link to="/terms">terms of service</Link> and the <Link to="/refunds">refund policy</Link> (full
                   refund within {LEGAL.refundDays} days). Paddle is the seller; we send it no pupil information (<Link to="/privacy">privacy</Link>).
@@ -135,7 +169,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
               </>
             )}
             <p className="hint">
-              More teachers, or more classes? School licences are quoted: <Link to="/pricing">see the plans</Link>.
+              Paying by invoice, or comparing plans? <Link to="/pricing">See the plans</Link>.
             </p>
           </fieldset>
         )}

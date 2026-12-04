@@ -4,23 +4,33 @@
 // game they play after that is recorded, so the teacher can track each pupil. A class can fix the
 // game settings, or leave pupils to choose.
 //
+// What a teacher sees depends on their plan (PLANS in accounts.mjs): on the free plan the pupils'
+// names but not their games or totals (live games' leaderboards are still there); on the teacher
+// plan each pupil's history; on a school licence also every class in the school (read-only, for
+// the school's other teachers) and the results by material type, from the answers pupils' games send.
+//
 // Teacher (Bearer teacher token):
 //   GET    /api/classes                       their classes
 //   POST   /api/classes                       {name, settings|null}            within the plan's number of classes
-//   GET    /api/classes/<id>                  the class, its pupils and their totals
+//   GET    /api/classes/<id>                  the class, its pupils, and their totals with pupil history
+//                                             (a school licence: any class in the school, read-only if not theirs)
+//   GET    /api/classes/<id>/analysis          results by material type (school licence)
 //   POST   /api/classes/<id>                  {name?, settings?, joining?}     the class must be within the plan
 //   POST   /api/classes/<id>/code             a new join code                  the class must be within the plan
 //   DELETE /api/classes/<id>                  deletes the class and everything in it
-//   GET    /api/classes/<id>/games             every game every pupil has played, newest first
-//   GET    /api/classes/<id>/pupils/<pid>     one pupil's games
+//   GET    /api/classes/<id>/games             every game every pupil has played, newest first (pupil history)
+//   GET    /api/classes/<id>/pupils/<pid>     one pupil's games (pupil history)
 //   POST   /api/classes/<id>/pupils/<pid>     {name}                           the class must be within the plan
 //   DELETE /api/classes/<id>/pupils/<pid>     removes the pupil and their games
+//   GET    /api/school                        every class in the teacher's school (school licence)
+//   GET    /api/school/analysis               results by material type across the school (school licence)
 // Pupils:
 //   GET    /api/class/<code>                  the class's name, teacher, settings, whether it takes pupils
 //   POST   /api/class/<code>/join             {name} as a guest, or a DINO (or, under UMS, context) Bearer token
 //   GET    /api/class/<code>/pupils/<pid>     (Bearer pupil token) still in the class?
-//   POST   /api/class/<code>/pupils/<pid>/plays/<gameId>  (Bearer pupil token) {settings, money, served, full, finished, session?}
-//          `session` is the code of the class game it was played in, if any.
+//   POST   /api/class/<code>/pupils/<pid>/plays/<gameId>  (Bearer pupil token) {settings, money, served, full, finished, session?, answers?}
+//          `session` is the code of the class game it was played in, if any. `answers`: every answer so
+//          far, [{j: job id, m: material chosen, c: the job's material type, o: "full"|"partial"|"lost"}].
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { cleanNickname, newCode, normaliseCode, parseProgress, parseSettings, percentOf, shortName } from "./leaderboard.mjs";
 
@@ -28,6 +38,32 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_CLASSES = 60; // even with no plan limit (a school licence)
 const MAX_PLAYS = 2000; // games per pupil
 const hash = (s) => createHash("sha256").update(s).digest("hex");
+
+const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const OUTCOMES = new Set(["full", "partial", "lost"]);
+const PARTIAL_MONEY = 25;
+const FULL_MONEY = 50;
+
+/** A game's answers, checked against its totals: null when none were sent (older games). */
+export function parseAnswers(raw, progress) {
+  if (raw === undefined || raw === null) return { answers: null };
+  if (!Array.isArray(raw) || raw.length !== progress.served) return { error: "Bad answers." };
+  let full = 0;
+  let partial = 0;
+  const answers = [];
+  for (const a of raw) {
+    if (!a || typeof a !== "object" || !ID.test(a.j) || !ID.test(a.m) || !ID.test(a.c) || !OUTCOMES.has(a.o)) return { error: "Bad answers." };
+    if (a.o === "full") full++;
+    if (a.o === "partial") partial++;
+    answers.push({ j: a.j, m: a.m, c: a.c, o: a.o });
+  }
+  if (full !== progress.full || full * FULL_MONEY + partial * PARTIAL_MONEY !== progress.money) return { error: "Bad answers." };
+  return { answers };
+}
+
+const share = (n, of) => (of ? Math.round((100 * n) / of) : null);
+const tally = () => ({ answers: 0, full: 0, partial: 0, lost: 0 });
+const withPercents = (t) => ({ ...t, fullPercent: share(t.full, t.answers), lostPercent: share(t.lost, t.answers) });
 
 export function cleanClassName(raw) {
   const s = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, 60) : "";
@@ -86,11 +122,85 @@ export function createClasses(db, h, accounts) {
     play: db.prepare("SELECT * FROM class_plays WHERE pupil_id = ? AND game_id = ?"),
     playCount: db.prepare("SELECT count(*) AS n FROM class_plays WHERE pupil_id = ?"),
     insertPlay: db.prepare(
-      `INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at, money, served, full, finished, session_code)
-       VALUES (:pupilId, :gameId, :settings, :at, :at, :money, :served, :full, :finished, :sessionCode)`,
+      `INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at, money, served, full, finished, session_code, answers)
+       VALUES (:pupilId, :gameId, :settings, :at, :at, :money, :served, :full, :finished, :sessionCode, :answers)`,
     ),
-    updatePlay: db.prepare("UPDATE class_plays SET updated_at = :at, money = :money, served = :served, full = :full, finished = :finished WHERE pupil_id = :pupilId AND game_id = :gameId"),
+    updatePlay: db.prepare(
+      "UPDATE class_plays SET updated_at = :at, money = :money, served = :served, full = :full, finished = :finished, answers = coalesce(:answers, answers) WHERE pupil_id = :pupilId AND game_id = :gameId",
+    ),
+    schoolClasses: db.prepare(
+      `SELECT c.id, c.name, c.teacher_id, t.name AS teacher, c.created_at,
+              (SELECT count(*) FROM class_pupils p WHERE p.class_id = c.id) AS pupils,
+              (SELECT count(*) FROM class_plays g JOIN class_pupils p ON p.id = g.pupil_id WHERE p.class_id = c.id) AS games,
+              (SELECT coalesce(sum(g.full), 0) FROM class_plays g JOIN class_pupils p ON p.id = g.pupil_id WHERE p.class_id = c.id) AS full,
+              (SELECT coalesce(sum(g.served), 0) FROM class_plays g JOIN class_pupils p ON p.id = g.pupil_id WHERE p.class_id = c.id) AS served,
+              (SELECT max(g.updated_at) FROM class_plays g JOIN class_pupils p ON p.id = g.pupil_id WHERE p.class_id = c.id) AS lastPlayed
+       FROM classes c JOIN teachers t ON t.id = c.teacher_id WHERE t.school_id = ? ORDER BY c.created_at, c.rowid`,
+    ),
+    // Every answer in the given classes (a JSON list of class ids), one row each.
+    answers: db.prepare(
+      `SELECT p.id AS pupilId, p.name AS pupil, json_extract(a.value, '$.j') AS j, json_extract(a.value, '$.m') AS m,
+              json_extract(a.value, '$.c') AS c, json_extract(a.value, '$.o') AS o
+       FROM class_plays g JOIN class_pupils p ON p.id = g.pupil_id, json_each(g.answers) a
+       WHERE g.answers IS NOT NULL AND p.class_id IN (SELECT value FROM json_each(?))`,
+    ),
   };
+
+  /**
+   * Results by material type (the job's material category) from every recorded answer: how many
+   * answers got full marks, part marks or lost, the jobs most often lost, and the materials most
+   * often wrongly chosen. With `byPupil`, each pupil's results per material type too.
+   */
+  function analyse(classIds, byPupil) {
+    const cats = new Map();
+    const pupils = new Map();
+    const total = tally();
+    for (const r of q.answers.iterate(JSON.stringify(classIds))) {
+      let cat = cats.get(r.c);
+      if (!cat) cats.set(r.c, (cat = { ...tally(), jobs: new Map(), wrong: new Map() }));
+      for (const t of [total, cat]) {
+        t.answers++;
+        t[r.o]++;
+      }
+      const job = cat.jobs.get(r.j) ?? tally();
+      job.answers++;
+      job[r.o]++;
+      cat.jobs.set(r.j, job);
+      if (r.o === "lost") cat.wrong.set(r.m, (cat.wrong.get(r.m) ?? 0) + 1);
+      if (byPupil) {
+        let p = pupils.get(r.pupilId);
+        if (!p) pupils.set(r.pupilId, (p = { id: r.pupilId, name: r.pupil, categories: new Map() }));
+        const pc = p.categories.get(r.c) ?? tally();
+        pc.answers++;
+        pc[r.o]++;
+        p.categories.set(r.c, pc);
+      }
+    }
+    const categories = [...cats.entries()]
+      .map(([id, t]) => ({
+        id,
+        ...withPercents({ answers: t.answers, full: t.full, partial: t.partial, lost: t.lost }),
+        hardestJobs: [...t.jobs.entries()]
+          .map(([job, j]) => ({ id: job, ...withPercents(j) }))
+          .filter((j) => j.lost + j.partial > 0)
+          .sort((a, b) => b.lost / b.answers - a.lost / a.answers || b.answers - a.answers)
+          .slice(0, 3),
+        wrongChoices: [...t.wrong.entries()]
+          .map(([mat, n]) => ({ id: mat, times: n }))
+          .sort((a, b) => b.times - a.times || a.id.localeCompare(b.id))
+          .slice(0, 3),
+      }))
+      .sort((a, b) => b.answers - a.answers || a.id.localeCompare(b.id));
+    return {
+      ...withPercents(total),
+      categories,
+      pupils: byPupil
+        ? [...pupils.values()]
+            .map((p) => ({ id: p.id, name: p.name, categories: Object.fromEntries([...p.categories.entries()].map(([c, t]) => [c, withPercents(t)])) }))
+            .sort((a, b) => a.name.localeCompare(b.name))
+        : undefined,
+    };
+  }
   const nowIso = () => h.now().toISOString();
   const gameView = (g) => ({
     ...g,
@@ -150,12 +260,17 @@ export function createClasses(db, h, accounts) {
     return parseSettings(raw);
   }
 
-  async function ownClass(req, id) {
+  /** The teacher's own class, or (read-only) another class in their school when their licence shows the school's results. */
+  async function findClass(req, id) {
     const t = await accounts.requireTeacher(req);
     const c = UUID.test(id) ? q.byId.get(id) : null;
-    if (!c || c.teacher_id !== t.row.id) throw Object.assign(new Error("No such class."), { status: 404 });
-    return { t, c };
+    if (c && c.teacher_id === t.row.id) return { t, c, mine: true };
+    if (c && accounts.schoolClassIds(t.row).includes(c.id)) return { t, c, mine: false };
+    throw Object.assign(new Error("No such class."), { status: 404 });
   }
+
+  const historyError = (licence) =>
+    licence.limits.history ? null : "Each pupil's games and totals come with the teacher plan. Upgrade in Your account to see them.";
 
   async function handle(req, res, path) {
     const { send, readBody } = h;
@@ -165,15 +280,19 @@ export function createClasses(db, h, accounts) {
       const licence = accounts.licenceOf(t.row);
       if (req.method === "GET") {
         const active = accounts.activeClassIds(t.row);
-        return send(res, 200, { classes: q.of.all(t.row.id).map((c) => teacherView(c, active.has(c.id))), licence });
+        return send(res, 200, { classes: q.of.all(t.row.id).map((c) => teacherView(c, active.has(c.id))), licence, counted: accounts.classesCounted(t.row) });
       }
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
       const n = q.count.get(t.row.id).n;
       const max = licence.limits.classes;
-      if (max !== null && n >= max) {
-        return send(res, 402, {
-          error: `Your ${licence.plan === "free" ? "free plan" : "plan"} has ${max} class${max === 1 ? "" : "es"}. ${licence.plan === "free" ? "Upgrade to the teacher plan for up to 5 classes" : "Ask about a school licence for more"}, or delete a class you no longer use.`,
-        });
+      if (max !== null && accounts.classesCounted(t.row) >= max) {
+        const next = {
+          free: "Upgrade to the teacher plan for up to 5 classes, or delete a class you no longer use.",
+          teacher: "A school licence covers 20 classes across a school. Or delete a class you no longer use.",
+          school: "Delete a class the school no longer uses to make room.",
+        }[licence.plan];
+        const has = licence.plan === "school" ? `Your school licence covers ${max} classes across the school, and they're all made.` : `Your ${licence.plan === "free" ? "free plan" : "plan"} has ${max} class${max === 1 ? "" : "es"}.`;
+        return send(res, 402, { error: `${has} ${next}` });
       }
       const body = await readBody(req);
       const name = cleanClassName(body?.name);
@@ -188,14 +307,29 @@ export function createClasses(db, h, accounts) {
 
     let m = /^\/api\/classes\/([^/]+)(\/.*)?$/.exec(path);
     if (m) {
-      const { t, c } = await ownClass(req, m[1]);
+      const { t, c, mine } = await findClass(req, m[1]);
       const rest = m[2] ?? "";
       const licence = accounts.licenceOf(t.row);
 
       if (rest === "" && req.method === "GET") {
         const counted = { ...c, pupils: q.pupilCount.get(c.id).n };
-        return send(res, 200, { class: teacherView(counted, accounts.activeClassIds(t.row).has(c.id)), pupils: q.pupils.all(c.id).map((p) => ({ ...p, dino: Boolean(p.dino) })), licence });
+        const owner = mine ? t.row : q.teacher.get(c.teacher_id);
+        const history = licence.limits.history;
+        // Without pupil history: the pupils' names only, not their games or totals.
+        const pupils = q.pupils.all(c.id).map((p) =>
+          history ? { ...p, dino: Boolean(p.dino) } : { id: p.id, name: p.name, joinedAt: p.joinedAt, dino: Boolean(p.dino) },
+        );
+        return send(res, 200, {
+          class: { ...teacherView(counted, accounts.activeClassIds(owner).has(c.id)), mine, teacher: mine ? null : owner.name || "Another teacher" },
+          pupils,
+          licence,
+        });
       }
+      if (rest === "/analysis" && req.method === "GET") {
+        if (!licence.limits.analysis) return send(res, 402, { error: "Results by material type come with a school licence." });
+        return send(res, 200, analyse([c.id], true));
+      }
+      if (req.method !== "GET" && !mine) return send(res, 403, { error: "This is another teacher's class: you can see its results but not change it." });
       if (rest === "" && req.method === "POST") {
         accounts.requireActiveClass(t, c.id, "change things");
         const body = await readBody(req);
@@ -221,6 +355,8 @@ export function createClasses(db, h, accounts) {
         return send(res, 200, teacherView({ ...q.byId.get(c.id), pupils: q.pupilCount.get(c.id).n }, true));
       }
       if (rest === "/games" && req.method === "GET") {
+        const no = historyError(licence);
+        if (no) return send(res, 402, { error: no });
         return send(res, 200, { games: q.allGames.all(c.id).map(gameView) });
       }
       const pm = /^\/pupils\/([0-9a-f-]{36})$/.exec(rest);
@@ -228,6 +364,8 @@ export function createClasses(db, h, accounts) {
         const p = q.pupil.get(c.id, pm[1]);
         if (!p) return send(res, 404, { error: "No such pupil." });
         if (req.method === "GET") {
+          const no = historyError(licence);
+          if (no) return send(res, 402, { error: no });
           return send(res, 200, {
             pupil: { id: p.id, name: p.name, joinedAt: p.joined_at, dino: Boolean(p.dino_sub) },
             games: q.games.all(p.id).map(gameView),
@@ -247,6 +385,31 @@ export function createClasses(db, h, accounts) {
         }
       }
       return send(res, 404, { error: "Not found." });
+    }
+
+    if (path === "/api/school" || path === "/api/school/analysis") {
+      if (req.method !== "GET") return send(res, 405, { error: "Use GET." });
+      const t = await accounts.requireTeacher(req);
+      const licence = accounts.licenceOf(t.row);
+      if (!licence.limits.schoolResults || !t.row.school_id) return send(res, 402, { error: "Every class's results across a school come with a school licence." });
+      const rows = q.schoolClasses.all(t.row.school_id);
+      if (path === "/api/school/analysis") return send(res, 200, analyse(rows.map((r) => r.id), false));
+      const max = licence.limits.classes;
+      return send(res, 200, {
+        school: licence.school,
+        limit: max,
+        classes: rows.map((r, i) => ({
+          id: r.id,
+          name: r.name,
+          teacher: r.teacher || "A teacher",
+          mine: r.teacher_id === t.row.id,
+          pupils: r.pupils,
+          games: r.games,
+          fullPercent: share(r.full, r.served),
+          lastPlayed: r.lastPlayed ?? null,
+          tracking: max === null || i < max,
+        })),
+      });
     }
 
     m = /^\/api\/class\/([^/]+)(\/.*)?$/.exec(path);
@@ -310,9 +473,12 @@ export function createClasses(db, h, accounts) {
         const parsed = parseProgress(body, s.settings);
         if (parsed.error) return send(res, 400, { error: parsed.error });
         const g = parsed.progress;
+        const a = parseAnswers(body?.answers, g);
+        if (a.error) return send(res, 400, { error: a.error });
+        const answers = a.answers ? JSON.stringify(a.answers) : null;
         const at = nowIso();
         const sessionCode = body?.session ? normaliseCode(body.session) : null;
-        const row = { pupilId: p.id, gameId, settings: JSON.stringify(s.settings), at, money: g.money, served: g.served, full: g.full, finished: g.finished ? 1 : 0, sessionCode };
+        const row = { pupilId: p.id, gameId, settings: JSON.stringify(s.settings), at, money: g.money, served: g.served, full: g.full, finished: g.finished ? 1 : 0, sessionCode, answers };
         const old = q.play.get(p.id, gameId);
         if (!old) {
           if (q.playCount.get(p.id).n >= MAX_PLAYS) return send(res, 429, { error: "That's the most games the class can record for one pupil." });

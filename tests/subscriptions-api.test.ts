@@ -16,7 +16,7 @@ const BILLING = {
   apiKey: "pdl_key",
   webhookSecret: SECRET,
   prices: { teacher: "pri_teacher", school: "pri_school" },
-  labels: { teacher: "£20 a year", school: "" },
+  labels: { teacher: "£20 a year", school: "£100 a year" },
 };
 
 const USERS: Record<string, { sub: string; roles: string[]; name: string }> = {
@@ -182,7 +182,7 @@ describe("licences", () => {
     expect((await call("GET", `/api/class/${paused.code}`)).body).toMatchObject({ tracking: true });
   });
 
-  it("lets the admin make school licences sold by quote", async () => {
+  it("lets the admin make school licences for schools paying by invoice", async () => {
     const boss = await signup("boss@school.test", "Boss");
     const kim = await signup();
     expect((await call("POST", "/api/admin/schools", { name: "Hill School", until: "2027-08-31" }, kim)).status).toBe(403);
@@ -190,7 +190,14 @@ describe("licences", () => {
     expect(made.status).toBe(201);
     expect(made.body.code).toMatch(/^SCH-[A-Z2-9]{6}$/);
     const joined = await call("POST", "/api/teacher/school", { code: made.body.code }, kim);
-    expect(joined.body.licence).toMatchObject({ active: true, plan: "school", source: "school", until: "2027-08-31T23:59:59.999Z", renews: false, limits: { classes: null } });
+    expect(joined.body.licence).toMatchObject({
+      active: true,
+      plan: "school",
+      source: "school",
+      until: "2027-08-31T23:59:59.999Z",
+      renews: false,
+      limits: { classes: 20, perSchool: true, history: true, schoolResults: true, analysis: true },
+    });
     for (let i = 0; i < 7; i++) expect((await call("POST", "/api/classes", { name: `C${i}` }, kim)).status).toBe(201);
     const list = await call("GET", "/api/admin/schools", undefined, boss);
     expect(list.body.schools).toEqual([expect.objectContaining({ name: "Hill School", code: made.body.code, teachers: 1 })]);
@@ -333,11 +340,28 @@ describe("licences", () => {
     expect(portalCalls[0]!.url).toBe("https://sandbox-api.paddle.com/customers/ctm_01/portal-sessions");
   });
 
-  it("doesn't sell school licences online: they are quoted", async () => {
+  it("sells a school licence online, keeping the school's name here, not in Paddle", async () => {
     const kim = await signup();
-    const r = await call("POST", "/api/billing/checkout", { plan: "school", schoolName: "Hill School" }, kim);
-    expect(r.status).toBe(400);
-    expect((await call("GET", "/api/billing/config")).body.plans).toEqual({ teacher: { label: "£20 a year" }, school: null });
+    expect((await call("GET", "/api/billing/config")).body.plans).toEqual({ teacher: { label: "£20 a year" }, school: { label: "£100 a year" } });
+    expect((await call("POST", "/api/billing/checkout", { plan: "school" }, kim)).status).toBe(400); // no name
+    const me = (await call("GET", "/api/teacher/me", undefined, kim)).body;
+    const checkout = await call("POST", "/api/billing/checkout", { plan: "school", schoolName: "  Hill   School " }, kim);
+    expect(checkout.body).toEqual({ priceId: "pri_school", email: "kim@school.test", customData: { teacher_id: me.id, plan: "school" } });
+    const data = {
+      id: "sub_sch",
+      status: "active",
+      customer_id: "ctm_02",
+      custom_data: checkout.body.customData,
+      items: [{ price: { id: "pri_school" } }],
+      current_billing_period: { starts_at: "2026-12-03T09:00:00Z", ends_at: "2027-12-03T09:00:00Z" },
+      scheduled_change: null,
+    };
+    expect((await paddle(subEvent("subscription.created", data))).body).toMatchObject({ result: "created" });
+    const after = (await call("GET", "/api/teacher/me", undefined, kim)).body;
+    expect(after.licence).toMatchObject({ active: true, plan: "school", limits: { classes: 20, perSchool: true } });
+    expect(after.school).toMatchObject({ name: "Hill School", owner: true, code: expect.stringMatching(/^SCH-/) });
+    // Already in a school licence: no second one.
+    expect((await call("POST", "/api/billing/checkout", { plan: "school", schoolName: "Hill School" }, kim)).status).toBe(409);
   });
 
   it("works the licence out from its sources", () => {
@@ -410,6 +434,22 @@ describe("classes", () => {
     expect((await play(ana, { money: 125, served: 3, full: 2, finished: true })).status).toBe(200);
     expect((await play({ ...ana, pupilToken: sam.pupilToken }, { money: 125, served: 3, full: 2, finished: true })).status).toBe(401);
 
+    // The free plan: who's in the class, but no pupil history.
+    const free = await call("GET", `/api/classes/${cls.id}`, undefined, kim);
+    expect(free.body.pupils).toEqual([
+      { id: ana.pupilId, name: "Ana", joinedAt: expect.any(String), dino: false },
+      { id: sam.pupilId, name: "Sam T.", joinedAt: expect.any(String), dino: true },
+    ]);
+    expect((await call("GET", `/api/classes/${cls.id}/games`, undefined, kim)).status).toBe(402);
+    const noHistory = await call("GET", `/api/classes/${cls.id}/pupils/${ana.pupilId}`, undefined, kim);
+    expect(noHistory.status).toBe(402);
+    expect(noHistory.body.error).toMatch(/teacher plan/);
+    expect((await call("GET", `/api/classes/${cls.id}/analysis`, undefined, kim)).status).toBe(402);
+
+    // The teacher plan (here from a code): each pupil's history, including the games played before.
+    const boss = await signup("boss@school.test", "Boss");
+    const code = (await call("POST", "/api/admin/codes", { count: 1, days: 30 }, boss)).body.codes[0];
+    expect((await call("POST", "/api/teacher/redeem", { code }, kim)).body.licence).toMatchObject({ plan: "teacher", limits: { history: true, analysis: false } });
     const detail = await call("GET", `/api/classes/${cls.id}`, undefined, kim);
     expect(detail.body.pupils).toEqual([
       expect.objectContaining({ name: "Ana", games: 1, served: 3, full: 2, bestDay: 125, dino: false }),
@@ -442,6 +482,86 @@ describe("classes", () => {
     // The free plan has no end: a year on, the class still records games.
     days(400);
     expect((await call("GET", `/api/class/${renewed.body.code}/pupils/${ana.pupilId}`, undefined, ana.pupilToken)).body.class.tracking).toBe(true);
+  });
+});
+
+describe("school licence", () => {
+  const G1 = "00000000-0000-4000-8000-000000000001";
+  const G2 = "00000000-0000-4000-8000-000000000002";
+
+  it("covers 20 classes across the school, shares every class's results, and gives results by material type", async () => {
+    const boss = await signup("boss@school.test", "Boss");
+    const school = (await call("POST", "/api/admin/schools", { name: "Hill School", until: "2027-08-31" }, boss)).body;
+    const kim = await signup();
+    const lee = await signup("lee@school.test", "Lee Park");
+    for (const t of [kim, lee]) expect((await call("POST", "/api/teacher/school", { code: school.code }, t)).status).toBe(200);
+
+    // 20 classes between them, then no more for either.
+    const kimClass = (await call("POST", "/api/classes", { name: "10D", settings: null }, kim)).body;
+    const leeClass = (await call("POST", "/api/classes", { name: "11A", settings: null }, lee)).body;
+    for (let i = 0; i < 9; i++) expect((await call("POST", "/api/classes", { name: `K${i}` }, kim)).status).toBe(201);
+    for (let i = 0; i < 9; i++) expect((await call("POST", "/api/classes", { name: `L${i}` }, lee)).status).toBe(201);
+    const over = await call("POST", "/api/classes", { name: "One more" }, kim);
+    expect(over.status).toBe(402);
+    expect(over.body.error).toMatch(/20 classes across the school/);
+    expect((await call("GET", "/api/classes", undefined, lee)).body).toMatchObject({ counted: 20 });
+
+    // A pupil's games send their answers; answers that don't match the score are refused.
+    const ana = (await call("POST", `/api/class/${leeClass.code}/join`, { name: "Ana" })).body;
+    const play = (game: string, body: object) => call("POST", `/api/class/${leeClass.code}/pupils/${ana.pupilId}/plays/${game}`, { settings: SETTINGS, ...body }, ana.pupilToken);
+    const answers = [
+      { j: "bench", m: "oak", c: "timber", o: "full" },
+      { j: "bench", m: "mdf", c: "timber", o: "lost" },
+      { j: "pan", m: "copper", c: "metal", o: "partial" },
+    ];
+    expect((await play(G1, { money: 75, served: 3, full: 1, finished: false, answers: answers.slice(0, 2) })).status).toBe(400);
+    expect((await play(G1, { money: 100, served: 3, full: 1, finished: false, answers })).status).toBe(400);
+    expect((await play(G1, { money: 75, served: 3, full: 1, finished: false, answers: [...answers.slice(0, 2), { ...answers[2], c: "Metal!" }] })).status).toBe(400);
+    expect((await play(G1, { money: 75, served: 3, full: 1, finished: false, answers })).status).toBe(200);
+    expect((await play(G2, { money: 0, served: 1, full: 0, finished: false, answers: [{ j: "bench", m: "mdf", c: "timber", o: "lost" }] })).status).toBe(200);
+    // Older games without answers still count their totals.
+    expect((await play("00000000-0000-4000-8000-000000000003", { money: 50, served: 1, full: 1, finished: false })).status).toBe(200);
+
+    // Kim sees every class in the school, and Lee's class read-only.
+    const list = await call("GET", "/api/school", undefined, kim);
+    expect(list.body).toMatchObject({ school: { name: "Hill School" }, limit: 20 });
+    expect(list.body.classes).toHaveLength(20);
+    expect(list.body.classes[1]).toMatchObject({ id: leeClass.id, name: "11A", teacher: "Lee Park", mine: false, pupils: 1, games: 3, fullPercent: 40, tracking: true });
+    const view = await call("GET", `/api/classes/${leeClass.id}`, undefined, kim);
+    expect(view.body.class).toMatchObject({ name: "11A", mine: false, teacher: "Lee Park" });
+    expect(view.body.pupils[0]).toMatchObject({ name: "Ana", games: 3 });
+    expect((await call("GET", `/api/classes/${leeClass.id}/games`, undefined, kim)).body.games).toHaveLength(3);
+    expect((await call("POST", `/api/classes/${leeClass.id}`, { name: "Mine now" }, kim)).status).toBe(403);
+    expect((await call("DELETE", `/api/classes/${leeClass.id}`, undefined, kim)).status).toBe(403);
+    expect((await call("DELETE", `/api/classes/${leeClass.id}/pupils/${ana.pupilId}`, undefined, kim)).status).toBe(403);
+    expect((await call("GET", `/api/classes/${kimClass.id}`, undefined, lee)).body.class.mine).toBe(false);
+
+    // Results by material type, for the class (with each pupil) and the whole school.
+    const analysis = (await call("GET", `/api/classes/${leeClass.id}/analysis`, undefined, kim)).body;
+    expect(analysis).toMatchObject({ answers: 4, full: 1, partial: 1, lost: 2, fullPercent: 25 });
+    expect(analysis.categories).toEqual([
+      {
+        id: "timber",
+        answers: 3,
+        full: 1,
+        partial: 0,
+        lost: 2,
+        fullPercent: 33,
+        lostPercent: 67,
+        hardestJobs: [{ id: "bench", answers: 3, full: 1, partial: 0, lost: 2, fullPercent: 33, lostPercent: 67 }],
+        wrongChoices: [{ id: "mdf", times: 2 }],
+      },
+      expect.objectContaining({ id: "metal", answers: 1, partial: 1, hardestJobs: [expect.objectContaining({ id: "pan" })], wrongChoices: [] }),
+    ]);
+    expect(analysis.pupils).toEqual([{ id: ana.pupilId, name: "Ana", categories: { timber: expect.objectContaining({ answers: 3, full: 1 }), metal: expect.objectContaining({ answers: 1 }) } }]);
+    const whole = (await call("GET", "/api/school/analysis", undefined, lee)).body;
+    expect(whole).toMatchObject({ answers: 4 });
+    expect(whole.pupils).toBeUndefined();
+
+    // A teacher outside the school sees none of it.
+    const other = await signup("ola@else.test", "Ola");
+    expect((await call("GET", `/api/classes/${leeClass.id}`, undefined, other)).status).toBe(404);
+    expect((await call("GET", "/api/school", undefined, other)).status).toBe(402);
   });
 });
 

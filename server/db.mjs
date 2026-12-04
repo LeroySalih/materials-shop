@@ -222,6 +222,13 @@ const MIGRATIONS = [
   // from each redemption when set, else `days` (0 when months is set).
   `ALTER TABLE codes ADD COLUMN months INTEGER;
    ALTER TABLE codes ADD COLUMN campaign INTEGER NOT NULL DEFAULT 0;`,
+
+  // 8: what each class pupil answered (docs/CLASSES.md), for the school licence's results by
+  // material type: a JSON list of {j: job id, m: material chosen, c: the job's material type,
+  // o: outcome}. Null for games reported before this. And the school name a teacher typed before
+  // buying a school licence, so it needn't go to Paddle.
+  `ALTER TABLE class_plays ADD COLUMN answers TEXT;
+   ALTER TABLE teachers ADD COLUMN pending_school_name TEXT;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

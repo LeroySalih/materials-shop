@@ -8,7 +8,7 @@ export default defineConfig({
     // preview passes /api to it; the other tests fake /api in the browser instead.
     {
       command: "rm -rf .data-e2e && node server/api.mjs",
-      env: { DATA_DIR: ".data-e2e", PORT: "3000", ADMIN_EMAILS: "admin-desktop@e2e.test,admin-phone@e2e.test", APP_ORIGIN: "http://localhost:4173", NODE_NO_WARNINGS: "1" },
+      env: { DATA_DIR: ".data-e2e", PORT: "3000", ADMIN_EMAILS: "admin-desktop@e2e.test,admin-phone@e2e.test,school-admin-desktop@e2e.test,school-admin-phone@e2e.test", APP_ORIGIN: "http://localhost:4173", NODE_NO_WARNINGS: "1" },
       url: "http://localhost:3000/api/health",
       reuseExistingServer: false,
       timeout: 30_000,

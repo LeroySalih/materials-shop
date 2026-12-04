@@ -7,7 +7,7 @@ export function computeLicence(
   source: string;
   until: string | null;
   renews: boolean;
-  limits: { classes: number | null; pupilsPerClass: number };
+  limits: { classes: number | null; perSchool: boolean; pupilsPerClass: number; history: boolean; schoolResults: boolean; analysis: boolean };
   endedAt: string | null;
   school: { name: string } | null;
 };

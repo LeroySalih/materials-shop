@@ -10,7 +10,7 @@ export interface AppConfig {
   dinoClientId: string;
   /** Where finished games are sent. Empty turns the callback off. A teacher can override it per device. */
   callbackUrl: string;
-  /** Where schools ask for a licence quote (the pricing page). Empty: the page just says to ask. */
+  /** Where a school that pays by invoice writes (the pricing page). Empty: not shown. */
   quoteEmail: string;
   /** Whether this deployment runs the flags service at /api/flags (pupils can flag answers). */
   flags: boolean;

@@ -11,3 +11,10 @@ export const rawContent: unknown = { meta, categories, properties, materials, jo
 export const CONTENT: Content = ContentSchema.parse(rawContent);
 
 export * from "./schema";
+
+/** A job's material type: the category of the materials that suit it best (they share one). */
+export function jobCategory(content: Content, jobId: string): string | null {
+  const job = content.jobs.find((j) => j.id === jobId);
+  const mat = job && content.materials.find((m) => m.id === job.good[0]);
+  return mat?.cat ?? null;
+}

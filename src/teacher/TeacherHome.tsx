@@ -16,7 +16,7 @@ export function LicenceBanner({ licence, onAccount }: { licence: Licence; onAcco
       <p>{describeLicence(licence)}</p>
       {onAccount && (licence.plan === "free" || soon) && (
         <button type="button" className="btn" onClick={onAccount}>
-          {licence.plan === "free" ? "Upgrade: up to 5 classes for £20 a year" : "Renew or enter a code"}
+          {licence.plan === "free" ? "Upgrade: 5 classes and pupil history for £20 a year" : "Renew or enter a code"}
         </button>
       )}
     </div>
@@ -33,6 +33,7 @@ export function TeacherHome({
   onFlags,
   onAccount,
   onAdmin,
+  onSchool,
   deviceSettings,
 }: {
   teacher: Teacher;
@@ -44,11 +45,15 @@ export function TeacherHome({
   onFlags: () => void;
   onAccount: () => void;
   onAdmin: () => void;
+  /** The school's classes and results (school licence). */
+  onSchool: () => void;
   /** The callback URL for this device, shown at the foot of the page. */
   deviceSettings: ReactNode;
 }) {
   const me = teacher.me!;
   const [classes, setClasses] = useState<ClassInfo[] | null>(null);
+  // How many classes count towards the plan: the teacher's own, or (school licence) the whole school's.
+  const [counted, setCounted] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [fixed, setFixed] = useState(false);
@@ -60,7 +65,9 @@ export function TeacherHome({
   const load = useCallback(async () => {
     setError(null);
     try {
-      setClasses((await listClasses(await teacher.token())).classes);
+      const r = await listClasses(await teacher.token());
+      setClasses(r.classes);
+      setCounted(r.counted ?? r.classes.length);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load your classes.");
     }
@@ -86,7 +93,8 @@ export function TeacherHome({
   };
 
   const max = me.licence.limits.classes;
-  const roomForAnother = classes !== null && (max === null || classes.length < max);
+  const roomForAnother = classes !== null && (max === null || counted < max);
+  const schoolLicence = me.licence.limits.schoolResults;
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -94,11 +102,19 @@ export function TeacherHome({
           Teacher page{me.name ? `: ${me.name}` : ""}
         </h1>
         <LicenceBanner licence={me.licence} onAccount={onAccount} />
+        {schoolLicence && (
+          <p className="hint">
+            Your school has made {counted} of its {max} classes.{" "}
+            <button type="button" className="linkbtn" onClick={onSchool}>
+              See every class's results and the results by material type
+            </button>
+          </p>
+        )}
 
         <h2>Your classes</h2>
         <p className="hint">
-          Pupils join a class once with its code, on the Play page. After that every game they play is recorded here for you. Open a
-          class to start a live game for it in a lesson.
+          Pupils join a class once with its code, on the Play page. After that every game they play is recorded here for you. Open a class to start a live game for it in
+          a lesson.
         </p>
         {classes === null && !error && <p role="status">Loading…</p>}
         {classes?.length === 0 && <p>No classes yet.</p>}
@@ -125,8 +141,10 @@ export function TeacherHome({
         {classes !== null && !roomForAnother && (
           <p className="hint">
             {me.licence.plan === "free"
-              ? "Your free plan has 1 class. Upgrade to the teacher plan for up to 5, or delete a class to make a new one."
-              : `Your plan has ${max} classes. Delete one to make another, or ask about a school licence.`}{" "}
+              ? "Your free plan has 1 class. Upgrade to the teacher plan for up to 5 and each pupil's history, or delete a class to make a new one."
+              : me.licence.plan === "school"
+                ? `Your school licence covers ${max} classes across the school, and they're all made. Delete one the school no longer uses to make another.`
+                : `Your plan has ${max} classes. Delete one to make another, or look at a school licence (20 classes across the school).`}{" "}
             <Link to="/pricing">See the plans</Link>
           </p>
         )}
@@ -175,6 +193,11 @@ export function TeacherHome({
           {leaderboard && (
             <button type="button" className="btn ghost" onClick={onClassGames}>
               Quick class game (no class needed)
+            </button>
+          )}
+          {schoolLicence && (
+            <button type="button" className="btn ghost" onClick={onSchool}>
+              Your school's results
             </button>
           )}
           <button type="button" className="btn ghost" onClick={onAccount}>

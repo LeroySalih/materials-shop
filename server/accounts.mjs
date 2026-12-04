@@ -6,11 +6,13 @@
 // and the email sign-in, sign-up and password reset below are switched off: Keycloak resets passwords.
 //
 // Plans (PLANS, docs/SUBSCRIPTIONS.md): every teacher is on the free plan (1 class of up to 30
-// pupils) for good. A licence code Leroy issues or their own yearly subscription puts them on the
-// teacher plan (up to 5 classes of 30); a school licence (sold by quote, made by the admin) has no
-// limit on classes. When a licence ends the teacher drops back to the free plan: they keep all
-// their classes and results, but only their first (oldest) classes, as many as the plan allows,
-// take pupils and record games.
+// pupils, live games and their leaderboards, no pupil history) for good. A licence code Leroy
+// issues or their own yearly subscription puts them on the teacher plan (up to 5 classes of 30,
+// with each pupil's history); a school licence (bought online or made by the admin for a school
+// paying by invoice) covers 20 classes across the school, and its teachers can see every class's
+// results and the results by material type. When a licence ends the teacher drops back to the free
+// plan: they keep all their classes and results, but only their first (oldest) classes, as many as
+// the plan allows, take pupils and record games.
 //
 //   POST /api/teacher/signup      {email, password, name}      -> {token, me}
 //   POST /api/teacher/signin      {email, password}            -> {token, me}
@@ -29,11 +31,15 @@ import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual
 import { promisify } from "node:util";
 
 const scryptAsync = promisify(scrypt);
-/** What each plan allows. `classes: null` is no limit. */
+/**
+ * What each plan allows. `classes` is per teacher, or across the whole school when `perSchool`.
+ * `history`: each pupil's games and totals. `schoolResults`: every class in the school, read-only.
+ * `analysis`: results by material type.
+ */
 export const PLANS = {
-  free: { classes: 1, pupilsPerClass: 30 },
-  teacher: { classes: 5, pupilsPerClass: 30 },
-  school: { classes: null, pupilsPerClass: 30 },
+  free: { classes: 1, perSchool: false, pupilsPerClass: 30, history: false, schoolResults: false, analysis: false },
+  teacher: { classes: 5, perSchool: false, pupilsPerClass: 30, history: true, schoolResults: false, analysis: false },
+  school: { classes: 20, perSchool: true, pupilsPerClass: 30, history: true, schoolResults: true, analysis: true },
 };
 export const TOKEN_DAYS = 60; // a sign-in lasts this long after it was last used
 export const RESET_MINUTES = 60;
@@ -164,6 +170,7 @@ export function createAccounts(db, h) {
     seen: db.prepare("UPDATE teachers SET last_seen_at = ?, name = CASE WHEN ? <> '' THEN ? ELSE name END WHERE id = ?"),
     setPassword: db.prepare("UPDATE teachers SET password_hash = ? WHERE id = ?"),
     setSchool: db.prepare("UPDATE teachers SET school_id = ? WHERE id = ?"),
+    setPendingSchool: db.prepare("UPDATE teachers SET pending_school_name = ? WHERE id = ?"),
     insertToken: db.prepare("INSERT INTO auth_tokens (token_hash, teacher_id, created_at, expires_at) VALUES (?, ?, ?, ?)"),
     token: db.prepare("SELECT * FROM auth_tokens WHERE token_hash = ? AND expires_at > ?"),
     extendToken: db.prepare("UPDATE auth_tokens SET expires_at = ? WHERE token_hash = ?"),
@@ -200,6 +207,9 @@ export function createAccounts(db, h) {
     revoke: db.prepare("UPDATE codes SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"),
     allTeachers: db.prepare("SELECT * FROM teachers ORDER BY created_at DESC LIMIT 2000"),
     classIds: db.prepare("SELECT id FROM classes WHERE teacher_id = ? ORDER BY created_at, rowid"),
+    schoolClassIds: db.prepare(
+      "SELECT c.id FROM classes c JOIN teachers t ON t.id = c.teacher_id WHERE t.school_id = ? ORDER BY c.created_at, c.rowid",
+    ),
     insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at) VALUES (?, ?, ?, NULL, ?)"),
     insertQuoted: db.prepare(
       `INSERT INTO subscriptions (id, provider, plan, teacher_id, school_id, customer_id, status, paid_until, cancel_at, event_at, created_at, updated_at)
@@ -306,9 +316,27 @@ export function createAccounts(db, h) {
    * many as their plan allows. Classes past the limit (after a licence ends) can still be seen.
    */
   function activeClassIds(row) {
+    const l = licenceOf(row);
+    const max = l.limits.classes;
+    if (l.limits.perSchool && row.school_id) {
+      // A school licence: the school's oldest classes, whoever made them.
+      const mine = new Set(q.classIds.all(row.id).map((r) => r.id));
+      return new Set(q.schoolClassIds.all(row.school_id).slice(0, max).map((r) => r.id).filter((id) => mine.has(id)));
+    }
     const ids = q.classIds.all(row.id).map((r) => r.id);
-    const max = licenceOf(row).limits.classes;
     return new Set(max === null ? ids : ids.slice(0, max));
+  }
+
+  /** How many classes count towards the plan's limit: the teacher's own, or the whole school's. */
+  function classesCounted(row) {
+    const l = licenceOf(row);
+    return l.limits.perSchool && row.school_id ? q.schoolClassIds.all(row.school_id).length : q.classIds.all(row.id).length;
+  }
+
+  /** Every class in the teacher's school, when their plan lets them see the school's results. */
+  function schoolClassIds(row) {
+    const l = licenceOf(row);
+    return l.limits.schoolResults && row.school_id ? q.schoolClassIds.all(row.school_id).map((r) => r.id) : [];
   }
 
   /** Throws a 402 unless the class is one the teacher's plan covers. */
@@ -317,7 +345,9 @@ export function createAccounts(db, h) {
     const l = licenceOf(t.row);
     const n = l.limits.classes;
     throw Object.assign(
-      new Error(`Your ${l.plan === "free" ? "free plan" : "plan"} covers ${n} class${n === 1 ? "" : "es"}, so you can't ${doing} in this one. Upgrade in Your account, or delete a class you no longer use.`),
+      new Error(
+        `Your ${l.plan === "free" ? "free plan" : l.plan === "school" ? "school licence" : "plan"} covers ${n} class${n === 1 ? "" : "es"}${l.limits.perSchool ? " across the school" : ""}, so you can't ${doing} in this one. ${l.plan === "school" ? "Delete a class the school no longer uses." : "Upgrade in Your account, or delete a class you no longer use."}`,
+      ),
       { status: 402 },
     );
   }
@@ -597,7 +627,7 @@ export function createAccounts(db, h) {
     q.oldResets.run(iso(nowMs() - 7 * DAY));
   }
 
-  return { handle, teacher, requireTeacher, requireActiveClass, activeClassIds, licenceOf, me, purge };
+  return { handle, teacher, requireTeacher, requireActiveClass, activeClassIds, classesCounted, schoolClassIds, licenceOf, me, purge, setPendingSchoolName: (id, name) => q.setPendingSchool.run(name, id) };
 }
 
 export { ID as TEACHER_ID };

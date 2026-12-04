@@ -1,5 +1,5 @@
 // The admin's page (Leroy): make licence codes to give to teachers, revoke them, make the school
-// licences schools buy by quote, and see every teacher and their licence.
+// licences for schools paying by invoice, and see every teacher and their licence.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { adminCodes, adminSchools, adminTeachers, describeLicence, fmtDate, makeCodes, makeSchool, renewSchool, revokeCode, type AdminCode, type AdminSchool, type AdminTeacher } from "./api";
 import type { Teacher } from "./useTeacher";
@@ -263,7 +263,7 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
   );
 }
 
-/** School licences, sold by quote: the admin makes one when the school has paid, and gives its code. */
+/** School licences for schools paying by invoice: the admin makes one when the school has paid, and gives its code. */
 function SchoolLicences({ teacher }: { teacher: Teacher }) {
   const [schools, setSchools] = useState<AdminSchool[] | null>(null);
   const [name, setName] = useState("");
@@ -312,8 +312,9 @@ function SchoolLicences({ teacher }: { teacher: Teacher }) {
         <fieldset>
           <legend>Make a school licence</legend>
           <p className="hint">
-            For a school that has agreed a quote and paid. Every teacher who enters its school code (in Your account) gets as many classes as
-            they need, up to 30 pupils in each, until the end date.
+            For a school paying by invoice, once it has paid (schools paying by card buy their own in Your account). Every teacher who enters
+            its school code (in Your account) is on the school licence until the end date: 20 classes across the school, up to 30 pupils in
+            each, shared results and results by material type.
           </p>
           <label className="field">
             School name

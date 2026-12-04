@@ -55,9 +55,9 @@ export function billingConfigFromEnv(env = process.env) {
     clientToken: env.PADDLE_CLIENT_TOKEN ?? "",
     apiKey: env.PADDLE_API_KEY ?? "",
     webhookSecret: env.PADDLE_WEBHOOK_SECRET ?? "",
-    // School licences are sold by quote (made by the admin), so only the teacher plan is on sale.
-    prices: { teacher: env.PADDLE_PRICE_TEACHER ?? "", school: "" },
-    labels: { teacher: env.PRICE_TEACHER_LABEL || "£20 a year", school: "" },
+    // A school licence is sold online when PADDLE_PRICE_SCHOOL is set; the admin also makes them for schools paying by invoice.
+    prices: { teacher: env.PADDLE_PRICE_TEACHER ?? "", school: env.PADDLE_PRICE_SCHOOL ?? "" },
+    labels: { teacher: env.PRICE_TEACHER_LABEL || "£20 a year", school: env.PRICE_SCHOOL_LABEL || "£100 a year" },
   };
 }
 
@@ -262,7 +262,7 @@ export function createApiServer({
       const handled = await billing.handle(req, res, path);
       if (handled !== null) return handled;
     }
-    if (path.startsWith("/api/classes") || path.startsWith("/api/class/")) {
+    if (path.startsWith("/api/classes") || path.startsWith("/api/class/") || path === "/api/school" || path.startsWith("/api/school/")) {
       const handled = await classes.handle(req, res, path);
       if (handled !== null) return handled;
     }

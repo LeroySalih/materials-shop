@@ -1,21 +1,26 @@
 # Teacher accounts, plans and paying
 
-Pupils always play free, signed in or as guests. **Teachers** are on a plan; the plans differ only
-in how many classes they can use. The pricing page is `/pricing` (`src/app/Pricing.tsx`).
+Pupils always play free, signed in or as guests. **Teachers** are on a plan (04-12-2026). The
+pricing page is `/pricing` (`src/app/Pricing.tsx`).
 
-| Plan | Price | Classes | Pupils per class | How a teacher gets it |
-| --- | --- | --- | --- | --- |
-| Free | £0 | 1 | 30 | Every teacher, from their first sign-in, for good. No card. |
-| Teacher plan | £20 a year | up to 5 | 30 | Their own yearly subscription through Paddle, or a licence code from the admin. |
-| School licence | quoted | no limit | 30 | The school agrees a quote and pays (invoice); the admin makes the licence and sends its school code (`SCH-K7QM2X`); each teacher enters it in *Your account*. |
+| Plan | Price | Classes | Pupils per class | What else | How a teacher gets it |
+| --- | --- | --- | --- | --- | --- |
+| Free | £0 | 1 | 30 | Live class games with their leaderboards; the class's pupils by name. **No pupil history.** | Every teacher, from their first sign-in, for good. No card. |
+| Teacher plan | £20 a year | up to 5 | 30 | Everything in free, plus **pupil history**: each pupil's games and totals, every game, the spreadsheet download. | Their own yearly subscription through Paddle, or a licence code from the admin. |
+| School licence | £100 a year | 20 **across the school** | 30 | Everything in the teacher plan, plus **shared results** (every teacher in the licence sees every class, read-only) and **results by material type** (each class and the whole school). | A teacher buys it through Paddle for the school and shares its school code (`SCH-K7QM2X`); or, for a school paying by invoice, the admin makes it and sends the code. Each teacher enters the code in *Your account*. |
 
-Everything else (every pupil's games, live class games and leaderboards, quick class games) is in
-every plan. The limits live in `PLANS` (`server/accounts.mjs`); the pricing page says the same.
+Quick class games are in every plan. The limits and features live in `PLANS`
+(`server/accounts.mjs`: `classes`, `perSchool`, `pupilsPerClass`, `history`, `schoolResults`,
+`analysis`); the pricing page says the same.
 
-- **More classes than the plan allows** can't be made (402, "Your free plan has 1 class…").
+- **More classes than the plan allows** can't be made (402, "Your free plan has 1 class…"; on a
+  school licence, "covers 20 classes across the school"). On a school licence the school's oldest
+  20 classes, whoever made them, are the ones that take pupils.
+- **Pupil history on the free plan**: `GET /api/classes/<id>` lists the pupils without their
+  totals, and the games lists answer 402. Games are still recorded, so they show on upgrading.
 - **A full class** (30 pupils) refuses new pupils ("This class is full (30 pupils)").
-- **When a licence ends** the teacher goes back to the free plan. Nothing is deleted: they still
-  see every class and result. Their oldest classes, as many as the plan allows, carry on; the
+- **When a licence ends** the teacher goes back to the free plan. Nothing is deleted: every class
+  and result is kept, and pupil history shows again on upgrading. Their oldest classes, as many as the plan allows, carry on; the
   others are *paused*: no one new can join, games aren't recorded, and they can't have live games
   or be changed. Deleting a class lets the next one carry on; renewing un-pauses them all.
 - There is no longer a 30-day trial (replaced by the free plan, 04-12-2026). Teachers who were on
@@ -51,9 +56,9 @@ Anyone whose email is in `ADMIN_EMAILS`, or who signs in with DINO as an `admin`
   their time);
 - see every teacher and their licence.
 
-- **School licences** (tab *School licences*): when a school has agreed a quote and paid (an
-  invoice from the Paddle dashboard, or however you bill it), make its licence: the school's name
-  and the end date. You get its school code (`SCH-…`) to send to the school. Change the end date
+- **School licences** (tab *School licences*): for a school paying by invoice, once it has paid
+  (an invoice from the Paddle dashboard, or however you bill it), make its licence: the school's
+  name and the end date. You get its school code (`SCH-…`) to send to the school. Change the end date
   there when the school renews. The list shows each school, its code, end date and teachers.
 
 **Money off** (e.g. 50% off the first year) is not a code here: make a discount in the Paddle
@@ -61,8 +66,9 @@ dashboard (*Catalog → Discounts*: amount, usage limit, expiry, restrict it to 
 recurring for a number of renewals) and tick *enabled for checkout*. Teachers type it under *Add
 discount* in Paddle's checkout (`showAddDiscounts` is on in `src/teacher/paddle.ts`).
 
-Schools ask for a quote with *Ask for a quote* on the pricing page, an email to `QUOTE_EMAIL`
-(set it in `.env`; without it the page just says to ask).
+Schools that want to pay by invoice use *Email us* on the pricing page, an email to `QUOTE_EMAIL`
+(set it in `.env`; without it the link isn't shown). Schools paying by card buy the licence
+themselves in *Your account*.
 
 ## Setting up Paddle
 
@@ -73,10 +79,11 @@ repeat the steps in the live account.
 1. **Accounts.** Sign up at [sandbox-login.paddle.com](https://sandbox-login.paddle.com/signup)
    for testing, and at [paddle.com](https://www.paddle.com) for the live account (Paddle checks
    your business and website before you can take real payments).
-2. **Product and price** (*Catalog → Products*): make *Materials Shop teacher plan* with a
-   recurring price of £20.00 GBP every 1 year. Choose whether the price includes tax. Copy the
-   price's id (`pri_…`). School licences aren't sold online (they're quoted), so there is no
-   school price. If you made a £10 teacher price before, archive it and use the new id.
+2. **Products and prices** (*Catalog → Products*): make *Materials Shop teacher plan* with a
+   recurring price of £20.00 GBP every 1 year, and *Materials Shop school licence* with a
+   recurring price of £100.00 GBP every 1 year. Choose whether the prices include tax. Copy each
+   price's id (`pri_…`). If you made £10 or £30 prices before, archive them and use the new ids.
+   Without a school price, schools can't buy online (the admin still makes invoice licences).
 3. **Website** (*Checkout → Checkout settings*): set the default payment link to
    `https://materials.mr-salih.org/`. In the live account, add the domain under *Website approval*.
 4. **Keys** (*Developer tools → Authentication*): make a **client-side token** (`test_…` in the
@@ -97,7 +104,8 @@ repeat the steps in the live account.
    PADDLE_API_KEY=pdl_sdbx_apikey_…
    PADDLE_WEBHOOK_SECRET=pdl_ntfset_…
    PADDLE_PRICE_TEACHER=pri_…             # the £20 a year price
-   QUOTE_EMAIL=you@example.org            # where "Ask for a quote" goes
+   PADDLE_PRICE_SCHOOL=pri_…              # the £100 a year school licence
+   QUOTE_EMAIL=you@example.org            # where schools paying by invoice write
    SMTP_USER=you@gmail.com                # for password-reset emails, as in DINO
    SMTP_PASSWORD=your app password
    ```
@@ -121,8 +129,10 @@ Until steps 1 to 6 are done, *Subscribe* says paying online isn't set up, and ev
   window) records the subscription. Each notification is stored once in `billing_events`; an
   event older than the one already applied is ignored. A subscription counts until the end of its
   paid period, plus 3 days while a renewal comes through; a cancelled one ends when Paddle says.
-  Only the teacher plan is sold (`plan: "teacher"`); a school checkout is refused. (A school
-  subscription event, from before school licences were quoted, still makes the school.)
+  A school checkout (`plan: "school"`) needs the school's name, which is kept here
+  (`teachers.pending_school_name`) and not sent to Paddle; it is refused (409) for a teacher
+  already in a live school licence. The webhook makes the school with that name and the buyer as
+  its owner (they see the school code and can remove teachers).
 - `src/teacher/`: the teacher screens; `paddle.ts` loads Paddle.js from Paddle only when a
   teacher presses Subscribe.
 
@@ -135,11 +145,12 @@ Until steps 1 to 6 are done, *Subscribe* says paying online isn't set up, and ev
 | `POST /api/teacher/redeem` `{code}` | teacher | uses a licence code or offer code |
 | `POST /api/teacher/school` `{code}` or `{leave: true}` | teacher | joins or leaves a school licence |
 | `GET /api/billing/config` | anyone | whether paying is on, and the prices |
-| `POST /api/billing/checkout` `{plan: "teacher"}` | teacher | what the checkout needs |
+| `POST /api/billing/checkout` `{plan: "teacher"}` or `{plan: "school", schoolName}` | teacher | what the checkout needs |
 | `POST /api/billing/portal` | teacher who pays | a link to Paddle's subscription page |
 | `POST /api/billing/paddle` | Paddle | the webhook |
 | `GET/POST /api/admin/codes` (`{count, days or months, uses, note, redeemBy, code?}`), `POST /api/admin/codes/<id>/revoke`, `GET /api/admin/teachers` | admin | licence and offer codes and teachers |
-| `GET /api/admin/schools`, `POST /api/admin/schools` `{name, until}` or `{id, until}` | admin | school licences: make one, or change its end date |
+| `GET /api/admin/schools`, `POST /api/admin/schools` `{name, until}` or `{id, until}` | admin | school licences paid by invoice: make one, or change its end date |
+| `GET /api/school`, `GET /api/school/analysis`, `GET /api/classes/<id>/analysis` | teacher on a school licence | every class in the school; results by material type (docs/CLASSES.md) |
 
 Look at the data on the server:
 

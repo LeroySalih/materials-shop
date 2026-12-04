@@ -11,8 +11,11 @@ device is recorded for the teacher. This is different from a **class game**
    then **Make a class**: a name, and either *Pupils choose their own game* or *Everyone plays the
    same game* (chosen right there).
 2. Show the code, or share `https://<host>/play?join=<code>`.
-3. Open the class to see each pupil: games played, customers served, the share of full sales,
-   their best day's takings and when they last played. Press a pupil's name for their games.
+3. Open the class to see its pupils. With pupil history (the teacher plan and the school
+   licence): games played, customers served, the share of full sales, their best day's takings and
+   when they last played; press a pupil's name for their games. On the free plan: their names and
+   when they joined, and each live game's leaderboard; their games are still recorded, and show
+   on upgrading.
 
 You can rename or remove a pupil (removing deletes their games, and their device leaves the
 class), stop new pupils joining, make a new code (the old one stops working; pupils already in
@@ -32,8 +35,9 @@ tab). A DINO pupil who joins again on another device is the same pupil in the cl
 
 ## How many classes, and when a licence ends
 
-The free plan has 1 class, the teacher plan 5, a school licence any number; every class takes up
-to 30 pupils (see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)). When a licence ends, the teacher's oldest
+The free plan has 1 class, the teacher plan 5, a school licence 20 across the whole school (the
+school's oldest 20, whoever made them); every class takes up to 30 pupils (see
+[SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)). When a licence ends, the teacher's oldest
 classes, as many as the free plan allows, carry on and the rest are *paused*: still visible, but no
 one new can join and pupils' games aren't recorded (pupils see "Your class isn't recording games at
 the moment"). Nothing is deleted.
@@ -41,26 +45,47 @@ the moment"). Nothing is deleted.
 ## What is stored
 
 The class (name, code, settings), each pupil's name in the class (and a DINO pupil's DINO user id),
-and for each game: its settings, takings, customers served, full sales, and when it started and
-last reported. No answers, emails or full names. The same checks as the class leaderboard stop
-impossible scores.
+and for each game: its settings, takings, customers served, full sales, when it started and last
+reported, and each answer (`class_plays.answers`, from 04-12-2026: the job, the material chosen,
+the job's material type and the outcome; null for older games). No emails or full names. The same
+checks as the class leaderboard stop impossible scores, and the answers must match the score
+(one per customer served, the full sales and takings they add up to).
+
+## School licence: every class, and results by material type
+
+On a school licence every teacher in the licence has **Your school's results** (`/teacher/school`):
+every class in the school with its teacher, pupils, games, share of full sales and last game. They
+can open any of them read-only (another teacher's class can't be changed: 403), with each
+pupil's history.
+
+**Results by material type** (on each class page, and across the school on the school's page)
+come from the recorded answers. Each answer counts under the material type of the customer's job:
+the category of the materials that suit it best (`jobCategory` in `src/content/index.ts`; the
+content validator warns when a job's best materials span categories). For each type: answers, and
+the share with full marks, part marks and lost; the three jobs lost most often; and the three
+materials most often wrongly chosen. A class's results also give each pupil's share of full
+marks per type. The server keeps only ids (`server/classes.mjs`, `analyse`); the page names them
+from the content.
 
 ## API
 
 | Request | Who | Does |
 | --- | --- | --- |
 | `GET /api/classes`, `POST /api/classes` `{name, settings}` | teacher | their classes; make one |
-| `GET /api/classes/<id>`, `POST /api/classes/<id>` `{name?, settings?, joining?}`, `DELETE` | its teacher | the class and pupils; change; delete |
+| `GET /api/classes/<id>`, `POST /api/classes/<id>` `{name?, settings?, joining?}`, `DELETE` | its teacher (GET: any teacher in its school licence) | the class and pupils (totals with pupil history); change; delete |
+| `GET /api/classes/<id>/games` | as GET above, with pupil history | every game in the class |
+| `GET /api/classes/<id>/analysis` | as GET above, on a school licence | results by material type, and per pupil |
+| `GET /api/school`, `GET /api/school/analysis` | a teacher on a school licence | every class in the school; results by material type across it |
 | `POST /api/classes/<id>/code` | its teacher | a new code |
-| `GET/POST/DELETE /api/classes/<id>/pupils/<pid>` | its teacher | a pupil's games; rename `{name}`; remove |
+| `GET/POST/DELETE /api/classes/<id>/pupils/<pid>` | its teacher | a pupil's games (pupil history); rename `{name}`; remove |
 | `GET /api/class/<code>` | anyone | name, teacher, settings, whether it takes pupils |
 | `POST /api/class/<code>/join` `{name}` | anyone (DINO token optional) | returns `pupilId`, `pupilToken` |
 | `GET /api/class/<code>/pupils/<pid>` | the pupil | still in the class? |
-| `POST /api/class/<code>/pupils/<pid>/plays/<gameId>` `{settings, money, served, full, finished}` | the pupil | records a game's progress |
+| `POST /api/class/<code>/pupils/<pid>/plays/<gameId>` `{settings, money, served, full, finished, session?, answers?}` | the pupil | records a game's progress; `answers` `[{j, m, c, o}]` |
 
 ## Seeing every game
 
-The class page's pupil table sorts by any column: pupil name, games, **sales** (takings from all
+With pupil history, the class page's pupil table sorts by any column: pupil name, games, **sales** (takings from all
 their games), **best day** (best finished day of 8 customers), full sales and last played. Click a
 pupil's name for every game they've played, newest first: takings, % of the money on offer,
 customers, full sales, when, the settings, and where it was played (on their own, a class game or

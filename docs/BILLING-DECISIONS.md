@@ -19,6 +19,17 @@ free 1 class × 30, teacher (£20) 5 classes × 30, school licence no class limi
 Paddle sells only the £20 teacher plan; schools use *Ask for a quote* on `/pricing`, which emails
 `QUOTE_EMAIL`. `docs/SUBSCRIPTIONS.md` describes what is built. You can still overrule any of it.
 
+**Update 04-12-2026 (later): new plans from Leroy.** Pupils free. *Teacher free*: 1 class of up
+to 30 pupils, live games with a game leaderboard, **no pupil history**. *Teacher paid* (£20 a
+year): 5 classes, everything in free plus **pupil history**. *School licence*, **£100 (a year)**:
+20 classes (counted **across the school**), plus **shared pupil results** (every teacher in the
+licence sees every class, read-only) and **results by material type** (per class, per pupil and
+across the school, from each answer pupils' games now record). The school licence is now **sold
+online through Paddle** (`PADDLE_PRICE_SCHOOL`); a school that pays by invoice writes to
+`QUOTE_EMAIL` (*Email us* on `/pricing`) and the admin makes its `SCH-` licence as before. This
+answers C1, D1 and D3 below (marked **Decided**). Built: see `docs/SUBSCRIPTIONS.md` and
+`docs/CLASSES.md`.
+
 ## The five to settle first
 
 1. **Where entitlement lives** (A1): Material Shop's own database, or UMS group plans.
@@ -79,6 +90,9 @@ id. **Only you can answer this.**
 
 ## C. Plans, limits and what counts
 
+**Decided 04-12-2026:** the free tier has live games and their leaderboards but no pupil
+history; games are still recorded, so they show when the teacher upgrades.
+
 **C1. What exactly does the free tier allow?** 1 class, 30 pupils in it. Also: quick class games
 (no class) and the class leaderboard? Recording pupils' games? **Rec.** free includes everything
 for its one class (class page, live games, recorded games, leaderboard), and quick class games
@@ -115,6 +129,9 @@ replace the prices.
 
 ## D. School licences by quote
 
+**Decided 04-12-2026:** £100 a year, 20 classes across the school (up to 30 pupils each), any
+number of teachers, shared results and results by material type.
+
 **D1. What does a school licence include?** Options: unlimited teachers and classes at one school;
 a number of teachers; a number of pupils. **Rec.** unlimited teachers and classes for one UMS
 school (or group), priced by pupil numbers bands in the quote. **Only you can answer the price
@@ -127,6 +144,9 @@ gets it with nothing to type; c. a multi-use admin licence code.
 **Rec.** b under UMS (it ties to A1 c); c for schools not on UMS, or until b is built.
 **Built:** a. The admin makes a school's `SCH-` code in the *School licences* tab with an end date
 (and renews it there); not tied to UMS yet. b remains the open question.
+
+**Decided 04-12-2026:** schools buy online through Paddle at £100; schools that need an invoice
+email `QUOTE_EMAIL` and the admin makes their licence once paid.
 
 **D3. How is a quote raised and paid?**
 a. Paddle invoices (Paddle issues the invoice, takes card or bank transfer, handles tax); b. your
@@ -254,15 +274,15 @@ seller, address, contact, law, server country and log retention, and G3's 14 day
 | B1 | Seller of record | Your call | |
 | B2 | Provider | Paddle | |
 | B3 | Paddle checkout outside KSA OK? | Yes, opaque id only | |
-| C1 | Free tier features | Everything, for 1 class | |
+| C1 | Free tier features | Everything, for 1 class | Decided: live games, no pupil history |
 | C2 | What counts as a pupil | Class members | |
 | C3 | 30-day trial | Drop | Built: dropped |
 | C4 | Licence codes | Keep | Built: kept, grant teacher plan |
 | C6 | Promotions | Offer codes for free time; Paddle discounts for money off | Agreed and built |
 | C5 | Old £10/£30 subscribers | Honour to end | |
-| D1 | School licence covers | Unlimited teachers, priced by pupils | |
+| D1 | School licence covers | Unlimited teachers, priced by pupils | Decided: £100/yr, 20 classes across the school, shared results, results by material type |
 | D2 | Switch-on | UMS group plan; code otherwise | Built: SCH- code (UMS open) |
-| D3 | Quote and invoice | Quote form, then Paddle invoice | Built: quote email |
+| D3 | Quote and invoice | Quote form, then Paddle invoice | Decided: Paddle checkout; invoice schools by email |
 | D4 | Unpaid invoice | On at once, off after 30 days | |
 | E1 | Currency | Local prices at checkout | |
 | E2 | VAT | Inclusive for teachers, exclusive in quotes | |

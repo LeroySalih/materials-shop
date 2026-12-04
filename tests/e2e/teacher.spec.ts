@@ -56,7 +56,12 @@ test("a teacher signs up free, makes a class, and sees a pupil who joined and pl
     // Each customer served is reported to the class; wait for it before going on.
     const reported = pupil.waitForResponse((r) => /\/api\/class\/.+\/plays\//.test(r.url()) && r.request().postDataJSON()?.served === i + 1);
     await pupil.locator(".reason").first().click();
-    expect((await reported).status()).toBe(200);
+    const sent = await reported;
+    expect(sent.status()).toBe(200);
+    // Each answer goes with its job's material type, for a school licence's results by material type.
+    const answers = sent.request().postDataJSON().answers;
+    expect(answers).toHaveLength(i + 1);
+    expect(answers[i]).toMatchObject({ j: expect.any(String), m: expect.any(String), c: expect.stringMatching(/^(timber|metal|polymer|textile|paper)$/) });
     await pupil.getByRole("button", { name: "Next customer" }).click();
   }
   await expect(pupil.getByText("Customer 3 of 8")).toBeVisible();
@@ -65,14 +70,13 @@ test("a teacher signs up free, makes a class, and sees a pupil who joined and pl
   await page.reload(); // still signed in on this device
   await page.getByRole("link", { name: "Teacher page", exact: true }).click();
   await page.getByRole("button", { name: "Open 10D materials" }).click();
+  // The free plan shows who's in the class, not their games: pupil history comes with the teacher plan.
   const row = page.getByRole("row", { name: /Ana/ });
-  await expect(row).toContainText("1"); // one game
-  await expect(row).toContainText("£"); // sales
-  await row.getByRole("button", { name: "Ana", exact: true }).click();
-  await expect(page.getByText(/from 2 customers/)).toBeVisible();
-  await expect(page.getByText(/On their own/)).toBeVisible();
-  await page.getByRole("button", { name: "Every pupil's games" }).click();
-  await expect(page.getByRole("region", { name: "Every pupil's games" }).getByText("Ana", { exact: true })).toBeVisible();
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText("£");
+  await expect(page.getByText(/Each pupil's games and totals come with\s+the teacher plan/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Upgrade: pupil history/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Every pupil's games" })).toHaveCount(0);
   await noA11y(page);
 
   // Signing out and back in.
@@ -206,9 +210,76 @@ test("a teacher starts a live game from a class page: the class's pupils join fr
   await expect(page.getByRole("row", { name: /Ana/ })).toContainText("%");
   await noA11y(page);
 
-  // Back on the class page, the game is in Ana's list of games.
+  // Back on the class page, the live game is listed with its results (pupil history needs the teacher plan).
   await page.getByRole("button", { name: "Back" }).click();
-  await page.getByRole("button", { name: "Ana", exact: true }).click();
-  await expect(page.getByText(/Live game: 9C/)).toBeVisible();
+  await page.getByText(/This class's live games \(1\)/).click();
+  await expect(page.getByRole("button", { name: /Results for 9C/ })).toBeVisible();
   for (const { ctx } of pupils) await ctx.close();
+});
+
+test("a school licence: the school's teachers see every class, each pupil's history and results by material type", async ({ page, browser }, info) => {
+  await config(page);
+  const stamp = `${info.project.name}-${Date.now()}`;
+  // The admin makes a licence for a school paying by invoice.
+  await signUp(page, `school-admin-${info.project.name}@e2e.test`, "Admin");
+  await page.getByRole("button", { name: "Licence codes (admin)" }).click();
+  await page.getByRole("tab", { name: "School licences" }).click();
+  await page.getByLabel("School name").fill(`Hill School ${stamp}`);
+  await page.getByRole("button", { name: "Make the school licence" }).click();
+  const schoolCode = (await page.getByRole("status").filter({ hasText: "School code to send" }).locator(".code").textContent())!;
+  expect(schoolCode).toMatch(/^SCH-/);
+  await page.getByRole("button", { name: "Back to the teacher area" }).click();
+  await page.getByRole("button", { name: "Your account and licence" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+
+  // A teacher joins it with the school code and makes a class; a pupil joins and plays.
+  await page.getByRole("button", { name: "New teacher? Sign up free" }).click();
+  await page.getByLabel(/Your name/).fill("Sol Ray");
+  await page.getByLabel("Email").fill(`sol-${stamp}@e2e.test`);
+  await page.getByLabel(/Password/).fill("a good password");
+  await page.getByRole("button", { name: "Make my free account" }).click();
+  await page.getByRole("button", { name: "Your account and licence" }).click();
+  await page.getByLabel("School code").fill(schoolCode);
+  await page.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(page.getByText(/Licensed by Hill School/)).toBeVisible();
+  await page.getByRole("button", { name: "Back to the teacher area" }).click();
+  await expect(page.getByText(/Your school has made 0 of its 20 classes/)).toBeVisible();
+  await page.getByLabel(/Class name/).fill("8B");
+  await page.getByRole("button", { name: "Make the class" }).click();
+  const code = (await page.locator(".bigcode").textContent())!.replace("-", "");
+
+  const ctx = await browser.newContext();
+  const pupil = await ctx.newPage();
+  await config(pupil);
+  await pupil.goto(`/play?seed=7&join=${code}`);
+  await pupil.getByLabel("Your name", { exact: true }).fill("Ana");
+  await pupil.getByRole("button", { name: "Join", exact: true }).click();
+  await pupil.getByRole("button", { name: "Open the shop" }).click();
+  for (let i = 0; i < 2; i++) {
+    await pupil.locator(".mat").first().click();
+    const reported = pupil.waitForResponse((r) => /\/api\/class\/.+\/plays\//.test(r.url()) && r.request().postDataJSON()?.served === i + 1);
+    await pupil.locator(".reason").first().click();
+    expect((await reported).status()).toBe(200);
+    await pupil.getByRole("button", { name: "Next customer" }).click();
+  }
+  await ctx.close();
+
+  // The class page has each pupil's history and their results by material type.
+  await page.reload();
+  const row = page.getByRole("row", { name: /Ana/ }).first();
+  await expect(row).toContainText("£");
+  await expect(page.getByRole("heading", { name: "Results by material type" })).toBeVisible();
+  await expect(page.getByText(/2 answers so far/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Each pupil by material type" })).toBeVisible();
+  await noA11y(page);
+
+  // The school's page lists every class and the results across the school.
+  await page.getByRole("button", { name: "Back to your classes" }).click();
+  await page.getByRole("button", { name: "Your school's results" }).click();
+  await expect(page.getByRole("heading", { name: /Hill School .*: results/ })).toBeVisible();
+  await expect(page.getByText(/1 pupil · 1 game/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Results by material type, across the school" })).toBeVisible();
+  await expect(page.getByText(/2 answers so far/)).toBeVisible();
+  await noA11y(page);
+  if (process.env.SHOTS && info.project.name === "desktop") await page.screenshot({ path: `${process.env.SHOTS}/school-results.png`, fullPage: true });
 });

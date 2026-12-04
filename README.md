@@ -13,9 +13,10 @@ DINO the pupil's DINO token). See [docs/UMS-LOGIN.md](docs/UMS-LOGIN.md),
 Pupils can flag an answer they think is wrong; teachers see every flag in one list
 ([docs/FLAGS.md](docs/FLAGS.md)). A teacher can start a class game with a join code and put a live
 leaderboard on the classroom screen ([docs/LEADERBOARD.md](docs/LEADERBOARD.md)).
-Pupils always play free. Teachers are free for 1 class of up to 30 pupils; the teacher plan
-(£20 a year through Paddle, or a code from the admin) gives up to 5 classes, and school licences
-are quoted (`/pricing`). Classes record every pupil's games and run class leaderboards ([docs/SUBSCRIPTIONS.md](docs/SUBSCRIPTIONS.md),
+Pupils always play free. Teachers are free for 1 class of up to 30 pupils, with live games but no
+pupil history; the teacher plan (£20 a year through Paddle, or a code from the admin) gives up to
+5 classes with pupil history; a school licence (£100 a year) gives 20 classes across a school,
+shared results and results by material type (`/pricing`). Classes record every pupil's games and run class leaderboards ([docs/SUBSCRIPTIONS.md](docs/SUBSCRIPTIONS.md),
 [docs/CLASSES.md](docs/CLASSES.md)).
 
 The site has a landing page (`/`), sign-in (`/signin`), sign-up (`/signup`), pricing (`/pricing`), the teacher page

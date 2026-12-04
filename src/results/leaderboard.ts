@@ -74,6 +74,8 @@ export interface Progress {
   served: number;
   full: number;
   finished: boolean;
+  /** A class pupil's game sends every answer so far: job, material chosen, the job's material type, outcome. */
+  answers?: { j: string; m: string; c: string; o: "full" | "partial" | "lost" }[];
 }
 
 export type ReportResult = { ok: true; rank: number | null; of: number } | { ok: false; error: string };

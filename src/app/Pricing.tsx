@@ -1,15 +1,17 @@
-// The pricing page (/pricing): pupils free; teachers free for one class; the teacher plan; school
-// licences by quote. The limits match PLANS in server/accounts.mjs.
+// The pricing page (/pricing): pupils free; teachers free for one class (live games, no pupil
+// history); the teacher plan (5 classes, pupil history); the school licence (20 classes across a
+// school, shared results, results by material type). The limits match PLANS in server/accounts.mjs.
 import { LEGAL } from "./legal";
 import { Link } from "./router";
 
 export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn: boolean }) {
-  const quote = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence quote")}` : "";
+  // Schools that pay by invoice write to this address; the admin makes their licence.
+  const invoice = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence by invoice")}` : "";
   return (
     <main className="wrap pricing">
       <section className="panel" aria-labelledby="pricing-h">
         <h1 id="pricing-h">Pricing</h1>
-        <p className="lead">Pupils always play free. Teachers start free, and pay only for more classes.</p>
+        <p className="lead">Pupils always play free. Teachers start free, and pay for pupil history and more classes.</p>
       </section>
       <ul className="plans">
         <li>
@@ -32,8 +34,9 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             <li>
               <b>1 class</b> of up to <b>30 pupils</b>
             </li>
-            <li>Every pupil's games, sales and best day</li>
-            <li>Live class games with a leaderboard</li>
+            <li>Live class games with a game leaderboard</li>
+            <li>See who's in your class</li>
+            <li>No pupil history</li>
             <li>No card, no time limit</li>
           </ul>
           <Link to={signedIn ? "/teacher" : "/signup"} className="btn ghost">
@@ -50,8 +53,10 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
               Up to <b>5 classes</b> of up to <b>30 pupils</b>
             </li>
             <li>Everything in the free plan</li>
-            <li>Paid by card through Paddle, with a receipt</li>
-            <li>Renews each year; cancel any time</li>
+            <li>
+              <b>Pupil history</b>: every pupil's games, sales and best day, with a spreadsheet download
+            </li>
+            <li>Paid by card through Paddle; renews each year, cancel any time</li>
           </ul>
           <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
             {signedIn ? "Upgrade" : "Get the teacher plan"}
@@ -59,27 +64,38 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
         </li>
         <li>
           <h2>School licence</h2>
-          <p className="price">Quoted</p>
+          <p className="price">
+            £100 <small>a year</small>
+          </p>
           <ul>
-            <li>Every teacher at your school</li>
-            <li>As many classes as you need, up to 30 pupils each</li>
+            <li>
+              <b>20 classes</b> across the school, up to <b>30 pupils</b> each
+            </li>
+            <li>Everything in the teacher plan, for every teacher at your school</li>
+            <li>
+              <b>Shared pupil results</b>: every teacher sees every class's results
+            </li>
+            <li>
+              <b>Results by material type</b>: timbers, metals, polymers and more, for each class and the whole school
+            </li>
             <li>One school code for all your teachers</li>
-            <li>Paid by invoice</li>
           </ul>
-          {quote ? (
-            <a href={quote} className="btn ghost">
-              Ask for a quote
-            </a>
-          ) : (
-            <p className="hint">Ask us for a quote.</p>
+          <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn ghost">
+            {signedIn ? "Buy for your school" : "Get a school licence"}
+          </Link>
+          {invoice && (
+            <p className="hint small">
+              Paying by invoice? <a href={invoice}>Email us</a>.
+            </p>
           )}
         </li>
       </ul>
       <section className="panel" aria-labelledby="pricing-faq">
         <h2 id="pricing-faq">If a plan ends</h2>
         <p>
-          You go back to the free plan. Nothing is deleted: you can still see every class and every pupil's results. Your first class carries
-          on as normal; the others are paused (no new pupils, games not recorded) until you upgrade again.
+          You go back to the free plan. Nothing is deleted: every class and every pupil's results are kept, and pupil history shows again
+          when you upgrade. Your first class carries on as normal, with live games; the others are paused (no new pupils, games not
+          recorded) until you upgrade again.
         </p>
         <p className="hint">
           Prices include any tax due where you live. Payments are taken by our reseller Paddle. See the <Link to="/terms">terms of service</Link>,{" "}

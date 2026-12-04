@@ -1,5 +1,7 @@
-// One class: its join code, settings, and each pupil's games. The teacher can rename or remove
-// pupils, stop new pupils joining, make a new code, or delete the class.
+// One class: its join code, settings, and (with pupil history, the teacher plan and up) each
+// pupil's games. The teacher can rename or remove pupils, stop new pupils joining, make a new
+// code, or delete the class. On a school licence another teacher's class in the school opens here
+// read-only, and the results by material type are shown.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { SortHeader, useSort } from "../app/sort";
 import type { Settings } from "../engine/game";
@@ -9,6 +11,7 @@ import {
   deleteClass,
   fmtDate,
   getClass,
+  getClassAnalysis,
   getClassGames,
   getPupil,
   newClassCode,
@@ -21,6 +24,7 @@ import {
   type PupilGame,
   type PupilRow,
 } from "./api";
+import { MaterialResults } from "./MaterialResults";
 import { LicenceBanner } from "./TeacherHome";
 import type { Teacher } from "./useTeacher";
 
@@ -28,11 +32,12 @@ const pct = (full: number, served: number) => (served ? `${Math.round((100 * ful
 
 const PUPIL_COLUMNS = {
   name: (p: PupilRow) => p.name,
-  games: (p: PupilRow) => p.games,
-  sales: (p: PupilRow) => (p.games ? p.money : null),
-  best: (p: PupilRow) => p.bestDay,
-  full: (p: PupilRow) => (p.served ? p.full / p.served : null),
-  last: (p: PupilRow) => p.lastPlayed,
+  games: (p: PupilRow) => p.games ?? null,
+  sales: (p: PupilRow) => (p.games ? (p.money ?? null) : null),
+  best: (p: PupilRow) => p.bestDay ?? null,
+  full: (p: PupilRow) => (p.served ? (p.full ?? 0) / p.served : null),
+  last: (p: PupilRow) => p.lastPlayed ?? null,
+  joined: (p: PupilRow) => p.joinedAt,
 };
 
 /** "Live game: 10D materials", "Class game ABC-DEF", or "On their own". */
@@ -42,14 +47,19 @@ function where(g: PupilGame): string {
   return g.sessionTitle ? `${kind}: ${g.sessionTitle}` : `${kind} ${formatCode(g.sessionCode)}`;
 }
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 /** One game on a line: "£125 (83%) from 3 customers, 2 full sales". */
 function GameLine({ g }: { g: PupilGame }) {
   return (
     <>
       <b>£{g.money}</b>
-      {g.percent === null ? "" : ` (${g.percent}%)`} from {g.served} customer{g.served === 1 ? "" : "s"}, {g.full} full sale{g.full === 1 ? "" : "s"}
+      {g.percent === null ? "" : ` (${g.percent}%)`} from {g.served} customer
+      {g.served === 1 ? "" : "s"}, {g.full} full sale{g.full === 1 ? "" : "s"}
       {g.finished ? "" : " (not finished)"}
       <br />
       <small>
@@ -68,7 +78,18 @@ const csvCell = (v: string | number | null) => {
 function downloadCsv(className: string, games: ClassGame[]) {
   const rows = [
     ["Pupil", "Date", "Time", "Takings (£)", "%", "Customers", "Full sales", "Finished", "Where", "Game"],
-    ...games.map((g) => [g.pupil, fmtDate(g.startedAt), clock(g.startedAt), g.money, g.percent, g.served, g.full, g.finished ? "yes" : "no", where(g), describeSettings(g.settings)]),
+    ...games.map((g) => [
+      g.pupil,
+      fmtDate(g.startedAt),
+      clock(g.startedAt),
+      g.money,
+      g.percent,
+      g.served,
+      g.full,
+      g.finished ? "yes" : "no",
+      where(g),
+      describeSettings(g.settings),
+    ]),
   ];
   const blob = new Blob([rows.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv" });
   const a = document.createElement("a");
@@ -83,6 +104,7 @@ export function ClassView({
   classId,
   settings,
   onBack,
+  onSchool,
   onAccount,
   onBoard,
   leaderboardOn = true,
@@ -91,6 +113,8 @@ export function ClassView({
   classId: string;
   settings: Settings;
   onBack: () => void;
+  /** The school's classes (school licence). */
+  onSchool?: () => void;
   onAccount: () => void;
   /** Show a class game's board (a live game's lobby first). */
   onBoard: (code: string) => void;
@@ -136,7 +160,10 @@ export function ClassView({
 
   const link = cls ? `${window.location.origin}/play?join=${cls.code}` : "";
   // A class past the plan's number of classes (after a licence ends) can be seen, not used.
-  const active = Boolean(cls?.tracking);
+  // Another teacher's class in the school (school licence): its results only, nothing to change.
+  const mine = cls?.mine !== false;
+  const active = Boolean(cls?.tracking) && mine;
+  const history = Boolean(licence?.limits.history);
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -144,11 +171,22 @@ export function ClassView({
           <h2 id={`${id}-h`} ref={heading} tabIndex={-1}>
             {cls ? cls.name : "Class"}
           </h2>
-          <button type="button" className="btn ghost" onClick={onBack}>
-            Back to your classes
-          </button>
+          {mine || !onSchool ? (
+            <button type="button" className="btn ghost" onClick={onBack}>
+              Back to your classes
+            </button>
+          ) : (
+            <button type="button" className="btn ghost" onClick={onSchool}>
+              Back to the school's classes
+            </button>
+          )}
         </div>
-        {licence && cls && !cls.tracking && (
+        {cls && !mine && (
+          <p className="hint" role="status">
+            {cls.teacher ?? "Another teacher"}'s class in your school. You can see its results; only they can change it.
+          </p>
+        )}
+        {licence && cls && mine && !cls.tracking && (
           <>
             <p className="notice" role="status">
               This class is paused: your plan covers {licence.limits.classes === 1 ? "1 class" : `${licence.limits.classes} classes`}, and this isn't one of them. Its
@@ -181,11 +219,23 @@ export function ClassView({
                   <button
                     type="button"
                     className="btn ghost"
-                    onClick={() => window.confirm("Make a new code? The old one stops working. Pupils already in the class stay in it.") && void act((t) => newClassCode(t, cls.id))}
+                    onClick={() =>
+                      window.confirm("Make a new code? The old one stops working. Pupils already in the class stay in it.") && void act((t) => newClassCode(t, cls.id))
+                    }
                   >
                     New code
                   </button>
-                  <button type="button" className="btn ghost" onClick={() => void act((t) => updateClass(t, cls.id, { settings: cls.settings ? null : settings }))}>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() =>
+                      void act((t) =>
+                        updateClass(t, cls.id, {
+                          settings: cls.settings ? null : settings,
+                        }),
+                      )
+                    }
+                  >
                     {cls.settings ? "Let pupils choose their game" : "Everyone plays the start screen's game"}
                   </button>
                   <button
@@ -202,14 +252,64 @@ export function ClassView({
               )}
             </div>
 
-            {leaderboardOn && <LiveGames teacher={teacher} cls={cls} active={active} startSettings={cls.settings ?? settings} onBoard={onBoard} />}
+            {leaderboardOn && mine && <LiveGames teacher={teacher} cls={cls} active={active} startSettings={cls.settings ?? settings} onBoard={onBoard} />}
 
             <h2>
               Pupils ({pupils.length}
               {licence ? ` of up to ${licence.limits.pupilsPerClass}` : ""})
             </h2>
+            {licence && !history && (
+              <div className="licence ok" role="status">
+                <p>
+                  On the free plan you see who's in the class, and each live game's leaderboard. Each pupil's games and totals come with the teacher plan. Their games are
+                  still being recorded, so they'll be here when you upgrade.
+                </p>
+                <button type="button" className="btn" onClick={onAccount}>
+                  Upgrade: pupil history and 5 classes for £20 a year
+                </button>
+              </div>
+            )}
             {pupils.length === 0 ? (
               <p>No pupils yet. Put the code on the board.</p>
+            ) : !history ? (
+              <div className="tablewrap">
+                <table className="pupils">
+                  <thead>
+                    <tr>
+                      <SortHeader k="name" sort={sort} first="asc">
+                        Pupil
+                      </SortHeader>
+                      <SortHeader k="joined" sort={sort}>
+                        Joined
+                      </SortHeader>
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sort.sorted.map((p) => (
+                      <tr key={p.id}>
+                        <th scope="row">
+                          {p.name}
+                          {p.dino ? <small className="muted"> DINO</small> : null}
+                        </th>
+                        <td>{fmtDate(p.joinedAt)}</td>
+                        <td className="actions">
+                          {mine && (
+                            <PupilActions
+                              p={p}
+                              active={active}
+                              onRename={(name) => void act((t) => renamePupil(t, cls.id, p.id, name))}
+                              onRemove={() => void act((t) => removePupil(t, cls.id, p.id))}
+                            />
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <div className="tablewrap">
                 <table className="pupils">
@@ -247,31 +347,20 @@ export function ClassView({
                           </button>
                           {p.dino ? <small className="muted"> DINO</small> : null}
                         </th>
-                        <td>{p.games}</td>
-                        <td>{p.games ? `£${p.money}` : "–"}</td>
-                        <td>{p.bestDay === null ? "–" : `£${p.bestDay}`}</td>
-                        <td>{pct(p.full, p.served)}</td>
+                        <td>{p.games ?? 0}</td>
+                        <td>{p.games ? `£${p.money ?? 0}` : "–"}</td>
+                        <td>{p.bestDay === null || p.bestDay === undefined ? "–" : `£${p.bestDay}`}</td>
+                        <td>{pct(p.full ?? 0, p.served ?? 0)}</td>
                         <td>{p.lastPlayed ? fmtDate(p.lastPlayed) : "–"}</td>
                         <td className="actions">
-                          {active && (
-                            <button
-                              type="button"
-                              className="linkbtn"
-                              onClick={() => {
-                                const name = window.prompt(`New name for ${p.name}`, p.name);
-                                if (name && name.trim()) void act((t) => renamePupil(t, cls.id, p.id, name));
-                              }}
-                            >
-                              Rename<span className="visually-hidden"> {p.name}</span>
-                            </button>
-                          )}{" "}
-                          <button
-                            type="button"
-                            className="linkbtn"
-                            onClick={() => window.confirm(`Remove ${p.name} and their games from the class?`) && void act((t) => removePupil(t, cls.id, p.id))}
-                          >
-                            Remove<span className="visually-hidden"> {p.name}</span>
-                          </button>
+                          {mine && (
+                            <PupilActions
+                              p={p}
+                              active={active}
+                              onRename={(name) => void act((t) => renamePupil(t, cls.id, p.id, name))}
+                              onRemove={() => void act((t) => removePupil(t, cls.id, p.id))}
+                            />
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -279,15 +368,14 @@ export function ClassView({
                 </table>
               </div>
             )}
-            {pupils.length > 0 && (
+            {history && pupils.length > 0 && (
               <p className="hint small">
-                Click a column heading to sort, and a pupil's name to see every game they've played. Sales is the takings from all
-                their games; best day is their best finished day of 8 customers; full sales is the share of customers given the
-                best answer.
+                Click a column heading to sort, and a pupil's name to see every game they've played. Sales is the takings from all their games; best day is their best
+                finished day of 8 customers; full sales is the share of customers given the best answer.
               </p>
             )}
             {open && <PupilGames teacher={teacher} classId={cls.id} pupilId={open} name={pupils.find((p) => p.id === open)?.name ?? ""} />}
-            {pupils.length > 0 && (
+            {history && pupils.length > 0 && (
               <p>
                 <button type="button" className="btn ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
                   {showAll ? "Hide every pupil's games" : "Every pupil's games"}
@@ -296,30 +384,57 @@ export function ClassView({
             )}
             {showAll && <AllGames teacher={teacher} classId={cls.id} className={cls.name} />}
 
-            <p className="hint small">
-              <button
-                type="button"
-                className="linkbtn"
-                onClick={() => {
-                  if (window.confirm(`Delete ${cls.name}, its pupils and all their games? This can't be undone.`)) {
-                    void (async () => {
-                      try {
-                        await deleteClass(await teacher.token(), cls.id);
-                        onBack();
-                      } catch (e) {
-                        setError(e instanceof Error ? e.message : "Couldn't delete the class.");
-                      }
-                    })();
-                  }
-                }}
-              >
-                Delete this class
-              </button>
-            </p>
+            {licence?.limits.analysis && <MaterialResults title="Results by material type" load={async () => getClassAnalysis(await teacher.token(), cls.id)} />}
+
+            {mine && (
+              <p className="hint small">
+                <button
+                  type="button"
+                  className="linkbtn"
+                  onClick={() => {
+                    if (window.confirm(`Delete ${cls.name}, its pupils and all their games? This can't be undone.`)) {
+                      void (async () => {
+                        try {
+                          await deleteClass(await teacher.token(), cls.id);
+                          onBack();
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : "Couldn't delete the class.");
+                        }
+                      })();
+                    }
+                  }}
+                >
+                  Delete this class
+                </button>
+              </p>
+            )}
           </>
         )}
       </section>
     </main>
+  );
+}
+
+/** Rename (while the class is within the plan) and remove, for one pupil. */
+function PupilActions({ p, active, onRename, onRemove }: { p: PupilRow; active: boolean; onRename: (name: string) => void; onRemove: () => void }) {
+  return (
+    <>
+      {active && (
+        <button
+          type="button"
+          className="linkbtn"
+          onClick={() => {
+            const name = window.prompt(`New name for ${p.name}`, p.name);
+            if (name && name.trim()) onRename(name);
+          }}
+        >
+          Rename<span className="visually-hidden"> {p.name}</span>
+        </button>
+      )}{" "}
+      <button type="button" className="linkbtn" onClick={() => window.confirm(`Remove ${p.name} and their games from the class?`) && onRemove()}>
+        Remove<span className="visually-hidden"> {p.name}</span>
+      </button>
+    </>
   );
 }
 
@@ -466,8 +581,8 @@ function LiveGames({
       <h2 id={`${id}-h`}>Live game in the lesson</h2>
       <p className="hint">
         Open a lobby: pupils in this class see <b>Join the live game</b> on their start screen (no extra code). When they're in, press
-        <b> Start the game for everyone</b> on the board. Everyone gets the same customers and plays one game, and it's recorded with
-        their other games. Out of lessons pupils carry on practising on their own as usual.
+        <b> Start the game for everyone</b> on the board. Everyone gets the same customers and plays one game, and it's recorded with their other games. Out of lessons
+        pupils carry on practising on their own as usual.
       </p>
       {active ? (
         <form
@@ -507,8 +622,8 @@ function LiveGames({
                   <b>{g.title || formatCode(g.code)}</b>
                   <br />
                   <small>
-                    {when(g.createdAt)} · {g.players ?? 0} pupil{g.players === 1 ? "" : "s"} ·{" "}
-                    {!g.open ? "finished" : g.startedAt ? "playing" : "waiting to start"} · {describeSettings(g.settings)}
+                    {when(g.createdAt)} · {g.players ?? 0} pupil
+                    {g.players === 1 ? "" : "s"} · {!g.open ? "finished" : g.startedAt ? "playing" : "waiting to start"} · {describeSettings(g.settings)}
                   </small>
                 </span>
                 <button type="button" className="btn ghost" onClick={() => onBoard(g.code)}>

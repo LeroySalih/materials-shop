@@ -17,7 +17,7 @@ services:
       DINO_CLIENT_ID: ${DINO_CLIENT_ID:-materials_shop}
       CALLBACK_URL: ${CALLBACK_URL:-}
       FLAGS: ${FLAGS:-on}   # "off" hides the "Flag this answer" button
-      QUOTE_EMAIL: ${QUOTE_EMAIL:-}   # where schools ask for a licence quote (the pricing page)
+      QUOTE_EMAIL: ${QUOTE_EMAIL:-}   # where a school that pays by invoice writes (the pricing page)
       LEADERBOARD: ${LEADERBOARD:-on}   # "off" hides class games (join codes and the teacher's leaderboard)
     ports:
       - "127.0.0.1:8081:8080"   # for curl checks on the server only (8080 is taken by mr-salih-web)
@@ -50,6 +50,8 @@ services:
       PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
       PADDLE_PRICE_TEACHER: ${PADDLE_PRICE_TEACHER:-}
       PRICE_TEACHER_LABEL: ${PRICE_TEACHER_LABEL:-£20 a year}
+      PADDLE_PRICE_SCHOOL: ${PADDLE_PRICE_SCHOOL:-}   # the school licence (20 classes across a school); blank: not sold online
+      PRICE_SCHOOL_LABEL: ${PRICE_SCHOOL_LABEL:-£100 a year}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

@@ -4,7 +4,8 @@
 // calls the webhook here for every change to the subscription, and that is what grants the licence.
 //
 //   GET  /api/billing/config                       anyone: whether paying is on, Paddle's client token, prices
-//   POST /api/billing/checkout {plan: "teacher"}    a teacher: what Paddle.js needs to open the checkout (school licences are quoted)
+//   POST /api/billing/checkout {plan: "teacher"} or {plan: "school", schoolName}
+//                                                  a teacher: what Paddle.js needs to open the checkout
 //   POST /api/billing/portal                       a teacher: a link to Paddle's page to manage or cancel
 //   POST /api/billing/paddle                       Paddle's webhook (signed with PADDLE_WEBHOOK_SECRET)
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -47,6 +48,7 @@ export function createBilling(db, h, accounts, cfg) {
     teacher: db.prepare("SELECT * FROM teachers WHERE id = ?"),
     insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at) VALUES (?, ?, ?, ?, ?)"),
     setSchool: db.prepare("UPDATE teachers SET school_id = ? WHERE id = ?"),
+    clearPending: db.prepare("UPDATE teachers SET pending_school_name = NULL WHERE id = ?"),
     event: db.prepare("SELECT 1 FROM billing_events WHERE id = ?"),
     insertEvent: db.prepare("INSERT INTO billing_events (id, type, received_at, body) VALUES (?, ?, ?, ?)"),
     subsOf: db.prepare(
@@ -65,7 +67,7 @@ export function createBilling(db, h, accounts, cfg) {
       clientToken: enabled ? cfg.clientToken : "",
       plans: {
         teacher: enabled ? { label: cfg.labels.teacher } : null,
-        school: null, // quoted: see the pricing page
+        school: enabled && cfg.prices.school ? { label: cfg.labels.school } : null,
       },
     };
   }
@@ -98,7 +100,9 @@ export function createBilling(db, h, accounts, cfg) {
     const teacher = typeof custom.teacher_id === "string" ? q.teacher.get(custom.teacher_id) : null;
     let schoolId = null;
     if (plan === "school") {
-      const name = (typeof custom.school_name === "string" && custom.school_name.trim().slice(0, 100)) || "Your school";
+      // The name the buyer typed is kept here (pending_school_name), not sent to Paddle.
+      const typed = teacher?.pending_school_name || (typeof custom.school_name === "string" ? custom.school_name : "");
+      const name = typed.trim().slice(0, 100) || "Your school";
       schoolId = randomUUID();
       for (let tries = 0; ; tries++) {
         try {
@@ -109,6 +113,7 @@ export function createBilling(db, h, accounts, cfg) {
         }
       }
       if (teacher) q.setSchool.run(schoolId, teacher.id);
+      if (teacher) q.clearPending.run(teacher.id);
     }
     q.insertSub.run({ ...row, teacherId: plan === "teacher" ? (teacher?.id ?? null) : null, schoolId });
     if (!teacher) console.error(`[billing] subscription ${data.id} has no known teacher_id in custom_data; link it by hand`);
@@ -124,11 +129,15 @@ export function createBilling(db, h, accounts, cfg) {
       const t = await accounts.requireTeacher(req);
       if (!enabled) return send(res, 503, { error: "Paying online isn't set up yet." });
       const body = await readBody(req);
-      // Only the teacher plan is sold online; school licences are quoted and made by the admin.
-      if (body?.plan === "school") return send(res, 400, { error: "School licences are quoted, not sold online. Ask for a quote on the pricing page." });
-      const plan = "teacher";
-      const priceId = cfg.prices.teacher;
+      const plan = body?.plan === "school" ? "school" : "teacher";
+      const priceId = cfg.prices[plan];
       if (!priceId) return send(res, 400, { error: "That licence isn't on sale." });
+      if (plan === "school") {
+        const schoolName = typeof body?.schoolName === "string" ? body.schoolName.replace(/\s+/g, " ").trim().slice(0, 100) : "";
+        if (!schoolName) return send(res, 400, { error: "Type your school's name." });
+        if (t.row.school_id && accounts.licenceOf(t.row).plan === "school") return send(res, 409, { error: "You're already in a school licence." });
+        accounts.setPendingSchoolName(t.row.id, schoolName);
+      }
       return send(res, 200, {
         priceId,
         // Under UMS no user data from here goes to Paddle (outside KSA): the payer types it into Paddle themselves.

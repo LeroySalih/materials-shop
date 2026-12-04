@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CONTENT } from "../content";
+import { CONTENT, jobCategory } from "../content";
 import { summarise, type Settings } from "../engine/game";
 import type { Misses } from "../engine";
 import { CALLBACK_PATH } from "../auth/dino";
@@ -10,6 +10,7 @@ import { createProgressReporter, createReporter, loadMembership, saveMembership,
 import { Account } from "../teacher/Account";
 import { Admin } from "../teacher/Admin";
 import { ClassView } from "../teacher/ClassView";
+import { SchoolResults } from "../teacher/SchoolResults";
 import { DeviceSettings } from "../teacher/DeviceSettings";
 import { ResetPassword, SignInPage, SignUpPage } from "../teacher/SignIn";
 import { TeacherHome } from "../teacher/TeacherHome";
@@ -256,12 +257,14 @@ function TeacherPages({ path, teacher, auth, saved, onSave }: { path: string; te
         onFlags={() => navigate("/teacher/flags")}
         onAccount={account}
         onAdmin={() => navigate("/teacher/admin")}
+        onSchool={() => navigate("/teacher/school")}
         deviceSettings={<DeviceSettings value={saved.callbackUrl} fallback={auth.config.callbackUrl} onChange={(callbackUrl) => onSave({ ...saved, callbackUrl })} />}
       />
     );
   }
   if (path === "/teacher/account") return <Account teacher={teacher} onBack={home} />;
   if (path === "/teacher/admin") return <Admin teacher={teacher} onBack={home} />;
+  if (path === "/teacher/school") return <SchoolResults teacher={teacher} onBack={home} onClass={classPage} />;
   if (path === "/teacher/flags") return <Flags auth={auth} onBack={home} />;
   if (path === "/teacher/quick-games") {
     return <ClassGames token={teacher.token} settings={settings} onBoard={(code) => navigate(`/teacher/quick-games/${encodeURIComponent(code)}`)} onBack={home} />;
@@ -283,6 +286,7 @@ function TeacherPages({ path, teacher, auth, saved, onSave }: { path: string; te
         classId={classId}
         settings={settings}
         onBack={home}
+        onSchool={() => navigate("/teacher/school")}
         onAccount={account}
         onBoard={(code) => navigate(`/teacher/classes/${encodeURIComponent(classId)}/games/${encodeURIComponent(code)}`)}
         leaderboardOn={auth.config.leaderboard}
@@ -336,16 +340,36 @@ function Game({
   useEffect(() => {
     if (!classReporter) return;
     const full = state.answers.filter((a) => a.outcome === "full").length;
-    void classReporter.send({ money: state.money, served: state.answers.length, full, finished });
+    // Each answer with its job's material type, for the school licence's results by material type.
+    const answers = state.answers.map((a) => ({
+      j: a.jobId,
+      m: a.matId,
+      c: jobCategory(CONTENT, a.jobId) ?? "other",
+      o: a.outcome,
+    }));
+    void classReporter.send({
+      money: state.money,
+      served: state.answers.length,
+      full,
+      finished,
+      answers,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.answers.length, finished]);
   useEffect(() => {
     if (!reporter) return;
     const full = state.answers.filter((a) => a.outcome === "full").length;
     if (finished) setClassResult("sending");
-    void reporter.send({ money: state.money, served: state.answers.length, full, finished }).then((r) => {
-      if (r && (finished || !r.ok)) setClassResult(r);
-    });
+    void reporter
+      .send({
+        money: state.money,
+        served: state.answers.length,
+        full,
+        finished,
+      })
+      .then((r) => {
+        if (r && (finished || !r.ok)) setClassResult(r);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.answers.length, finished]);
 
@@ -391,16 +415,7 @@ function Game({
   }, [state.phase]);
 
   if (state.phase === "end") {
-    return (
-      <Summary
-        summary={summarise(state)}
-        newBest={result?.newBest ?? false}
-        sent={sent}
-        classResult={classResult}
-        onAgain={onAgain}
-        onHome={onHome}
-      />
-    );
+    return <Summary summary={summarise(state)} newBest={result?.newBest ?? false} sent={sent} classResult={classResult} onAgain={onAgain} onHome={onHome} />;
   }
   return <Play state={state} dispatch={dispatch} best={saved.best[key] ?? 0} canFlag={auth.config.flags} />;
 }

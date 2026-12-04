@@ -15,7 +15,18 @@ export interface Licence {
   until: string | null;
   renews: boolean;
   /** What the plan allows. `classes: null` is no limit. */
-  limits: { classes: number | null; pupilsPerClass: number };
+  limits: {
+    /** Per teacher, or across the school when `perSchool`; null is no limit. */
+    classes: number | null;
+    perSchool: boolean;
+    pupilsPerClass: number;
+    /** Each pupil's games and totals. */
+    history: boolean;
+    /** Every class in the school, read-only. */
+    schoolResults: boolean;
+    /** Results by material type. */
+    analysis: boolean;
+  };
   /** On the free plan after a licence: when it ended. */
   endedAt: string | null;
   school: { name: string } | null;
@@ -51,20 +62,55 @@ export interface ClassInfo {
   createdAt: string;
   pupils: number;
   lastPlayed?: string | null;
+  /** The teacher's own class; false for another class in their school (read-only). */
+  mine?: boolean;
+  /** Whose class it is, when it isn't the teacher's own. */
+  teacher?: string | null;
 }
 
+/** A pupil in a class; the totals come with pupil history (the teacher plan and up). */
 export interface PupilRow {
   id: string;
   name: string;
   joinedAt: string;
   dino: boolean;
-  games: number;
-  served: number;
-  full: number;
+  games?: number;
+  served?: number;
+  full?: number;
   /** Takings from all their games. */
-  money: number;
-  bestDay: number | null;
+  money?: number;
+  bestDay?: number | null;
+  lastPlayed?: string | null;
+}
+
+/** Answers counted by outcome. */
+export interface Tally {
+  answers: number;
+  full: number;
+  partial: number;
+  lost: number;
+  fullPercent: number | null;
+  lostPercent: number | null;
+}
+
+/** Results by material type (the job's material category): the school licence. */
+export interface Analysis extends Tally {
+  categories: (Tally & { id: string; hardestJobs: (Tally & { id: string })[]; wrongChoices: { id: string; times: number }[] })[];
+  /** A class's analysis: each pupil's results per material type. */
+  pupils?: { id: string; name: string; categories: Record<string, Tally> }[];
+}
+
+/** A class in the teacher's school (school licence). */
+export interface SchoolClass {
+  id: string;
+  name: string;
+  teacher: string;
+  mine: boolean;
+  pupils: number;
+  games: number;
+  fullPercent: number | null;
   lastPlayed: string | null;
+  tracking: boolean;
 }
 
 export interface PupilGame {
@@ -190,7 +236,7 @@ export const joinSchool = (token: string, code: string) => api<Me>("/api/teacher
 export const leaveSchool = (token: string) => api<Me>("/api/teacher/school", { token, body: { leave: true } });
 export const removeSchoolMember = (token: string, id: string) => api<Me>(`/api/teacher/school/members/${id}/remove`, { token, method: "POST" });
 
-export const listClasses = (token: string) => api<{ classes: ClassInfo[]; licence: Licence }>("/api/classes", { token });
+export const listClasses = (token: string) => api<{ classes: ClassInfo[]; licence: Licence; counted?: number }>("/api/classes", { token });
 export const createClass = (token: string, name: string, settings: Settings | null) => api<ClassInfo>("/api/classes", { token, body: { name, settings } });
 export const getClass = (token: string, id: string) => api<{ class: ClassInfo; pupils: PupilRow[]; licence: Licence }>(`/api/classes/${id}`, { token });
 export const updateClass = (token: string, id: string, change: { name?: string; settings?: Settings | null; joining?: boolean }) =>
@@ -200,12 +246,15 @@ export const deleteClass = (token: string, id: string) => api<unknown>(`/api/cla
 export const getPupil = (token: string, classId: string, pupilId: string) =>
   api<{ pupil: { id: string; name: string; joinedAt: string; dino: boolean }; games: PupilGame[] }>(`/api/classes/${classId}/pupils/${pupilId}`, { token });
 export const getClassGames = (token: string, classId: string) => api<{ games: ClassGame[] }>(`/api/classes/${classId}/games`, { token });
+export const getClassAnalysis = (token: string, classId: string) => api<Analysis>(`/api/classes/${classId}/analysis`, { token });
+export const getSchool = (token: string) => api<{ school: { name: string } | null; limit: number | null; classes: SchoolClass[] }>("/api/school", { token });
+export const getSchoolAnalysis = (token: string) => api<Analysis>("/api/school/analysis", { token });
 export const renamePupil = (token: string, classId: string, pupilId: string, name: string) => api<{ name: string }>(`/api/classes/${classId}/pupils/${pupilId}`, { token, body: { name } });
 export const removePupil = (token: string, classId: string, pupilId: string) => api<unknown>(`/api/classes/${classId}/pupils/${pupilId}`, { token, method: "DELETE" });
 
 export const billingConfig = () => api<BillingConfig>("/api/billing/config");
-export const startCheckout = (token: string, plan: "teacher") =>
-  api<{ priceId: string; email: string | null; customData: Record<string, string> }>("/api/billing/checkout", { token, body: { plan } });
+export const startCheckout = (token: string, plan: "teacher" | "school", schoolName?: string) =>
+  api<{ priceId: string; email: string | null; customData: Record<string, string> }>("/api/billing/checkout", { token, body: { plan, schoolName } });
 export const portalLink = (token: string) => api<{ url: string }>("/api/billing/portal", { token, method: "POST" });
 
 export const adminCodes = (token: string) => api<{ codes: AdminCode[] }>("/api/admin/codes", { token });
@@ -226,10 +275,11 @@ const fmtDate = (iso: string) => {
 };
 export { fmtDate };
 
-/** "1 class of up to 30 pupils", "up to 5 classes of up to 30 pupils", … */
+/** "1 class, up to 30 pupils in each, no pupil history", "up to 20 classes across the school, …" */
 export function describeLimits(l: Licence["limits"]): string {
-  const classes = l.classes === null ? "as many classes as you need" : l.classes === 1 ? "1 class" : `up to ${l.classes} classes`;
-  return `${classes}, up to ${l.pupilsPerClass} pupils in each`;
+  const classes = l.classes === null ? "as many classes as you need" : l.classes === 1 ? "1 class" : `up to ${l.classes} classes${l.perSchool ? " across the school" : ""}`;
+  const extras = l.analysis ? ", every class's results and results by material type" : l.history ? ", with each pupil's history" : "";
+  return `${classes}, up to ${l.pupilsPerClass} pupils in each${extras}`;
 }
 
 /** "Free plan: 1 class, …", "Licensed by your school until 03-12-2027", … */

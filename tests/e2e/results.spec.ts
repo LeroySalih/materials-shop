@@ -61,7 +61,7 @@ async function fakeDino(page: Page, roles: string[]) {
 
 /** A DINO teacher's account on this site (the teacher page needs one). */
 async function fakeTeacherAccount(page: Page) {
-  const licence = { active: false, plan: "free", source: "free", until: null, renews: false, limits: { classes: 1, pupilsPerClass: 30 }, endedAt: null, school: null };
+  const licence = { active: false, plan: "free", source: "free", until: null, renews: false, limits: { classes: 1, perSchool: false, pupilsPerClass: 30, history: false, schoolResults: false, analysis: false }, endedAt: null, school: null };
   await page.route("**/api/teacher/me", (r) => json(r, { id: "t", name: "Sam", email: null, via: "dino", admin: false, createdAt: "2026-12-03T09:00:00.000Z", licence, school: null }));
   await page.route("**/api/classes", (r) => json(r, { classes: [], licence }));
 }

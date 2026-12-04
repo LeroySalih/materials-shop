@@ -89,16 +89,20 @@ export function Terms() {
       <h2>Plans and paying</h2>
       <ul>
         <li>
-          <b>Free:</b> every teacher can use one class of up to 30 pupils, for as long as they like, with no card.
+          <b>Free:</b> every teacher can use one class of up to 30 pupils, with live class games and their leaderboards, for as long as they
+          like, with no card. The free plan doesn't show each pupil's games and totals (pupil history).
         </li>
         <li>
-          <b>Teacher plan:</b> up to 5 classes of up to 30 pupils, for the yearly price shown on the <Link to="/pricing">pricing page</Link>{" "}
+          <b>Teacher plan:</b> up to 5 classes of up to 30 pupils, with pupil history, for the yearly price shown on the{" "}
+          <Link to="/pricing">pricing page</Link>{" "}
           when you subscribe. It renews each year until you cancel. You can cancel at any time from <i>Your account</i>; you keep the plan until
           the end of the year you have paid for.
         </li>
         <li>
-          <b>School licences</b> are quoted. What a licence includes, its price, how long it lasts and how it is paid are as set out in the
-          quote the school accepts.
+          <b>School licence:</b> 20 classes of up to 30 pupils across the school, for every teacher who joins it with its school code, with pupil
+          history, every class's results shared between those teachers, and results by material type. A teacher buys it for the school for the
+          yearly price shown on the pricing page, on the same terms as the teacher plan; the teacher who bought it can remove teachers from it.
+          A school that pays by invoice gets the licence for the period on its invoice.
         </li>
         <li>
           <b>Licence and offer codes</b> we give out grant the teacher plan free for the time stated with the code, counted from when you use
@@ -126,8 +130,9 @@ export function Terms() {
 
       <h2>When a plan ends</h2>
       <p>
-        You go back to the free plan. Nothing is deleted: you still see every class and every pupil's results. Your oldest classes, as many as
-        the free plan allows, carry on; the others are paused (no new pupils, games not recorded) until you upgrade again or delete a class.
+        You go back to the free plan. Nothing is deleted: every class and every pupil's results are kept, and pupil history shows again when you
+        upgrade. Your oldest classes, as many as the free plan allows, carry on; the others are paused (no new pupils, games not recorded) until
+        you upgrade again or delete a class.
       </p>
 
       <h2>Using the Materials Shop fairly</h2>
@@ -217,9 +222,10 @@ export function Privacy() {
       <h3>Classes</h3>
       <p>
         The class name and code; each pupil's name in the class (first name and initial, or what the pupil typed) and, if they signed in, their
-        account id; and for each game, its settings, takings, customers served, full sales and times. No answers, emails or full names. This is
-        kept until the teacher removes the pupil or deletes the class. A pupil's place in a class is also remembered on their device until they
-        leave the class.
+        account id; and for each game, its settings, takings, customers served, full sales, times, and each answer (the customer, the material
+        picked, the material type and how it scored). No emails or full names. This is kept until the teacher removes the pupil or deletes the
+        class. A pupil's place in a class is also remembered on their device until they leave the class. On a school licence, the other teachers
+        in the school's licence can see the class's results too.
       </p>
 
       <h3>Signing in with a school account</h3>
@@ -247,7 +253,8 @@ export function Privacy() {
           privacy notice
         </a>
         . We send Paddle only an internal teacher number (and, for a teacher with their own email account, their email to fill in the
-        checkout); <b>no pupil information and no school-account information goes to Paddle</b>. Paddle tells us the subscription's status and
+        checkout); <b>no pupil information and no school-account information goes to Paddle</b>, and the school name typed when buying a
+        school licence stays with us. Paddle tells us the subscription's status and
         dates and its own customer number, which we keep with the account for as long as we need them for the subscription and our records.
       </p>
 
@@ -323,9 +330,10 @@ export function Refunds() {
   return (
     <LegalPage id="refunds" title="Refund policy">
       <p>
-        <Who /> Payments for the teacher plan are taken by our reseller Paddle (the Merchant of Record), which also handles refunds.
+        <Who /> Payments for the teacher plan and the school licence are taken by our reseller Paddle (the Merchant of Record), which also
+        handles refunds.
       </p>
-      <h2>The teacher plan</h2>
+      <h2>The teacher plan and the school licence</h2>
       <ul>
         <li>
           <b>Within {days} days</b> of your first payment, or of a yearly renewal, you can ask for a full refund of that payment, for any reason.
@@ -343,8 +351,11 @@ export function Refunds() {
         email address you paid with. Refunds go back to the card or account you paid with; Paddle usually takes up to 10 working days. When a
         payment is refunded, the plan it paid for ends and your account goes back to the free plan; nothing is deleted.
       </p>
-      <h2>School licences</h2>
-      <p>School licences are quoted and invoiced. Refunds and cancellation are as set out in the quote the school accepts.</p>
+      <h2>School licences paid by invoice</h2>
+      <p>
+        A school licence bought online follows the rules above. A school that pays by invoice can ask for a full refund within {days} days of
+        paying; after that, refunds are as agreed on its invoice.
+      </p>
       <h2>Free plan and licence codes</h2>
       <p>The free plan costs nothing, and licence codes are given free, so there is nothing to refund.</p>
     </LegalPage>
