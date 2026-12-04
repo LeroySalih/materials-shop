@@ -21,7 +21,7 @@
 //   POST /api/teacher/redeem      {code}                       a licence code
 //   POST /api/teacher/school      {code} joins a school licence, {leave: true} leaves it
 //   POST /api/teacher/school/members/<id>/remove               the school's buyer removes a teacher
-//   GET  /api/admin/codes, POST /api/admin/codes {count, days, uses, note, redeemBy}
+//   GET  /api/admin/codes, POST /api/admin/codes {count, days | months, uses, note, redeemBy, code}
 //   POST /api/admin/codes/<id>/revoke
 //   GET  /api/admin/teachers                                  every teacher and their licence
 //   GET  /api/admin/schools, POST /api/admin/schools {name, until}  school licences sold by quote
@@ -54,12 +54,30 @@ export function randomCode(length) {
   return s;
 }
 
-/** Licence codes look like "K7QM-2XPA-9HTR"; teachers may type them any way. */
-export function normaliseLicenceCode(raw) {
-  const c = String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return new RegExp(`^[${ALPHABET}]{12}$`).test(c) ? c : null;
-}
+/** Random licence codes look like "K7QM-2XPA-9HTR"; teachers may type them any way. */
 export const formatLicenceCode = (c) => `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`;
+/** How a code is shown: a campaign code as the admin chose it, a random one in groups of four. */
+const showCode = (row) => (row.campaign ? row.code : formatLicenceCode(row.code));
+
+/**
+ * A code as typed to redeem it: a random licence code ("K7QM-2XPA-9HTR") or a campaign code
+ * ("Welcome-10"). Case, spaces and dashes don't matter.
+ */
+export function normaliseRedeemCode(raw) {
+  const c = String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return /^[A-Z0-9]{4,20}$/.test(c) ? c : null;
+}
+
+/** `months` calendar months after `fromIso` (UTC), kept to the month's last day: 31 Jan + 1 is 28/29 Feb. */
+export function addMonths(fromIso, months) {
+  const d = new Date(fromIso);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.toISOString();
+}
 
 /** School codes look like "SCH-K7QM2X"; the prefix is optional when typed. */
 export function normaliseSchoolCode(raw) {
@@ -167,14 +185,17 @@ export function createAccounts(db, h) {
     redeemed: db.prepare("SELECT 1 FROM code_redemptions WHERE code_id = ? AND teacher_id = ?"),
     redeem: db.prepare("INSERT INTO code_redemptions (code_id, teacher_id, at, ends_at) VALUES (?, ?, ?, ?)"),
     insertCode: db.prepare(
-      `INSERT INTO codes (id, code, days, max_uses, note, redeem_by, created_at, created_by)
-       VALUES (:id, :code, :days, :maxUses, :note, :redeemBy, :createdAt, :createdBy)`,
+      `INSERT INTO codes (id, code, days, months, max_uses, note, redeem_by, campaign, created_at, created_by)
+       VALUES (:id, :code, :days, :months, :maxUses, :note, :redeemBy, :campaign, :createdAt, :createdBy)`,
     ),
     codes: db.prepare(
-      `SELECT c.*, (SELECT count(*) FROM code_redemptions r WHERE r.code_id = c.id) AS uses,
-              (SELECT group_concat(coalesce(nullif(t.email, ''), nullif(t.name, ''), 'DINO teacher'), ', ')
-                 FROM code_redemptions r JOIN teachers t ON t.id = r.teacher_id WHERE r.code_id = c.id) AS used_by
+      `SELECT c.*, (SELECT count(*) FROM code_redemptions r WHERE r.code_id = c.id) AS uses
        FROM codes c ORDER BY c.created_at DESC LIMIT 1000`,
+    ),
+    redemptions: db.prepare(
+      `SELECT r.code_id, r.at, r.ends_at, coalesce(nullif(t.email, ''), nullif(t.name, ''), 'DINO teacher') AS who
+       FROM code_redemptions r JOIN teachers t ON t.id = r.teacher_id
+       WHERE r.code_id IN (SELECT id FROM codes ORDER BY created_at DESC LIMIT 1000) ORDER BY r.at`,
     ),
     revoke: db.prepare("UPDATE codes SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"),
     allTeachers: db.prepare("SELECT * FROM teachers ORDER BY created_at DESC LIMIT 2000"),
@@ -397,15 +418,21 @@ export function createAccounts(db, h) {
       const t = await requireTeacher(req);
       if (h.limited(`redeem:${t.row.id}`, 10)) return send(res, 429, { error: "Too many tries. Try again later." });
       const body = await readBody(req);
-      const code = normaliseLicenceCode(body?.code);
+      const code = normaliseRedeemCode(body?.code);
       const c = code ? q.codeByCode.get(code) : null;
       if (!c || c.revoked_at) return send(res, 404, { error: "That code isn't right. Check it and try again." });
-      if (c.redeem_by && c.redeem_by < nowIso()) return send(res, 410, { error: "That code has expired." });
+      if (c.redeem_by && c.redeem_by < nowIso()) return send(res, 410, { error: c.campaign ? "That offer has ended." : "That code has expired." });
       if (q.redeemed.get(c.id, t.row.id)) return send(res, 409, { error: "You've already used that code." });
-      if (q.uses.get(c.id).n >= c.max_uses) return send(res, 410, { error: "That code has already been used." });
-      // A code adds its days after an earlier code, so nothing is lost by redeeming early.
+      if (c.campaign) {
+        // An offer is for teachers who aren't paying: it shouldn't take a place from someone else.
+        const l = licenceOf(t.row);
+        if (l.source === "teacher" || l.source === "school") return send(res, 409, { error: "You're already on a paid plan, so you don't need this offer." });
+      }
+      // First come, first served: nothing awaits between this count and the insert, so two teachers can't both take the last place.
+      if (q.uses.get(c.id).n >= c.max_uses) return send(res, 410, { error: c.campaign ? "Sorry, all the places in that offer have gone." : "That code has already been used." });
+      // A code adds its time after an earlier code, so nothing is lost by redeeming early.
       const from = later(nowIso(), q.codeEnd.get(t.row.id).e);
-      q.redeem.run(c.id, t.row.id, nowIso(), iso(Date.parse(from) + c.days * DAY));
+      q.redeem.run(c.id, t.row.id, nowIso(), c.months ? addMonths(from, c.months) : iso(Date.parse(from) + c.days * DAY));
       return send(res, 200, me(t));
     }
 
@@ -442,14 +469,23 @@ export function createAccounts(db, h) {
       if (!t.admin) return send(res, 403, { error: "Only the site's admin can do that." });
 
       if (path === "/api/admin/codes" && req.method === "GET") {
+        const byCode = new Map();
+        for (const r of q.redemptions.all()) {
+          if (!byCode.has(r.code_id)) byCode.set(r.code_id, []);
+          byCode.get(r.code_id).push({ who: r.who, at: r.at, endsAt: r.ends_at });
+        }
         return send(res, 200, {
           codes: q.codes.all().map((c) => ({
             id: c.id,
-            code: formatLicenceCode(c.code),
-            days: c.days,
+            code: showCode(c),
+            campaign: Boolean(c.campaign),
+            days: c.months ? null : c.days,
+            months: c.months ?? null,
             maxUses: c.max_uses,
             uses: c.uses,
-            usedBy: c.used_by ?? "",
+            left: Math.max(0, c.max_uses - c.uses),
+            redemptions: byCode.get(c.id) ?? [],
+            usedBy: (byCode.get(c.id) ?? []).map((r) => r.who).join(", "),
             note: c.note,
             redeemBy: c.redeem_by,
             createdAt: c.created_at,
@@ -460,10 +496,15 @@ export function createAccounts(db, h) {
       if (path === "/api/admin/codes" && req.method === "POST") {
         const body = await readBody(req);
         const count = body?.count ?? 1;
-        const days = body?.days ?? 365;
+        const months = body?.months ?? null;
+        const days = months === null ? (body?.days ?? 365) : 0;
         const uses = body?.uses ?? 1;
+        const own = body?.code ? normaliseRedeemCode(body.code) : null;
+        if (body?.code && !own) return send(res, 400, { error: "A code of your own is 4 to 20 letters and digits." });
         if (!Number.isInteger(count) || count < 1 || count > 200) return send(res, 400, { error: "Make between 1 and 200 codes at a time." });
-        if (!Number.isInteger(days) || days < 1 || days > 3650) return send(res, 400, { error: "A code gives between 1 and 3650 days." });
+        if (own && count !== 1) return send(res, 400, { error: "A code of your own is one code: set how many teachers can use it instead." });
+        if (months !== null && (!Number.isInteger(months) || months < 1 || months > 120)) return send(res, 400, { error: "A code gives between 1 and 120 months." });
+        if (months === null && (!Number.isInteger(days) || days < 1 || days > 3650)) return send(res, 400, { error: "A code gives between 1 and 3650 days." });
         if (!Number.isInteger(uses) || uses < 1 || uses > 1000) return send(res, 400, { error: "A code can be used by 1 to 1000 teachers." });
         const note = typeof body?.note === "string" ? body.note.trim().slice(0, 200) : "";
         let redeemBy = null;
@@ -472,12 +513,18 @@ export function createAccounts(db, h) {
           if (!Number.isFinite(d)) return send(res, 400, { error: "Bad use-by date." });
           redeemBy = iso(d + DAY - 1); // the end of that day
         }
+        const row = { days, months, maxUses: uses, note, redeemBy, createdBy: t.row.id };
+        if (own) {
+          if (q.codeByCode.get(own)) return send(res, 409, { error: "That code is already taken. Choose another." });
+          q.insertCode.run({ ...row, id: randomUUID(), code: own, campaign: 1, createdAt: nowIso() });
+          return send(res, 201, { codes: [own] });
+        }
         const made = [];
         for (let i = 0; i < count; i++) {
           for (let tries = 0; tries < 10; tries++) {
             const code = randomCode(12);
             try {
-              q.insertCode.run({ id: randomUUID(), code, days, maxUses: uses, note, redeemBy, createdAt: nowIso(), createdBy: t.row.id });
+              q.insertCode.run({ ...row, id: randomUUID(), code, campaign: 0, createdAt: nowIso() });
               made.push(formatLicenceCode(code));
               break;
             } catch (e) {

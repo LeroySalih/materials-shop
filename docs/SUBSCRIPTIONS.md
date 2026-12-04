@@ -35,16 +35,31 @@ every plan. The limits live in `PLANS` (`server/accounts.mjs`); the pricing page
 Anyone whose email is in `ADMIN_EMAILS`, or who signs in with DINO as an `admin`, sees
 **Licence codes (admin)** in the teacher area. There you can:
 
-- make 1 to 200 codes at once (each gives the teacher plan): how many days each gives (default 365), how many teachers can use
-  each (default 1), an optional use-by date, and a note for yourself (who it's for);
-- see every code, how many times it's been used and by whom, and revoke one (no one new can use
-  it; teachers who already did keep their time);
+- make 1 to 200 random codes at once (each gives the teacher plan): how long each gives, in days
+  (default 365) or calendar months, how many teachers can use each (default 1), an optional use-by
+  date, and a note for yourself (who it's for);
+- make an **offer code** (a promotion): type a code of your own, 4 to 20 letters and digits (e.g.
+  `WELCOME10`; teachers may type it in any case, with spaces or dashes), with the same settings.
+  "The first 10 teachers get 3 months free" is 3 months, 10 teachers, and a use-by date if the
+  offer closes. Places go first come, first served; each teacher can use a code once; teachers
+  already on a paid plan or a school licence are refused, so they don't take a place. The time
+  counts from each teacher's redemption (added after any earlier code). When it ends the teacher
+  is on the free plan: their oldest class keeps working, the others pause, nothing is deleted,
+  and they can subscribe;
+- see every code, how long it gives, how many times it's been used, how many places are left, who
+  used it and until when, and revoke one (no one new can use it; teachers who already did keep
+  their time);
 - see every teacher and their licence.
 
 - **School licences** (tab *School licences*): when a school has agreed a quote and paid (an
   invoice from the Paddle dashboard, or however you bill it), make its licence: the school's name
   and the end date. You get its school code (`SCH-…`) to send to the school. Change the end date
   there when the school renews. The list shows each school, its code, end date and teachers.
+
+**Money off** (e.g. 50% off the first year) is not a code here: make a discount in the Paddle
+dashboard (*Catalog → Discounts*: amount, usage limit, expiry, restrict it to the teacher price,
+recurring for a number of renewals) and tick *enabled for checkout*. Teachers type it under *Add
+discount* in Paddle's checkout (`showAddDiscounts` is on in `src/teacher/paddle.ts`).
 
 Schools ask for a quote with *Ask for a quote* on the pricing page, an email to `QUOTE_EMAIL`
 (set it in `.env`; without it the page just says to ask).
@@ -117,13 +132,13 @@ Until steps 1 to 6 are done, *Subscribe* says paying online isn't set up, and ev
 | `POST /api/teacher/signin` `{email, password}` | anyone | returns a sign-in token (`ms_…`) |
 | `POST /api/teacher/forgot` `{email}`, `POST /api/teacher/reset` `{token, password}` | anyone | password reset |
 | `GET /api/teacher/me` | teacher | the teacher, their licence and school |
-| `POST /api/teacher/redeem` `{code}` | teacher | uses a licence code |
+| `POST /api/teacher/redeem` `{code}` | teacher | uses a licence code or offer code |
 | `POST /api/teacher/school` `{code}` or `{leave: true}` | teacher | joins or leaves a school licence |
 | `GET /api/billing/config` | anyone | whether paying is on, and the prices |
 | `POST /api/billing/checkout` `{plan: "teacher"}` | teacher | what the checkout needs |
 | `POST /api/billing/portal` | teacher who pays | a link to Paddle's subscription page |
 | `POST /api/billing/paddle` | Paddle | the webhook |
-| `GET/POST /api/admin/codes`, `POST /api/admin/codes/<id>/revoke`, `GET /api/admin/teachers` | admin | licence codes and teachers |
+| `GET/POST /api/admin/codes` (`{count, days or months, uses, note, redeemBy, code?}`), `POST /api/admin/codes/<id>/revoke`, `GET /api/admin/teachers` | admin | licence and offer codes and teachers |
 | `GET /api/admin/schools`, `POST /api/admin/schools` `{name, until}` or `{id, until}` | admin | school licences: make one, or change its end date |
 
 Look at the data on the server:

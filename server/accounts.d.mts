@@ -11,7 +11,8 @@ export function computeLicence(
   endedAt: string | null;
   school: { name: string } | null;
 };
-export function normaliseLicenceCode(raw: unknown): string | null;
+export function normaliseRedeemCode(raw: unknown): string | null;
+export function addMonths(fromIso: string, months: number): string;
 export function normaliseSchoolCode(raw: unknown): string | null;
 export function hashPassword(p: string): Promise<string>;
 export function checkPassword(p: string, stored: string): Promise<boolean>;

@@ -101,7 +101,14 @@ export function Terms() {
           quote the school accepts.
         </li>
         <li>
-          <b>Licence codes</b> we give out grant the teacher plan for the time stated with the code. Codes cannot be exchanged for money.
+          <b>Licence and offer codes</b> we give out grant the teacher plan free for the time stated with the code, counted from when you use
+          it. An offer may be limited to a number of teachers (first come, first served) and close on a date; each teacher can use a code once,
+          and offers are not for teachers already on a paid plan. When the time ends you go back to the free plan unless you subscribe. Codes
+          cannot be exchanged for money.
+        </li>
+        <li>
+          <b>Discount codes</b> for the teacher plan are entered in Paddle's checkout and give the discount, for the period, stated with the
+          code. Renewals after that period are at the full price shown on the pricing page.
         </li>
       </ul>
       <p>

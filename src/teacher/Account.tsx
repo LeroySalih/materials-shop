@@ -114,7 +114,10 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
               <p className="hint">Paying online isn't set up yet. Ask for a licence code instead.</p>
             ) : (
               <>
-                <p className="hint">Payments are taken by Paddle, who send your receipt or invoice. The plan renews each year; you can cancel any time.</p>
+                <p className="hint">
+                  Payments are taken by Paddle, who send your receipt or invoice. The plan renews each year; you can cancel any time. Have a
+                  discount code? Choose <i>Add discount</i> in Paddle's checkout.
+                </p>
                 <div className="plan">
                   <p>
                     <b>Teacher plan, {billing.plans.teacher.label}</b>
@@ -162,13 +165,13 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
         >
           <fieldset>
             <legend>Licence code</legend>
-            <p className="hint">Been given a code? It adds its time to your account.</p>
+            <p className="hint">Been given a code, or have an offer code? It adds its time on the teacher plan to your account.</p>
             <div className="joinrow">
               <label className="field">
                 Code
-                <input value={code} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={20} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} />
+                <input value={code} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={24} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} />
               </label>
-              <button type="submit" className="btn" disabled={busy !== null || code.replace(/[^a-z0-9]/gi, "").length < 12}>
+              <button type="submit" className="btn" disabled={busy !== null || code.replace(/[^a-z0-9]/gi, "").length < 4}>
                 {busy === "code" ? "Checking…" : "Use code"}
               </button>
             </div>

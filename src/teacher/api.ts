@@ -100,9 +100,15 @@ export interface BillingConfig {
 export interface AdminCode {
   id: string;
   code: string;
-  days: number;
+  /** Chosen by the admin and shared, e.g. "WELCOME10", rather than random. */
+  campaign: boolean;
+  /** What each redemption gives: `months` calendar months, or `days`. */
+  days: number | null;
+  months: number | null;
   maxUses: number;
   uses: number;
+  left: number;
+  redemptions: { who: string; at: string; endsAt: string }[];
   usedBy: string;
   note: string;
   redeemBy: string | null;
@@ -203,7 +209,10 @@ export const startCheckout = (token: string, plan: "teacher") =>
 export const portalLink = (token: string) => api<{ url: string }>("/api/billing/portal", { token, method: "POST" });
 
 export const adminCodes = (token: string) => api<{ codes: AdminCode[] }>("/api/admin/codes", { token });
-export const makeCodes = (token: string, opts: { count: number; days: number; uses: number; note: string; redeemBy: string | null }) =>
+export const makeCodes = (
+  token: string,
+  opts: { count: number; days?: number; months?: number; uses: number; note: string; redeemBy: string | null; code?: string },
+) =>
   api<{ codes: string[] }>("/api/admin/codes", { token, body: opts });
 export const revokeCode = (token: string, id: string) => api<unknown>(`/api/admin/codes/${id}/revoke`, { token, method: "POST" });
 export const adminSchools = (token: string) => api<{ schools: AdminSchool[] }>("/api/admin/schools", { token });

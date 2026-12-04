@@ -99,6 +99,16 @@ test("the admin makes a licence code and a teacher uses it", async ({ page }, in
   const code = (await page.locator("pre.codes").textContent())!.trim();
   expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   await expect(page.getByRole("row", { name: new RegExp(code) })).toContainText("0 of 1");
+  // An offer code: one code of the admin's own, 3 months, for the first 10 teachers.
+  const offer = `OFFER${info.project.name.replace(/[^a-z0-9]/gi, "").slice(0, 6)}${Date.now() % 1_000_000}`.toUpperCase();
+  await page.getByLabel(/Code of your own/).fill(offer);
+  await page.getByLabel("Each gives").fill("3");
+  await page.getByLabel("Days or months").selectOption("months");
+  await page.getByLabel("Teachers per code").fill("10");
+  await page.getByRole("button", { name: "Make the code" }).click();
+  await expect(page.locator("pre.codes")).toHaveText(offer);
+  await expect(page.getByRole("row", { name: new RegExp(offer) })).toContainText("3 months");
+  await expect(page.getByRole("row", { name: new RegExp(offer) })).toContainText("0 of 10 (10 left)");
   await noA11y(page);
   await page.getByRole("button", { name: "Back to the teacher area" }).click();
   await page.getByRole("button", { name: "Your account and licence" }).click();
@@ -115,6 +125,10 @@ test("the admin makes a licence code and a teacher uses it", async ({ page }, in
   await page.getByRole("button", { name: "Use code" }).click();
   await expect(page.getByText("Code accepted.")).toBeVisible();
   await expect(page.getByText(/Teacher plan with a code until/)).toBeVisible();
+  await page.getByLabel("Code", { exact: true }).fill(offer.toLowerCase());
+  await page.getByRole("button", { name: "Use code" }).click();
+  await expect(page.getByText("Code accepted.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("pupils see a clear message for a code that isn't a class", async ({ page }) => {

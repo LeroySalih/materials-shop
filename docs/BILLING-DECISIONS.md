@@ -96,6 +96,19 @@ once rather than running out.
 **C4. Keep admin licence codes?** a. Keep, as "£20 plan for N days" (promotions, your own
 school, schools paying by invoice before UMS licences exist); b. drop. **Rec.** a, unchanged. **Built:** codes kept; they grant the teacher plan.
 
+**C6. Promotions (decided 04-12-2026).** Two kinds, kept apart:
+- *Free time*, e.g. "the first 10 teachers get the £20 plan free for 3 months": an **offer code**,
+  a licence code the admin names (`WELCOME10`) with a cap on teachers (first come, first served),
+  a length in months or days counted from each teacher's redemption, and an optional use-by date.
+  One redemption per teacher; teachers already paying (or in a school licence) can't use one.
+  No card, no Paddle. When the time ends the teacher drops to the free plan as in H1 (oldest class
+  stays active, the others paused) and can then subscribe. **Built** (admin page, *Codes* tab,
+  which shows each code's uses, places left and who redeemed it until when).
+- *Money off*, e.g. "50% off the first year": a **Paddle discount code**, made in the Paddle
+  dashboard (usage limit, expiry, restricted to the teacher price, recurring for a set number of
+  renewals) and marked *enabled for checkout*. The teacher types it in Paddle's checkout (*Add
+  discount*), which our checkout leaves on. **Built:** nothing more in Material Shop.
+
 **C5. Old £10 teacher / £30 school prices.** If anyone has paid (live, not sandbox): a. honour them
 until they end, then renew at the new price; b. move them now. **Rec.** a. If only sandbox, just
 replace the prices.
@@ -245,6 +258,7 @@ seller, address, contact, law, server country and log retention, and G3's 14 day
 | C2 | What counts as a pupil | Class members | |
 | C3 | 30-day trial | Drop | Built: dropped |
 | C4 | Licence codes | Keep | Built: kept, grant teacher plan |
+| C6 | Promotions | Offer codes for free time; Paddle discounts for money off | Agreed and built |
 | C5 | Old £10/£30 subscribers | Honour to end | |
 | D1 | School licence covers | Unlimited teachers, priced by pupils | |
 | D2 | Switch-on | UMS group plan; code otherwise | Built: SCH- code (UMS open) |

@@ -8,7 +8,9 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
   const [codes, setCodes] = useState<AdminCode[] | null>(null);
   const [teachers, setTeachers] = useState<AdminTeacher[] | null>(null);
   const [count, setCount] = useState(1);
-  const [days, setDays] = useState(365);
+  const [length, setLength] = useState(365);
+  const [unit, setUnit] = useState<"days" | "months">("days");
+  const [own, setOwn] = useState("");
   const [uses, setUses] = useState(1);
   const [note, setNote] = useState("");
   const [redeemBy, setRedeemBy] = useState("");
@@ -39,8 +41,16 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
     setBusy(true);
     setError(null);
     try {
-      const r = await makeCodes(await teacher.token(), { count, days, uses, note, redeemBy: redeemBy || null });
+      const r = await makeCodes(await teacher.token(), {
+        count: own.trim() ? 1 : count,
+        [unit]: length,
+        uses,
+        note,
+        redeemBy: redeemBy || null,
+        ...(own.trim() ? { code: own.trim() } : {}),
+      });
       setMade(r.codes);
+      setOwn("");
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't make codes.");
@@ -89,15 +99,37 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
             >
               <fieldset>
                 <legend>Make codes</legend>
-                <p className="hint">A teacher enters a code in Your account. It gives them a licence for the number of days you choose, added after any earlier code: the teacher plan, up to 5 classes.</p>
+                <p className="hint">
+                  A teacher enters a code in Your account. It gives them the teacher plan (up to 5 classes) for the time you choose, counted from when
+                  they use it and added after any earlier code. Each teacher can use a code once. When the time ends they go back to the free plan:
+                  their oldest class keeps working, the others pause, and they can subscribe.
+                </p>
+                <p className="hint">
+                  For an offer such as "the first 10 teachers get 3 months free", type a code of your own (e.g. WELCOME10), set 3 months and 10
+                  teachers, and optionally a use-by date. Teachers already paying can't use an offer code. Discounts on the price (e.g. 50% off the
+                  first year) are Paddle discount codes, made in Paddle; teachers type them in Paddle's checkout.
+                </p>
                 <div className="formgrid">
                   <label className="field">
-                    How many codes
-                    <input type="number" min={1} max={200} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+                    Code of your own (optional)
+                    <input value={own} maxLength={24} autoCapitalize="characters" spellCheck={false} placeholder="Random if blank" onChange={(e) => setOwn(e.target.value)} />
+                  </label>
+                  {!own.trim() && (
+                    <label className="field">
+                      How many codes
+                      <input type="number" min={1} max={200} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+                    </label>
+                  )}
+                  <label className="field">
+                    Each gives
+                    <input type="number" min={1} max={unit === "days" ? 3650 : 120} value={length} onChange={(e) => setLength(Number(e.target.value))} />
                   </label>
                   <label className="field">
-                    Days each code gives
-                    <input type="number" min={1} max={3650} value={days} onChange={(e) => setDays(Number(e.target.value))} />
+                    Days or months
+                    <select value={unit} onChange={(e) => setUnit(e.target.value as "days" | "months")}>
+                      <option value="days">days</option>
+                      <option value="months">months</option>
+                    </select>
                   </label>
                   <label className="field">
                     Teachers per code
@@ -113,7 +145,7 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
                   <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
                 </label>
                 <button type="submit" className="btn" disabled={busy}>
-                  {busy ? "Making…" : `Make ${count} code${count === 1 ? "" : "s"}`}
+                  {busy ? "Making…" : own.trim() ? "Make the code" : `Make ${count} code${count === 1 ? "" : "s"}`}
                 </button>
               </fieldset>
             </form>
@@ -135,7 +167,7 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
                   <thead>
                     <tr>
                       <th scope="col">Code</th>
-                      <th scope="col">Days</th>
+                      <th scope="col">Gives</th>
                       <th scope="col">Used</th>
                       <th scope="col">By</th>
                       <th scope="col">Note</th>
@@ -150,12 +182,29 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
                       <tr key={c.id} className={c.revoked ? "revoked" : undefined}>
                         <th scope="row" className="code">
                           {c.code}
+                          {c.campaign ? <small> offer</small> : null}
                         </th>
-                        <td>{c.days}</td>
+                        <td>{c.months ? `${c.months} month${c.months === 1 ? "" : "s"}` : `${c.days} day${c.days === 1 ? "" : "s"}`}</td>
                         <td>
                           {c.uses} of {c.maxUses}
+                          {c.maxUses > 1 && !c.revoked ? <small> ({c.left === 0 ? "none left" : `${c.left} left`})</small> : null}
                         </td>
-                        <td>{c.usedBy}</td>
+                        <td>
+                          {c.redemptions.length < 2 ? (
+                            c.redemptions.map((r) => `${r.who} (to ${fmtDate(r.endsAt)})`).join("")
+                          ) : (
+                            <details>
+                              <summary>{c.redemptions.length} teachers</summary>
+                              <ul>
+                                {c.redemptions.map((r) => (
+                                  <li key={r.who + r.at}>
+                                    {r.who}: {fmtDate(r.at)} to {fmtDate(r.endsAt)}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </td>
                         <td>{c.note}</td>
                         <td>
                           {fmtDate(c.createdAt)}

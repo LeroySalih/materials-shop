@@ -231,6 +231,71 @@ describe("licences", () => {
     expect(teachers.body.teachers).toHaveLength(3);
   });
 
+  it("runs an offer code: first come first served, months from each redemption, then the free plan", async () => {
+    const boss = await signup("boss@school.test", "Boss");
+    const made = await call("POST", "/api/admin/codes", { code: "welcome-10", months: 3, uses: 2, redeemBy: "2027-01-31", note: "Launch" }, boss);
+    expect(made.status).toBe(201);
+    expect(made.body.codes).toEqual(["WELCOME10"]);
+    expect((await call("POST", "/api/admin/codes", { code: "WELCOME10", months: 1 }, boss)).status).toBe(409);
+    expect((await call("POST", "/api/admin/codes", { code: "WELCOME11", count: 2, months: 1 }, boss)).status).toBe(400);
+    expect((await call("POST", "/api/admin/codes", { code: "AB", months: 1 }, boss)).status).toBe(400);
+    expect((await call("POST", "/api/admin/codes", { months: 0 }, boss)).status).toBe(400);
+
+    // 2026-12-03 + 3 months, counted from the redemption, typed any way.
+    let kim = await signup();
+    const r = await call("POST", "/api/teacher/redeem", { code: "Welcome 10" }, kim);
+    expect(r.body.licence).toMatchObject({ plan: "teacher", source: "code", until: "2027-03-03T09:00:00.000Z" });
+    expect((await call("POST", "/api/teacher/redeem", { code: "WELCOME10" }, kim)).status).toBe(409);
+    days(5);
+    const lee = await signup("lee@school.test", "Lee");
+    expect((await call("POST", "/api/teacher/redeem", { code: "WELCOME10" }, lee)).body.licence.until).toBe("2027-03-08T09:00:00.000Z");
+    const late = await signup("ana@school.test", "Ana");
+    const full = await call("POST", "/api/teacher/redeem", { code: "WELCOME10" }, late);
+    expect(full.status).toBe(410);
+    expect(full.body.error).toMatch(/places in that offer have gone/);
+
+    const list = await call("GET", "/api/admin/codes", undefined, boss);
+    expect(list.body.codes[0]).toMatchObject({ code: "WELCOME10", campaign: true, months: 3, days: null, maxUses: 2, uses: 2, left: 0, note: "Launch" });
+    expect(list.body.codes[0].redemptions).toEqual([
+      { who: "kim@school.test", at: "2026-12-03T09:00:00.000Z", endsAt: "2027-03-03T09:00:00.000Z" },
+      { who: "lee@school.test", at: "2026-12-08T09:00:00.000Z", endsAt: "2027-03-08T09:00:00.000Z" },
+    ]);
+
+    // An offer past its use-by date has ended.
+    await call("POST", "/api/admin/codes", { code: "SPRING", months: 1, uses: 100, redeemBy: "2026-12-31" }, boss);
+    days(30);
+    const ended = await call("POST", "/api/teacher/redeem", { code: "SPRING" }, late);
+    expect(ended.status).toBe(410);
+    expect(ended.body.error).toMatch(/offer has ended/);
+
+    // When the 3 months are up, Kim is back on the free plan.
+    days(60);
+    kim = (await call("POST", "/api/teacher/signin", { email: "kim@school.test", password: "correct horse" })).body.token;
+    expect((await call("GET", "/api/teacher/me", undefined, kim)).body.licence).toMatchObject({ plan: "free", endedAt: "2027-03-03T09:00:00.000Z" });
+  });
+
+  it("doesn't let a teacher already paying take a place in an offer", async () => {
+    const boss = await signup("boss@school.test", "Boss");
+    await call("POST", "/api/admin/codes", { code: "FREE3", months: 3, uses: 10 }, boss);
+    const kim = await signup();
+    const checkout = await call("POST", "/api/billing/checkout", { plan: "teacher" }, kim);
+    await paddle(
+      subEvent("subscription.created", {
+        id: "sub_09",
+        status: "active",
+        customer_id: "ctm_09",
+        custom_data: checkout.body.customData,
+        items: [{ price: { id: "pri_teacher" } }],
+        current_billing_period: { starts_at: "2026-12-03T09:00:00Z", ends_at: "2027-12-03T09:00:00Z" },
+        scheduled_change: null,
+      }),
+    );
+    const r = await call("POST", "/api/teacher/redeem", { code: "FREE3" }, kim);
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/already on a paid plan/);
+    expect((await call("GET", "/api/admin/codes", undefined, boss)).body.codes[0]).toMatchObject({ uses: 0, left: 10 });
+  });
+
   it("grants a teacher licence from Paddle's signed webhook, until the paid year ends", async () => {
     let kim = await signup();
     const me = (await call("GET", "/api/teacher/me", undefined, kim)).body;

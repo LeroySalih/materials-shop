@@ -10,7 +10,7 @@ interface PaddleJs {
       items: { priceId: string; quantity: number }[];
       customer?: { email: string };
       customData?: Record<string, string>;
-      settings?: { displayMode?: string; theme?: string; locale?: string; allowLogout?: boolean };
+      settings?: { displayMode?: string; theme?: string; locale?: string; allowLogout?: boolean; showAddDiscounts?: boolean };
     }) => void;
   };
 }
@@ -64,6 +64,8 @@ export async function openCheckout(
     items: [{ priceId: opts.priceId, quantity: 1 }],
     ...(opts.email ? { customer: { email: opts.email } } : {}),
     customData: opts.customData,
-    settings: { displayMode: "overlay", locale: "en", allowLogout: false },
+    // showAddDiscounts: the teacher can type a Paddle discount code (one made in Paddle with
+    // "enabled for checkout"); Paddle checks and applies it. Paid offers live there, not here.
+    settings: { displayMode: "overlay", locale: "en", allowLogout: false, showAddDiscounts: true },
   });
 }

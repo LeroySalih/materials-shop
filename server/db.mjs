@@ -216,6 +216,12 @@ const MIGRATIONS = [
    );
    CREATE INDEX ums_sessions_used ON ums_sessions (last_used_at);
    ALTER TABLE teachers ADD COLUMN ums_mapped_at TEXT;`,
+
+  // 7: campaign codes (docs/SUBSCRIPTIONS.md): one code, chosen by the admin (e.g. "WELCOME10"),
+  // used by up to max_uses teachers first come first served. A code gives `months` calendar months
+  // from each redemption when set, else `days` (0 when months is set).
+  `ALTER TABLE codes ADD COLUMN months INTEGER;
+   ALTER TABLE codes ADD COLUMN campaign INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */
