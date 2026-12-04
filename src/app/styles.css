@@ -311,3 +311,9 @@ mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed v
 .pupilhw { list-style: none; padding: 0; margin: 6px 0 8px; display: grid; gap: 8px; }
 .pupilhw li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--line); background: var(--card); }
 .pupilhw small { color: var(--muted); }
+/* Trial and buy buttons (src/teacher/PlanActions.tsx). */
+.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-status p { margin: 0 0 8px; }
+.plan-status.covered, .plan-status .trial-note { color: var(--good); font-weight: 700; }
+.plans .plan-status { margin: 0; }
+.plan-status .notice { display: block; margin-top: 8px; }

@@ -210,7 +210,7 @@ export function TeacherHome({
           )}
           {me.admin && (
             <button type="button" className="btn ghost" onClick={onAdmin}>
-              Licence codes (admin)
+              {me.via === "ums" ? "Teachers (admin)" : "Licence codes (admin)"}
             </button>
           )}
         </div>

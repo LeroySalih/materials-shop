@@ -1,11 +1,29 @@
 // The pricing page (/pricing): pupils free; teachers free for one class (live games, no pupil
 // history); the teacher plan (5 classes, pupil history); the school licence (20 classes across a
-// school, shared results, results by material type). The limits match PLANS in server/accounts.mjs.
+// school, shared results, results by material type). The plans, their 7-day free trials and paying
+// are UMS's (server/billing.mjs): the trial and buy buttons come from PlanActions.
+import { PlanActions, useBilling } from "../teacher/PlanActions";
+import type { Teacher } from "../teacher/useTeacher";
 import { LEGAL } from "./legal";
 import { PLAN_PAGES } from "./PlanPages";
 import { Link } from "./router";
 
-export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn: boolean }) {
+/** What the pricing page says about tax, paying, trials and refunds (Leroy, 04-12-2026). */
+export const PRICE_TERMS = `Prices exclude tax, which is added at checkout. Payments are handled by Paddle, our merchant of record. 7-day free trial, no card needed. ${LEGAL.refundDays}-day full refund.`;
+
+export function Pricing({
+  quoteEmail,
+  signedIn,
+  teacher = null,
+  umsBilling = false,
+}: {
+  quoteEmail: string;
+  signedIn: boolean;
+  teacher?: Teacher | null;
+  /** Plans are bought through UMS (AUTH_PROVIDER=ums). */
+  umsBilling?: boolean;
+}) {
+  const { status, setStatus, checking } = useBilling(teacher, umsBilling);
   // Schools that pay by invoice write to this address; the admin makes their licence.
   const invoice = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence by invoice")}` : "";
   return (
@@ -13,6 +31,12 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
       <section className="panel" aria-labelledby="pricing-h">
         <h1 id="pricing-h">Pricing</h1>
         <p className="lead">Pupils always play free.</p>
+        <p className="hint">{PRICE_TERMS}</p>
+        {checking && (
+          <p className="sent" role="status">
+            Checking for your payment: your plan updates within a minute.
+          </p>
+        )}
       </section>
       <ul className="plans">
         <li>
@@ -59,7 +83,7 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link>
           </h2>
           <p className="price">
-            £20 <small>a year</small>
+            £20 <small>a year + tax</small>
           </p>
           <p className="trial">7-day free trial, no card needed</p>
           <ul>
@@ -73,21 +97,19 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             <li>
               <b>Homework</b> with due dates, and a list of who has done it, who is late and who hasn't started
             </li>
-            <li>Paid by card through Paddle; renews each year, cancel any time</li>
+            <li>Paid yearly through Paddle; renews each year, cancel any time</li>
           </ul>
           <Link to={PLAN_PAGES.teacher} className="plan-more">
             Full details<span className="visually-hidden"> of Teacher Paid</span>
           </Link>
-          <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
-            {signedIn ? "Try it free or upgrade" : "Try Teacher Paid free"}
-          </Link>
+          <PlanActions plan="teacher" teacher={signedIn ? teacher : null} status={status} onStatus={setStatus} umsBilling={umsBilling} primary />
         </li>
         <li>
           <h2>
             <Link to={PLAN_PAGES.school}>School Licence</Link>
           </h2>
           <p className="price">
-            £100 <small>a year</small>
+            £100 <small>a year + tax</small>
           </p>
           <p className="trial">7-day free trial, no card needed</p>
           <ul>
@@ -101,14 +123,12 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             <li>
               <b>Results by material type</b>: timbers, metals, polymers and more, for each class and the whole school
             </li>
-            <li>One school code for all your teachers</li>
+            <li>Covers every teacher in the school's account</li>
           </ul>
           <Link to={PLAN_PAGES.school} className="plan-more">
             Full details<span className="visually-hidden"> of School Licence</span>
           </Link>
-          <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn ghost">
-            {signedIn ? "Try it free or buy" : "Try the School Licence free"}
-          </Link>
+          <PlanActions plan="school" teacher={signedIn ? teacher : null} status={status} onStatus={setStatus} umsBilling={umsBilling} />
           {invoice && (
             <p className="hint small">
               Paying by invoice? <a href={invoice}>Email us</a>.
@@ -124,13 +144,17 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
         </p>
         <h2>Free trials</h2>
         <p>
-          Try Teacher Paid or the School Licence free for 7 days, from Your account. No card is needed and there's nothing to cancel: when the trial ends you go back to
-          the free plan, as above, unless you buy the plan. Each teacher can try each plan once.
+          Try Teacher Paid or the School Licence free for 7 days, here or in Your account, signed in with your school account. No card is needed and there's nothing to
+          cancel: when the trial ends you go back to the free plan, as above, unless you buy the plan. A teacher tries Teacher Paid for themselves; a school's admin
+          starts the School Licence trial for the whole school. Each trial can be used once.
         </p>
-        <p className="hint">
-          Prices include any tax due where you live. Payments are taken by our reseller Paddle. See the <Link to="/terms">terms of service</Link>,{" "}
-          <Link to="/refunds">refund policy</Link> ({LEGAL.refundDays} days, full refund) and <Link to="/privacy">privacy notice</Link>.
-        </p>
+        <p className="hint">{PRICE_TERMS}</p>
+        <nav className="legal-links" aria-label="Policies and contact">
+          <Link to="/terms">Terms of service</Link>
+          <Link to="/privacy">Privacy notice</Link>
+          <Link to="/refunds">Refund policy</Link>
+          <Link to="/contact">Contact</Link>
+        </nav>
       </section>
     </main>
   );

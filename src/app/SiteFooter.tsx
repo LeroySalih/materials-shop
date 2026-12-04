@@ -1,4 +1,4 @@
-// The foot of every page except the game itself: the policies (terms, privacy, refunds) and pricing.
+// The foot of every page except the game itself: the policies (terms, privacy, refunds), contact and pricing.
 import { Link } from "./router";
 
 export function SiteFooter() {
@@ -9,6 +9,7 @@ export function SiteFooter() {
         <Link to="/terms">Terms of service</Link>
         <Link to="/privacy">Privacy</Link>
         <Link to="/refunds">Refunds</Link>
+        <Link to="/contact">Contact</Link>
       </nav>
     </footer>
   );

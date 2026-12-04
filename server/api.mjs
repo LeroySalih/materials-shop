@@ -1,6 +1,6 @@
 // The game's API: plain Node and its built-in SQLite (db.mjs); nodemailer only for reset emails.
 // It holds flagged answers, the class leaderboard (leaderboard.mjs, docs/LEADERBOARD.md), teacher
-// accounts and licences (accounts.mjs), paying with Paddle (billing.mjs) and classes (classes.mjs);
+// accounts and licences (accounts.mjs), plans from UMS (billing.mjs) and classes (classes.mjs);
 // see docs/SUBSCRIPTIONS.md and docs/CLASSES.md.
 //
 // Who is signed in depends on AUTH_PROVIDER: "legacy" (DINO tokens, plus email-and-password teachers)
@@ -12,7 +12,7 @@
 //   POST /api/flags/<id>/checked    teachers: marks a flag as checked ({"checked": false} undoes it)
 //   /api/sessions…                  the class leaderboard: see leaderboard.mjs
 //   /api/teacher…, /api/admin…      teacher accounts, licences, codes: see accounts.mjs
-//   /api/billing…                   Paddle checkout and webhook: see billing.mjs
+//   /api/billing…                   plans, trials and checkout through UMS: see billing.mjs
 //   /api/classes…, /api/class/…     classes and their pupils: see classes.mjs
 //
 // Run: node server/api.mjs   (env: see .env.example and docs/SUBSCRIPTIONS.md)
@@ -48,21 +48,6 @@ export function parseFlag(raw) {
   return { flag: { jobId: raw.jobId, matId: raw.matId, propId: raw.propId, outcome: raw.outcome, contentVersion: raw.contentVersion, comment, gameId } };
 }
 
-/** Billing settings from the environment (docs/SUBSCRIPTIONS.md). */
-export function billingConfigFromEnv(env = process.env) {
-  return {
-    environment: env.PADDLE_ENV === "production" ? "production" : "sandbox",
-    clientToken: env.PADDLE_CLIENT_TOKEN ?? "",
-    apiKey: env.PADDLE_API_KEY ?? "",
-    webhookSecret: env.PADDLE_WEBHOOK_SECRET ?? "",
-    // A school licence is sold online when PADDLE_PRICE_SCHOOL is set; the admin also makes them for schools paying by invoice.
-    prices: { teacher: env.PADDLE_PRICE_TEACHER ?? "", school: env.PADDLE_PRICE_SCHOOL ?? "" },
-    labels: { teacher: env.PRICE_TEACHER_LABEL || "£20 a year", school: env.PRICE_SCHOOL_LABEL || "£100 a year" },
-  };
-}
-
-const NO_BILLING = billingConfigFromEnv({});
-
 /** "legacy" (DINO sign-in and email teachers, the default until UMS is tested) or "ums". */
 export const authProviderFromEnv = (env = process.env) => (String(env.AUTH_PROVIDER ?? "").trim().toLowerCase() === "ums" ? "ums" : "legacy");
 
@@ -75,7 +60,6 @@ export function createApiServer({
   dinoOrigin = "",
   fetchImpl = fetch,
   now = () => new Date(),
-  billing: billingCfg = NO_BILLING,
   mailer = createMailer({}),
   appOrigin = "",
   adminEmails = [],
@@ -191,6 +175,9 @@ export function createApiServer({
       admin: umsAdmins.has(claims.sub),
       caps: claims.caps,
       grp: claims.grp,
+      // For asking UMS about this person's plan (billing.mjs); kept in memory only.
+      token: m[1],
+      ent: claims.ent ?? null,
     };
     userCache.set(key, { user, until: Math.min(now().getTime() + 60_000, claims.exp * 1000) });
     if (userCache.size > 1000) userCache.clear();
@@ -206,9 +193,11 @@ export function createApiServer({
 
   const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
   const helpers = { send, readBody, readRaw, dinoUser: signedInUser, provider: authProvider, limited, now, address, fetchImpl, mailer, appOrigin, adminEmails };
-  const accounts = createAccounts(db, helpers);
+  let accounts;
+  const billing = createBilling(db, helpers, useUms ? umsCfg.umsOrigin : null, () => accounts);
+  helpers.billing = billing;
+  accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
-  const billing = createBilling(db, helpers, accounts, billingCfg);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts, codeTaken: classes.freeCodeCheck });
 
   async function handle(req, res) {
@@ -291,7 +280,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const db = openDb(file);
   const port = Number(process.env.PORT ?? 3000);
   const dinoOrigin = (process.env.DINO_ORIGIN ?? "").replace(/\/+$/, "");
-  const billing = billingConfigFromEnv();
   const mailer = createMailer();
   const appOrigin = (process.env.APP_ORIGIN ?? "").replace(/\/+$/, "");
   const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -299,7 +287,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const ums = authProvider === "ums" ? umsConfigFromEnv() : null;
   if (ums && !ums.clientSecret) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but MATERIAL_SHOP_OIDC_SECRET is empty: nobody can sign in");
   if (ums && !ums.appOrigin) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but APP_ORIGIN is empty: the redirect URI can't be built");
-  const server = createApiServer({ db, dinoOrigin, billing, mailer, appOrigin, adminEmails, authProvider, ums });
+  const server = createApiServer({ db, dinoOrigin, mailer, appOrigin, adminEmails, authProvider, ums });
   const tidy = () => {
     purgeOldSessions(db);
     server.purge();
@@ -310,7 +298,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.log(
       `materials-shop api: listening on ${port}, database ${file}, sign-in ${authProvider}` +
         (ums ? ` (UMS ${ums.umsOrigin}, redirect URI ${ums.appOrigin}/api/auth/callback), ` : `, DINO ${dinoOrigin || "off"}, `) +
-        `Paddle ${billing.clientToken && billing.webhookSecret && billing.prices.teacher ? billing.environment : "off"}, ` +
+        `plans ${ums ? "from UMS" : "free and licence codes only"}, ` +
         `email ${mailer.configured ? "on" : "off"}, admins ${adminEmails.length}${appOrigin ? "" : ", WARNING APP_ORIGIN not set (reset links won't work)"}`,
     );
   });

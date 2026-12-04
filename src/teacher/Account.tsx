@@ -1,44 +1,28 @@
-// A teacher's account: their plan, subscribing to the teacher plan or buying a school licence
-// (through Paddle), managing the subscription, a licence code from Leroy, and joining or running
-// a school licence.
+// A teacher's account: their plan and, signed in with a school account (UMS), the 7-day free trials
+// and buying Teacher Paid or the School Licence, which UMS runs (PlanActions, server/billing.mjs).
+// Without UMS: a licence code from Leroy, and joining or running a school licence by its code.
 import { useEffect, useId, useRef, useState } from "react";
 import { LEGAL } from "../app/legal";
 import { Link } from "../app/router";
-import {
-  billingConfig,
-  describeLicence,
-  joinSchool,
-  leaveSchool,
-  portalLink,
-  redeemCode,
-  removeSchoolMember,
-  startCheckout,
-  startTrial,
-  type BillingConfig,
-  type Me,
-} from "./api";
-import { openCheckout } from "./paddle";
+import { describeLicence, joinSchool, leaveSchool, redeemCode, removeSchoolMember, type Me } from "./api";
+import { PlanActions, useBilling } from "./PlanActions";
 import type { Teacher } from "./useTeacher";
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => void }) {
   const me = teacher.me!;
-  const [billing, setBilling] = useState<BillingConfig | null>(null);
   const [code, setCode] = useState("");
   const [schoolCode, setSchoolCode] = useState("");
-  const [schoolName, setSchoolName] = useState(me.school?.owner ? me.school.name : "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
 
+  const ums = me.via === "ums";
+  const { status, setStatus, checking } = useBilling(teacher, ums);
+
   useEffect(() => {
     heading.current?.focus();
-    billingConfig()
-      .then(setBilling)
-      .catch(() => setBilling(null));
   }, []);
 
   const run = async (what: string, fn: (token: string) => Promise<Me | void>, done?: string) => {
@@ -56,39 +40,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
     }
   };
 
-  /** After paying, Paddle tells our server within seconds; check until the licence shows. */
-  const waitForLicence = async (plan: "teacher" | "school") => {
-    setMessage("Thank you! Setting up your plan…");
-    for (let i = 0; i < 20; i++) {
-      await wait(i < 5 ? 1500 : 3000);
-      const m = await teacher.refresh();
-      if (m && m.licence.source === plan && !m.licence.trial) {
-        setMessage(
-          plan === "school"
-            ? "Your school licence is ready: 20 classes across the school. Share the school code below with your colleagues. Thank you!"
-            : "You're on the teacher plan: up to 5 classes, with each pupil's history and homework. Thank you!",
-        );
-        return;
-      }
-    }
-    setMessage(
-      "Your payment went through. Your licence can take a few minutes to show; reload this page in a moment. If it still hasn't shown after an hour, email the receipt to the site's owner.",
-    );
-  };
-
-  const buy = (plan: "teacher" | "school") =>
-    run(plan, async (token) => {
-      if (!billing?.enabled) throw new Error("Paying online isn't set up yet.");
-      const c = await startCheckout(token, plan, plan === "school" ? schoolName : undefined);
-      await openCheckout(billing, c, { onDone: () => void waitForLicence(plan), onClosed: () => undefined });
-    });
-
-  const l = me.licence;
-  const paid = l.active && !l.trial && (l.source === "teacher" || l.source === "school");
-  // The teacher who started a school's trial can buy the licence for it.
-  const canBuySchool = l.plan !== "school" || (l.trial && Boolean(me.school?.owner));
-  const days = me.days?.trial ?? 7;
-  const trials = me.trials ?? { teacher: false, school: false };
+  const l = (status?.enabled ? status.licence : null) ?? me.licence;
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -118,237 +70,148 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
           </p>
         )}
 
-        {(trials.teacher || trials.school) && (
-          <fieldset>
-            <legend>Try a plan free for {days} days</legend>
-            <p className="hint">
-              No card needed, and nothing to cancel: after {days} days you go back to Teacher Free unless you buy the plan. Nothing is deleted. You can try each plan
-              once.
-            </p>
-            {trials.teacher && (
-              <div className="plan">
-                <p>
-                  <b>Teacher Paid</b>
-                  <br />
-                  <small>Up to 5 classes of up to 30 pupils, with each pupil's history and homework.</small>
-                </p>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy !== null}
-                  onClick={() => void run("trial-teacher", (t) => startTrial(t, "teacher"), `Your Teacher Paid trial has started. It lasts ${days} days.`)}
-                >
-                  {busy === "trial-teacher" ? "Starting…" : "Start the free trial"}
-                  <span className="visually-hidden"> of Teacher Paid</span>
-                </button>
-              </div>
-            )}
-            {trials.school && (
-              <form
-                className="plan"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(
-                    "trial-school",
-                    (t) => startTrial(t, "school", schoolName),
-                    `Your School Licence trial has started. It lasts ${days} days. Share the school code below with your colleagues.`,
-                  );
-                }}
-              >
-                <p>
-                  <b>School Licence</b>
-                  <br />
-                  <small>20 classes across the school for all its teachers, shared results and results by material type.</small>
-                </p>
-                <label className="field">
-                  Your school's name
-                  <input value={schoolName} maxLength={100} autoComplete="organization" onChange={(e) => setSchoolName(e.target.value)} required />
-                </label>
-                <button type="submit" className="btn" disabled={busy !== null || !schoolName.trim()}>
-                  {busy === "trial-school" ? "Starting…" : "Start the free trial"}
-                  <span className="visually-hidden"> of the School Licence</span>
-                </button>
-              </form>
-            )}
-          </fieldset>
+        {checking && (
+          <p className="sent" role="status">
+            Checking for your payment: your plan updates within a minute.
+          </p>
         )}
-
-        {canBuySchool && (
+        {ums ? (
           <fieldset>
-            <legend>{l.trial ? "Buy the plan" : "Upgrade"}</legend>
-            {billing === null ? (
-              <p className="hint">Checking whether paying online is set up…</p>
-            ) : !billing.enabled || (!billing.plans.teacher && !billing.plans.school) ? (
-              <p className="hint">Paying online isn't set up yet. Ask for a licence code instead.</p>
-            ) : (
-              <>
-                <p className="hint">
-                  Payments are taken by Paddle, who send your receipt or invoice. The plan renews each year; you can cancel any time. Have a discount code? Choose{" "}
-                  <i>Add discount</i> in Paddle's checkout.
-                </p>
-                {!paid && billing.plans.teacher && (
-                  <div className="plan">
-                    <p>
-                      <b>Teacher plan, {billing.plans.teacher.label}</b>
-                      <br />
-                      <small>Up to 5 classes of up to 30 pupils, with each pupil's history, homework and live class games.</small>
-                    </p>
-                    <button type="button" className="btn" disabled={busy !== null} onClick={() => void buy("teacher")}>
-                      {busy === "teacher" ? "Opening Paddle…" : "Subscribe"}
-                    </button>
-                  </div>
-                )}
-                {billing.plans.school && (
-                  <form
-                    className="plan"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void buy("school");
-                    }}
-                  >
-                    <p>
-                      <b>School licence, {billing.plans.school.label}</b>
-                      <br />
-                      <small>
-                        20 classes of up to 30 pupils across the school, for all its teachers: everything in the teacher plan, every class's results shared between the
-                        school's teachers, and results by material type.
-                      </small>
-                    </p>
-                    <label className="field">
-                      Your school's name
-                      <input value={schoolName} maxLength={100} autoComplete="organization" onChange={(e) => setSchoolName(e.target.value)} required />
-                    </label>
-                    <button type="submit" className="btn" disabled={busy !== null || !schoolName.trim()}>
-                      {busy === "school" ? "Opening Paddle…" : "Buy the school licence"}
-                    </button>
-                  </form>
-                )}
-                <p className="hint">
-                  By subscribing you agree to the <Link to="/terms">terms of service</Link> and the <Link to="/refunds">refund policy</Link> (full refund within{" "}
-                  {LEGAL.refundDays} days). Paddle is the seller; we send it no pupil information (<Link to="/privacy">privacy</Link>).
-                </p>
-              </>
-            )}
+            <legend>Plans</legend>
             <p className="hint">
-              Paying by invoice, or comparing plans? <Link to="/pricing">See the plans</Link>.
+              Each paid plan has a 7-day free trial, with no card needed. Prices exclude tax, which is added at checkout. Payments are handled by Paddle, our merchant of
+              record; to cancel or see your invoices, use the link in Paddle's receipt email. <Link to="/pricing">Compare the plans</Link>.
+            </p>
+            <div className="plan">
+              <p>
+                <b>Teacher Paid, £20 a year + tax</b>
+                <br />
+                <small>Up to 5 classes of up to 30 pupils, with each pupil's history and homework.</small>
+              </p>
+              <PlanActions plan="teacher" teacher={teacher} status={status} onStatus={setStatus} umsBilling primary />
+            </div>
+            <div className="plan">
+              <p>
+                <b>School Licence, £100 a year + tax</b>
+                <br />
+                <small>20 classes across the school for all its teachers, shared results and results by material type.</small>
+              </p>
+              <PlanActions plan="school" teacher={teacher} status={status} onStatus={setStatus} umsBilling />
+            </div>
+            <p className="hint">
+              By starting a trial or buying you agree to the <Link to="/terms">terms of service</Link> and the <Link to="/refunds">refund policy</Link> (full refund
+              within {LEGAL.refundDays} days). We send Paddle no pupil information (<Link to="/privacy">privacy</Link>).
             </p>
           </fieldset>
-        )}
-        {!l.trial && (l.source === "teacher" || me.school?.owner) && (
-          <p>
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={busy !== null}
-              onClick={() =>
-                void run("portal", async (token) => {
-                  const { url } = await portalLink(token);
-                  window.location.assign(url);
-                })
-              }
-            >
-              {busy === "portal" ? "Opening Paddle…" : "Manage subscription, invoices or card"}
-            </button>
+        ) : (
+          <p className="hint">
+            Paid plans are bought with a school account. Been given a licence code? Enter it below. <Link to="/pricing">See the plans</Link>.
           </p>
         )}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run("code", (t) => redeemCode(t, code), "Code accepted.").then(() => setCode(""));
-          }}
-        >
-          <fieldset>
-            <legend>Licence code</legend>
-            <p className="hint">Been given a code, or have an offer code? It adds its time on the teacher plan to your account.</p>
-            <div className="joinrow">
-              <label className="field">
-                Code
-                <input
-                  value={code}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={24}
-                  placeholder="XXXX-XXXX-XXXX"
-                  onChange={(e) => setCode(e.target.value)}
-                />
-              </label>
-              <button type="submit" className="btn" disabled={busy !== null || code.replace(/[^a-z0-9]/gi, "").length < 4}>
-                {busy === "code" ? "Checking…" : "Use code"}
-              </button>
-            </div>
-          </fieldset>
-        </form>
-
-        <fieldset>
-          <legend>School licence</legend>
-          {me.school ? (
-            <>
-              <p>
-                You're in <b>{me.school.name}</b>'s school licence.
-              </p>
-              {me.school.owner ? (
-                <>
-                  <p>
-                    School code to share with your colleagues: <b className="code">{me.school.code}</b>
-                  </p>
-                  <p className="hint">They enter it here, in their own account. Teachers in your school licence:</p>
-                  <ul className="members">
-                    {me.school.members?.map((m) => (
-                      <li key={m.id}>
-                        {m.name || m.email || "DINO teacher"}
-                        {m.email && m.name ? ` (${m.email})` : ""}
-                        {m.id !== me.id && (
-                          <>
-                            {" "}
-                            <button
-                              type="button"
-                              className="linkbtn"
-                              onClick={() => window.confirm(`Take ${m.name || m.email} out of the school licence?`) && void run("rm", (t) => removeSchoolMember(t, m.id))}
-                            >
-                              Remove<span className="visually-hidden"> {m.name || m.email}</span>
-                            </button>
-                          </>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <button type="button" className="btn ghost" disabled={busy !== null} onClick={() => void run("leave", (t) => leaveSchool(t))}>
-                  Leave the school licence
-                </button>
-              )}
-            </>
-          ) : (
+        {!ums && (
+          <>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void run("school-join", (t) => joinSchool(t, schoolCode), "You've joined your school's licence.");
+                void run("code", (t) => redeemCode(t, code), "Code accepted.").then(() => setCode(""));
               }}
             >
-              <p className="hint">If your school has a licence, enter the school code you were given.</p>
-              <div className="joinrow">
-                <label className="field">
-                  School code
-                  <input
-                    value={schoolCode}
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={12}
-                    placeholder="SCH-XXXXXX"
-                    onChange={(e) => setSchoolCode(e.target.value)}
-                  />
-                </label>
-                <button type="submit" className="btn" disabled={busy !== null || schoolCode.trim().length < 6}>
-                  Join
-                </button>
-              </div>
+              <fieldset>
+                <legend>Licence code</legend>
+                <p className="hint">Been given a code, or have an offer code? It adds its time on the teacher plan to your account.</p>
+                <div className="joinrow">
+                  <label className="field">
+                    Code
+                    <input
+                      value={code}
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={24}
+                      placeholder="XXXX-XXXX-XXXX"
+                      onChange={(e) => setCode(e.target.value)}
+                    />
+                  </label>
+                  <button type="submit" className="btn" disabled={busy !== null || code.replace(/[^a-z0-9]/gi, "").length < 4}>
+                    {busy === "code" ? "Checking…" : "Use code"}
+                  </button>
+                </div>
+              </fieldset>
             </form>
-          )}
-        </fieldset>
+
+            <fieldset>
+              <legend>School licence</legend>
+              {me.school ? (
+                <>
+                  <p>
+                    You're in <b>{me.school.name}</b>'s school licence.
+                  </p>
+                  {me.school.owner ? (
+                    <>
+                      <p>
+                        School code to share with your colleagues: <b className="code">{me.school.code}</b>
+                      </p>
+                      <p className="hint">They enter it here, in their own account. Teachers in your school licence:</p>
+                      <ul className="members">
+                        {me.school.members?.map((m) => (
+                          <li key={m.id}>
+                            {m.name || m.email || "DINO teacher"}
+                            {m.email && m.name ? ` (${m.email})` : ""}
+                            {m.id !== me.id && (
+                              <>
+                                {" "}
+                                <button
+                                  type="button"
+                                  className="linkbtn"
+                                  onClick={() =>
+                                    window.confirm(`Take ${m.name || m.email} out of the school licence?`) && void run("rm", (t) => removeSchoolMember(t, m.id))
+                                  }
+                                >
+                                  Remove<span className="visually-hidden"> {m.name || m.email}</span>
+                                </button>
+                              </>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <button type="button" className="btn ghost" disabled={busy !== null} onClick={() => void run("leave", (t) => leaveSchool(t))}>
+                      Leave the school licence
+                    </button>
+                  )}
+                </>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run("school-join", (t) => joinSchool(t, schoolCode), "You've joined your school's licence.");
+                  }}
+                >
+                  <p className="hint">If your school has a licence, enter the school code you were given.</p>
+                  <div className="joinrow">
+                    <label className="field">
+                      School code
+                      <input
+                        value={schoolCode}
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                        spellCheck={false}
+                        maxLength={12}
+                        placeholder="SCH-XXXXXX"
+                        onChange={(e) => setSchoolCode(e.target.value)}
+                      />
+                    </label>
+                    <button type="submit" className="btn" disabled={busy !== null || schoolCode.trim().length < 6}>
+                      Join
+                    </button>
+                  </div>
+                </form>
+              )}
+            </fieldset>
+          </>
+        )}
 
         {me.via !== "dino" && (
           <p className="row">

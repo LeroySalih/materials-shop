@@ -87,15 +87,7 @@ test("a teacher signs up free, makes a class, and sees a pupil who joined and pl
   // Signing out and back in.
   await page.getByRole("button", { name: "Back to your classes" }).click();
   await page.getByRole("button", { name: "Your account and licence" }).click();
-  await expect(page.getByText(/Paying online isn't set up yet/)).toBeVisible();
-  await noA11y(page);
-  // A 7-day free trial of Teacher Paid, no card.
-  await expect(page.getByRole("group", { name: "Try a plan free for 7 days" })).toBeVisible();
-  await page.getByRole("button", { name: "Start the free trial of Teacher Paid" }).click();
-  await expect(page.getByText(/Your Teacher Paid trial has started/)).toBeVisible();
-  await expect(page.getByText(/Free trial of Teacher Paid until/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start the free trial of Teacher Paid" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Start the free trial of the School Licence" })).toBeVisible();
+  await expect(page.getByText(/Paid plans are bought with a school account/)).toBeVisible();
   await noA11y(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Teacher sign-in" })).toBeVisible();

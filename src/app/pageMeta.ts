@@ -39,6 +39,10 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
     title: "Refund policy | The Materials Shop",
     description: "Refunds for the Materials Shop's teacher plan and school licence.",
   },
+  "/contact": {
+    title: "Contact | The Materials Shop",
+    description: "How to reach the Materials Shop about plans, trials, refunds, data or a wrong answer.",
+  },
 };
 
 export const DEFAULT_TITLE = "The Materials Shop";

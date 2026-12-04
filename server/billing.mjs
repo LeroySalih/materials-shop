@@ -1,216 +1,236 @@
-// Paying for a licence with Paddle Billing (docs/SUBSCRIPTIONS.md). Paddle is the merchant of
-// record: it takes the payment, charges VAT and sends receipts and invoices. The game opens
-// Paddle's checkout in the browser (Paddle.js) with the teacher's id in custom_data; Paddle then
-// calls the webhook here for every change to the subscription, and that is what grants the licence.
+// Plans and paying, through UMS (AUTH_PROVIDER=ums; docs/SUBSCRIPTIONS.md). UMS owns the catalog,
+// the 7-day free trials, Paddle and its webhooks: this app never calls Paddle. It asks UMS what the
+// signed-in teacher may do (`GET /v1/me/entitlements?app=material-shop`) and gates every feature
+// on that answer, never on what the browser says. Each call uses the teacher's UMS context token.
 //
-//   GET  /api/billing/config                       anyone: whether paying is on, Paddle's client token, prices
-//   POST /api/billing/checkout {plan: "teacher"} or {plan: "school", schoolName}
-//                                                  a teacher: what Paddle.js needs to open the checkout
-//   POST /api/billing/portal                       a teacher: a link to Paddle's page to manage or cancel
-//   POST /api/billing/paddle                       Paddle's webhook (signed with PADDLE_WEBHOOK_SECRET)
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+//   GET  /api/billing/status                     the teacher's plan, and which trial and buy buttons to show
+//   POST /api/billing/trial    {plan}            starts a 7-day trial: "teacher" (their own) or "school" (their group)
+//   POST /api/billing/checkout {plan}            -> {url}: UMS's checkout page, to send the browser to
+//
+// The last answer from UMS is kept on the teacher's row (ums_plan), so a class's pupils are counted
+// against it while the teacher isn't signed in. It is asked again when the context token's `ent`
+// claim changes (UMS changes it with the plan), after ENT_MAX_AGE_MS, and on /api/billing/status.
+import { randomUUID } from "node:crypto";
 import { randomCode } from "./accounts.mjs";
 
-export const MAX_WEBHOOK_BODY = 256 * 1024;
-const SIGNATURE_TOLERANCE_S = 300;
+export const UMS_APP = "material-shop";
+export const PLAN_CODES = { teacher: "materials-shop-teacher-paid", school: "materials-shop-school" };
+const ENT_MAX_AGE_MS = 10 * 60_000;
 
-/** Checks Paddle's `Paddle-Signature: ts=…;h1=…` header: an HMAC-SHA256 of "<ts>:<raw body>". */
-export function verifyPaddleSignature(header, rawBody, secret, nowMs = Date.now()) {
-  if (!secret || typeof header !== "string") return false;
-  let ts = null;
-  const h1 = [];
-  for (const kv of header.split(";")) {
-    const [k, v] = kv.split("=");
-    if (k === "ts") ts = v;
-    if (k === "h1" && v) h1.push(v);
-  }
-  if (!ts || !/^\d+$/.test(ts) || !h1.length) return false;
-  if (Math.abs(nowMs / 1000 - Number(ts)) > SIGNATURE_TOLERANCE_S) return false;
-  const want = createHmac("sha256", secret).update(`${ts}:`).update(rawBody).digest();
-  return h1.some((sig) => {
-    const got = Buffer.from(sig, "hex");
-    return got.length === want.length && timingSafeEqual(got, want);
-  });
+/**
+ * A teacher's licence (the shape computeLicence gives) from what UMS last said: `stored` is
+ * `{plan, features}` from /v1/me/entitlements, or null (never asked: Teacher Free).
+ */
+export function licenceFromUms(stored, schoolName = null) {
+  const f = stored?.features && typeof stored.features === "object" ? stored.features : {};
+  const p = stored?.plan ?? null;
+  const limits = {
+    classes: !("max_classes" in f) ? 1 : f.max_classes === null ? null : Number(f.max_classes) || 1,
+    perSchool: f.max_classes_scope === "school",
+    pupilsPerClass: Number(f.max_pupils_per_class) || 30,
+    liveGames: f.live_games !== false,
+    history: f.pupil_history === true,
+    homework: f.homework === true,
+    schoolResults: f.shared_results === true,
+    analysis: f.results_by_material === true,
+    schoolCode: f.school_code === true,
+  };
+  const plan = limits.perSchool || limits.schoolResults || limits.analysis ? "school" : limits.history || limits.homework ? "teacher" : "free";
+  return {
+    active: plan !== "free",
+    plan,
+    source: plan,
+    until: null,
+    renews: false,
+    trial: plan !== "free" && Boolean(p?.is_trial),
+    limits,
+    endedAt: null,
+    school: plan === "school" ? { name: schoolName || "Your school" } : null,
+    /** Where UMS says the plan comes from: "group", "personal" or "school_licence". */
+    ums: p ? { planCode: p.plan_code ?? null, planName: p.plan_name ?? null, source: p.source ?? null } : null,
+  };
 }
 
-/** `cfg`: { environment: "sandbox"|"production", clientToken, apiKey, webhookSecret, prices: {teacher, school}, labels: {teacher, school} }. */
-export function createBilling(db, h, accounts, cfg) {
+class UmsError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.umsStatus = status;
+    this.code = code;
+  }
+}
+
+/** `h`: send, readBody, now, fetchImpl, provider, limited. `umsOrigin`: UMS's base URL (null when not UMS). `getAccounts`: () => accounts. */
+export function createBilling(db, h, umsOrigin, getAccounts) {
+  const enabled = h.provider === "ums" && Boolean(umsOrigin);
   const q = {
-    sub: db.prepare("SELECT * FROM subscriptions WHERE id = ?"),
-    insertSub: db.prepare(
-      `INSERT INTO subscriptions (id, provider, plan, teacher_id, school_id, customer_id, status, paid_until, cancel_at, event_at, created_at, updated_at)
-       VALUES (:id, 'paddle', :plan, :teacherId, :schoolId, :customerId, :status, :paidUntil, :cancelAt, :eventAt, :now, :now)`,
-    ),
-    updateSub: db.prepare(
-      `UPDATE subscriptions SET status = :status, paid_until = coalesce(:paidUntil, paid_until), cancel_at = :cancelAt,
-              customer_id = coalesce(:customerId, customer_id), event_at = :eventAt, updated_at = :now WHERE id = :id`,
-    ),
-    teacher: db.prepare("SELECT * FROM teachers WHERE id = ?"),
-    insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at) VALUES (?, ?, ?, ?, ?)"),
-    setSchool: db.prepare("UPDATE teachers SET school_id = ? WHERE id = ?"),
-    clearPending: db.prepare("UPDATE teachers SET pending_school_name = NULL WHERE id = ?"),
-    trialSchool: db.prepare(
-      `SELECT s.* FROM schools s JOIN subscriptions b ON b.school_id = s.id AND b.provider = 'trial'
-       WHERE s.owner_id = ? ORDER BY s.created_at DESC LIMIT 1`,
-    ),
-    renameSchool: db.prepare("UPDATE schools SET name = ? WHERE id = ?"),
-    event: db.prepare("SELECT 1 FROM billing_events WHERE id = ?"),
-    insertEvent: db.prepare("INSERT INTO billing_events (id, type, received_at, body) VALUES (?, ?, ?, ?)"),
-    subsOf: db.prepare(
-      `SELECT * FROM subscriptions WHERE provider = 'paddle' AND customer_id IS NOT NULL
-         AND (teacher_id = ? OR school_id IN (SELECT id FROM schools WHERE owner_id = ?)) ORDER BY updated_at DESC`,
-    ),
+    byId: db.prepare("SELECT * FROM teachers WHERE id = ?"),
+    savePlan: db.prepare("UPDATE teachers SET ums_plan = ?, ums_plan_ent = ?, ums_plan_at = ?, school_id = ? WHERE id = ?"),
+    trialUsed: db.prepare("UPDATE teachers SET ums_teacher_trial_used = 1 WHERE id = ?"),
+    schoolOf: db.prepare("SELECT * FROM schools WHERE ums_group_id = ?"),
+    insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at, ums_group_id) VALUES (?, ?, ?, NULL, ?, ?)"),
   };
-  const enabled = Boolean(cfg.clientToken && cfg.webhookSecret && cfg.prices.teacher);
-  const apiBase = cfg.environment === "production" ? "https://api.paddle.com" : "https://sandbox-api.paddle.com";
   const nowIso = () => h.now().toISOString();
 
-  function publicConfig() {
-    return {
-      enabled,
-      environment: cfg.environment,
-      clientToken: enabled ? cfg.clientToken : "",
-      plans: {
-        teacher: enabled ? { label: cfg.labels.teacher } : null,
-        school: enabled && cfg.prices.school ? { label: cfg.labels.school } : null,
-      },
-    };
+  async function ums(path, token, { method = "GET", body } = {}) {
+    let r;
+    try {
+      r = await h.fetchImpl(`${umsOrigin}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (e) {
+      throw new UmsError(0, "unreachable", e instanceof Error ? e.message : String(e));
+    }
+    const json = await r.json().catch(() => null);
+    if (!r.ok) throw new UmsError(r.status, json?.error ?? "error", json?.message ?? `UMS ${r.status}`);
+    return json;
   }
 
-  /** Applies one subscription.* event. Older events than the one already applied are ignored. */
-  function applySubscription(data, occurredAt) {
-    const custom = data.custom_data && typeof data.custom_data === "object" ? data.custom_data : {};
-    const priceIds = (data.items ?? []).map((i) => i?.price?.id).filter(Boolean);
-    const plan = priceIds.includes(cfg.prices.school) ? "school" : priceIds.includes(cfg.prices.teacher) ? "teacher" : custom.plan === "school" ? "school" : "teacher";
-    const paidUntil = data.current_billing_period?.ends_at ? new Date(data.current_billing_period.ends_at).toISOString() : null;
-    const scheduledCancel = data.scheduled_change?.action === "cancel" ? data.scheduled_change.effective_at : null;
-    const cancelAt = data.canceled_at ?? data.paused_at ?? scheduledCancel ?? null;
-    const row = {
-      id: data.id,
-      plan,
-      status: String(data.status ?? "active"),
-      paidUntil,
-      cancelAt: cancelAt ? new Date(cancelAt).toISOString() : null,
-      customerId: data.customer_id ?? null,
-      eventAt: occurredAt,
-      now: nowIso(),
-    };
-    const old = q.sub.get(data.id);
-    if (old) {
-      if (old.event_at > occurredAt) return "older";
-      const { plan: _plan, ...update } = row;
-      q.updateSub.run(update);
-      return "updated";
+  /** The school (a row in schools) for a UMS group, made the first time a licence there is seen. */
+  async function schoolFor(groupId, token) {
+    const had = q.schoolOf.get(groupId);
+    if (had) return had.id;
+    let name = "Your school";
+    try {
+      const p = await ums("/v1/me/person", token);
+      if (typeof p?.group_name === "string" && p.group_name.trim()) name = p.group_name.trim().slice(0, 100);
+    } catch {
+      /* a name isn't worth failing for */
     }
-    const teacher = typeof custom.teacher_id === "string" ? q.teacher.get(custom.teacher_id) : null;
-    let schoolId = null;
-    if (plan === "school") {
-      // The name the buyer typed is kept here (pending_school_name), not sent to Paddle.
-      const typed = teacher?.pending_school_name || (typeof custom.school_name === "string" ? custom.school_name : "");
-      const name = typed.trim().slice(0, 100) || "Your school";
-      // After a free trial the buyer's trial school carries on, with its classes, colleagues and code.
-      const trialSchool = teacher ? q.trialSchool.get(teacher.id) : null;
-      if (trialSchool) {
-        schoolId = trialSchool.id;
-        if (typed.trim()) q.renameSchool.run(name, schoolId);
-      } else schoolId = randomUUID();
-      for (let tries = 0; !trialSchool; tries++) {
-        try {
-          q.insertSchool.run(schoolId, name, randomCode(6), teacher?.id ?? null, nowIso());
-          break;
-        } catch (e) {
-          if (!/UNIQUE/.test(String(e)) || tries > 10) throw e;
-        }
+    const id = randomUUID();
+    for (let tries = 0; ; tries++) {
+      try {
+        q.insertSchool.run(id, name, randomCode(6), nowIso(), groupId);
+        return id;
+      } catch (e) {
+        if (q.schoolOf.get(groupId)) return q.schoolOf.get(groupId).id; // made by a request at the same moment
+        if (!/UNIQUE/.test(String(e)) || tries > 10) throw e;
       }
-      if (teacher) q.setSchool.run(schoolId, teacher.id);
-      if (teacher) q.clearPending.run(teacher.id);
     }
-    q.insertSub.run({ ...row, teacherId: plan === "teacher" ? (teacher?.id ?? null) : null, schoolId });
-    if (!teacher) console.error(`[billing] subscription ${data.id} has no known teacher_id in custom_data; link it by hand`);
-    return "created";
+  }
+
+  /**
+   * Asks UMS for the teacher's plan when what we have is old (or `force`), and keeps it on their
+   * row. `u` is the signed-in UMS user: { token, ent, grp }. Returns the row as it now is. If UMS
+   * can't be reached the last answer stands.
+   */
+  async function refresh(row, u, { force = false } = {}) {
+    if (!enabled || !u?.token) return row;
+    const ent = u.ent == null ? "" : String(u.ent);
+    const age = row.ums_plan_at ? h.now().getTime() - Date.parse(row.ums_plan_at) : Infinity;
+    if (!force && row.ums_plan && row.ums_plan_ent === ent && age < ENT_MAX_AGE_MS) return row;
+    let e;
+    try {
+      e = await ums(`/v1/me/entitlements?app=${UMS_APP}`, u.token);
+    } catch (err) {
+      console.error(`[billing] UMS entitlements for teacher ${row.id}: ${err.umsStatus ?? ""} ${err.code ?? err.message}`);
+      return row;
+    }
+    const stored = { plan: e?.plan ?? null, features: e?.features && typeof e.features === "object" ? e.features : {} };
+    const perSchool = licenceFromUms(stored).plan === "school";
+    const schoolId = perSchool && u.grp ? await schoolFor(u.grp, u.token) : null;
+    q.savePlan.run(JSON.stringify(stored), ent, nowIso(), schoolId, row.id);
+    return q.byId.get(row.id);
+  }
+
+  const MESSAGES = {
+    trial_used: "You've already had the free trial, so buy the plan instead.",
+    covered_by_school_licence: "Your school's licence already covers you.",
+    trial_active: "The free trial is already running.",
+    already_paid: "This is already paid for.",
+    billing_not_configured: "Paying online isn't set up yet.",
+    trials_off: "Free trials aren't offered just now.",
+    forbidden: "Only your school's admin can do that. Ask them.",
+  };
+  const fromUms = (send, res, e) => {
+    if (!(e instanceof UmsError)) throw e;
+    if (!e.umsStatus || e.umsStatus >= 500) {
+      console.error(`[billing] UMS: ${e.umsStatus} ${e.code} ${e.message}`);
+      return send(res, 502, { error: "Couldn't reach the school account service just now. Try again in a minute.", code: "unreachable" });
+    }
+    return send(res, e.umsStatus === 401 ? 401 : e.umsStatus, { error: MESSAGES[e.code] ?? e.message, code: e.code });
+  };
+
+  async function signedIn(req) {
+    const t = await getAccounts().requireTeacher(req);
+    if (!t.ums?.token) throw Object.assign(new Error("Sign in with your school account."), { status: 401 });
+    return t;
+  }
+
+  async function status(t) {
+    const row = await refresh(t.row, t.ums, { force: true });
+    const accounts = getAccounts();
+    const licence = accounts.licenceOf(row);
+    let school = null;
+    if (t.ums.grp) {
+      try {
+        const s = await ums(`/v1/groups/${encodeURIComponent(t.ums.grp)}/subscription?app=${UMS_APP}`, t.ums.token);
+        const sub = s?.subscription ?? null;
+        school = {
+          canManage: Boolean(s?.can_manage_billing),
+          trialUsed: Boolean(s?.trial?.used),
+          planCode: sub?.plan_code ?? null,
+          trial: Boolean(sub?.is_trial),
+          trialDaysLeft: sub?.trial_days_left ?? null,
+          endsAt: sub?.ends_at ?? null,
+        };
+      } catch (e) {
+        if (!(e instanceof UmsError)) throw e;
+        console.error(`[billing] UMS group subscription: ${e.umsStatus} ${e.code}`);
+      }
+    }
+    return {
+      enabled: true,
+      licence,
+      teacher: {
+        coveredBySchool: licence.ums?.source === "school_licence",
+        trialUsed: Boolean(row.ums_teacher_trial_used),
+        planCode: licence.ums?.source === "personal" ? licence.ums.planCode : null,
+        trial: licence.ums?.source === "personal" && licence.trial,
+      },
+      school,
+    };
   }
 
   async function handle(req, res, path) {
     const { send, readBody } = h;
+    if (!path.startsWith("/api/billing/")) return null;
+    if (!enabled) {
+      if (path === "/api/billing/status" && req.method === "GET") return send(res, 200, { enabled: false });
+      return send(res, 404, { error: "Plans are bought with a school account. Sign in with your school account to start a trial or buy." });
+    }
 
-    if (path === "/api/billing/config" && req.method === "GET") return send(res, 200, publicConfig());
+    if (path === "/api/billing/status" && req.method === "GET") {
+      const t = await signedIn(req);
+      return send(res, 200, await status(t));
+    }
 
-    if (path === "/api/billing/checkout" && req.method === "POST") {
-      const t = await accounts.requireTeacher(req);
-      if (!enabled) return send(res, 503, { error: "Paying online isn't set up yet." });
+    if ((path === "/api/billing/trial" || path === "/api/billing/checkout") && req.method === "POST") {
+      const t = await signedIn(req);
+      if (h.limited(`billing:${t.row.id}`, 20)) return send(res, 429, { error: "Too many tries. Try again later." });
       const body = await readBody(req);
-      const plan = body?.plan === "school" ? "school" : "teacher";
-      const priceId = cfg.prices[plan];
-      if (!priceId) return send(res, 400, { error: "That licence isn't on sale." });
-      if (plan === "school") {
-        const schoolName = typeof body?.schoolName === "string" ? body.schoolName.replace(/\s+/g, " ").trim().slice(0, 100) : "";
-        if (!schoolName) return send(res, 400, { error: "Type your school's name." });
-        const l = accounts.licenceOf(t.row);
-        // The teacher who started a school's free trial can buy the licence for it; anyone else in a licence can't.
-        if (t.row.school_id && l.plan === "school" && !(l.trial && q.trialSchool.get(t.row.id)?.id === t.row.school_id)) {
-          return send(res, 409, { error: "You're already in a school licence." });
-        }
-        accounts.setPendingSchoolName(t.row.id, schoolName);
-      }
-      return send(res, 200, {
-        priceId,
-        // Under UMS no user data from here goes to Paddle (outside KSA): the payer types it into Paddle themselves.
-        email: h.provider === "ums" ? null : (t.row.email ?? null),
-        customData: { teacher_id: t.row.id, plan },
-      });
-    }
-
-    if (path === "/api/billing/portal" && req.method === "POST") {
-      const t = await accounts.requireTeacher(req);
-      if (!cfg.apiKey) return send(res, 503, { error: "Managing a subscription online isn't set up yet. Use the link in your Paddle receipt email." });
-      const subs = q.subsOf.all(t.row.id, t.row.id);
-      if (!subs.length) return send(res, 404, { error: "You don't have a subscription to manage." });
-      const r = await h.fetchImpl(`${apiBase}/customers/${encodeURIComponent(subs[0].customer_id)}/portal-sessions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription_ids: subs.filter((s) => s.customer_id === subs[0].customer_id).map((s) => s.id) }),
-      });
-      const json = await r.json().catch(() => ({}));
-      const url = json?.data?.urls?.general?.overview;
-      if (!r.ok || typeof url !== "string") {
-        console.error(`[billing] portal session failed: ${r.status} ${JSON.stringify(json?.error ?? json).slice(0, 300)}`);
-        return send(res, 502, { error: "Couldn't open Paddle just now. Try again, or use the link in your receipt email." });
-      }
-      return send(res, 200, { url });
-    }
-
-    if (path === "/api/billing/paddle" && req.method === "POST") {
-      const raw = await h.readRaw(req, MAX_WEBHOOK_BODY);
-      if (!verifyPaddleSignature(req.headers["paddle-signature"], raw, cfg.webhookSecret, h.now().getTime())) {
-        return send(res, 401, { error: "Bad signature." });
-      }
-      let event;
+      const plan = body?.plan === "school" ? "school" : body?.plan === "teacher" ? "teacher" : null;
+      if (!plan) return send(res, 400, { error: "Choose the teacher plan or the school licence." });
+      const what = path.endsWith("/trial") ? "trial" : "checkout";
+      const target = plan === "teacher" ? `/v1/me/${what}` : `/v1/groups/${encodeURIComponent(t.ums.grp ?? "")}/${what}`;
+      if (plan === "school" && !t.ums.grp) return send(res, 400, { error: "Sign in with your school account first." });
       try {
-        event = JSON.parse(raw.toString("utf8"));
-      } catch {
-        return send(res, 400, { error: "Expected JSON." });
-      }
-      const id = String(event?.notification_id ?? event?.event_id ?? "");
-      const type = String(event?.event_type ?? "");
-      if (!id || !type) return send(res, 400, { error: "Not a Paddle event." });
-      if (q.event.get(id)) return send(res, 200, { ok: true, duplicate: true });
-      let result = "ignored";
-      db.exec("BEGIN");
-      try {
-        if (type.startsWith("subscription.") && typeof event.data?.id === "string") {
-          result = applySubscription(event.data, new Date(event.occurred_at ?? nowIso()).toISOString());
+        const r = await ums(target, t.ums.token, { method: "POST", body: { plan_code: PLAN_CODES[plan] } });
+        if (what === "checkout") {
+          const url = typeof r?.checkout_url === "string" && /^https:\/\//.test(r.checkout_url) ? r.checkout_url : null;
+          if (!url) return send(res, 502, { error: "Couldn't open the checkout just now. Try again in a minute." });
+          return send(res, 200, { url });
         }
-        q.insertEvent.run(id, type, nowIso(), raw.toString("utf8").slice(0, 100_000));
-        db.exec("COMMIT");
+        return send(res, 200, await status(t));
       } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
+        if (e instanceof UmsError && e.code === "trial_used" && plan === "teacher") q.trialUsed.run(t.row.id);
+        return fromUms(send, res, e);
       }
-      return send(res, 200, { ok: true, result });
     }
-
-    return null;
+    return send(res, 404, { error: "Not found." });
   }
 
-  return { handle, publicConfig, enabled };
+  return { enabled, refresh, handle };
 }

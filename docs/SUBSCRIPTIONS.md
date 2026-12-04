@@ -1,17 +1,69 @@
 # Teacher accounts, plans and paying
 
 Pupils always play free, signed in or as guests. **Teachers** are on a plan (04-12-2026). The
-pricing page is `/pricing` (`src/app/Pricing.tsx`).
+pricing page is `/pricing` (`src/app/Pricing.tsx`), with a page per plan (`src/app/PlanPages.tsx`).
 
-| Plan | Price | Classes | Pupils per class | What else | How a teacher gets it |
+**Plans, their 7-day free trials and paying belong to UMS** (https://ums.mr-salih.org; its design
+is `LeroySalih/dino-ums`, `docs/design/07-billing.md`). This app never calls Paddle and holds no
+Paddle settings: UMS owns the catalog, the trials, the checkout and Paddle's webhooks. Annual
+prices in GBP; tax is added on top at checkout.
+
+| Plan | UMS plan code | Price | Classes | What else | Who gets it |
 | --- | --- | --- | --- | --- | --- |
-| Free | £0 | 1 | 30 | Live class games with their leaderboards; the class's pupils by name. **No pupil history.** | Every teacher, from their first sign-in, for good. No card. |
-| Teacher plan | £20 a year | up to 5 | 30 | Everything in free, plus **pupil history** (each pupil's games and totals, every game, the spreadsheet download) and **homework** with due dates and completion lists ([HOMEWORK.md](HOMEWORK.md)). | Their own yearly subscription through Paddle, or a licence code from the admin. |
-| School licence | £100 a year | 20 **across the school** | 30 | Everything in the teacher plan, plus **shared results** (every teacher in the licence sees every class, read-only) and **results by material type** (each class and the whole school). | A teacher buys it through Paddle for the school and shares its school code (`SCH-K7QM2X`); or, for a school paying by invoice, the admin makes it and sends the code. Each teacher enters the code in *Your account*. |
+| Teacher Free | `free` | £0 | 1 of 30 pupils | Live class games with their leaderboards; the class's pupils by name. **No pupil history.** | Every group starts on it |
+| Teacher Paid | `materials-shop-teacher-paid` | £20 a year + tax | up to 5 of 30 | **Pupil history** (each pupil's games and totals, every game, the spreadsheet download) and **homework** ([HOMEWORK.md](HOMEWORK.md)) | A teacher, for themselves |
+| School Licence | `materials-shop-school` | £100 a year + tax | 20 **across the school** of 30 | Everything in Teacher Paid, **shared results** (every teacher in the school sees every class, read-only) and **results by material type** | A school's admin, for the whole school (its UMS group) |
 
-Quick class games are in every plan. The limits and features live in `PLANS`
-(`server/accounts.mjs`: `classes`, `perSchool`, `pupilsPerClass`, `history`, `schoolResults`,
-`analysis`, `homework`); the pricing page says the same.
+## Plans from UMS (AUTH_PROVIDER=ums)
+
+`server/billing.mjs` asks UMS, with the teacher's own UMS context token, and never trusts a plan
+the browser sends.
+
+- `GET /v1/me/entitlements?app=material-shop` says what the person gets, wherever it comes from
+  (`plan.source`: `group`, `personal` or `school_licence`) and its `features`, which every check
+  uses: `max_classes`, `max_classes_scope` (`"school"`: counted across the school),
+  `max_pupils_per_class`, `live_games`, `pupil_history`, `homework`, `shared_results`,
+  `results_by_material`, `school_code`. `licenceFromUms` turns them into the licence the rest of
+  the app reads (`limits.classes`, `perSchool`, `pupilsPerClass`, `liveGames`, `history`,
+  `homework`, `schoolResults`, `analysis`, `schoolCode`). The plan is never worked out from prices.
+- The answer is kept on the teacher's row (`teachers.ums_plan`, migration 10) and asked again when
+  the context token's `ent` claim changes (UMS changes it with the plan), after 10 minutes, and
+  whenever the teacher opens the plans (`/api/billing/status`). A class's pupils are counted
+  against the teacher's last answer while the teacher isn't signed in. If UMS can't be reached
+  the last answer stands.
+- **A school** is the teacher's UMS group (the token's `grp`): a `schools` row with
+  `ums_group_id`, named from UMS, made the first time a school-wide plan is seen there. Teachers in
+  the same group share its classes, results and the 20-class limit. School codes are not used.
+- `GET /v1/groups/{grp}/subscription?app=material-shop` gives the group's plan, `is_trial`,
+  `trial_days_left`, `can_manage_billing` and `trial.used`, which choose the School Licence buttons.
+- **Trials**: Teacher Paid, `POST /v1/me/trial` `{plan_code: "materials-shop-teacher-paid"}`;
+  School Licence, `POST /v1/groups/{grp}/trial` `{plan_code: "materials-shop-school"}`, shown only
+  when `can_manage_billing`, else *Ask your school admin*. 409 `trial_used`: the buy button shows
+  instead (and for Teacher Paid, `teachers.ums_teacher_trial_used` remembers it).
+- **Buying**: `POST /v1/me/checkout` or `/v1/groups/{grp}/checkout` with the same body returns a
+  `checkout_url`, UMS's own page that opens Paddle's checkout; the browser goes there. 409
+  `covered_by_school_licence`: *Covered by your school*. After paying, UMS updates the plan within
+  a minute; coming back, the page reads the plan again every 10 seconds for two minutes.
+- **Cancelling, invoices, a new card**: the link in Paddle's receipt email (UMS has no customer
+  portal link yet).
+- Licence codes and the admin's school licences are off (410), so a plan can't come from here.
+
+| Request | Does |
+| --- | --- |
+| `GET /api/billing/status` | the teacher's plan from UMS (asked afresh), and `teacher` (`coveredBySchool`, `trialUsed`, `planCode`, `trial`) and `school` (`canManage`, `trialUsed`, `planCode`, `trial`, `trialDaysLeft`, `endsAt`) for the buttons; `{enabled: false}` without UMS |
+| `POST /api/billing/trial` `{plan: "teacher" \| "school"}` | starts the trial in UMS; returns the new status. Errors carry UMS's `code` |
+| `POST /api/billing/checkout` `{plan}` | `{url}`: UMS's checkout page |
+
+**To set in UMS** (not here): the `material-shop` app in `UMS_APPS` (it is the Keycloak client and
+the context token's audience); the two plans and their features (they exist: `list_plans`); the
+Paddle prices linked to them (`scripts/paddle-catalog.js --map`), with no trial on any price;
+Paddle's default payment link set to UMS's `/billing/checkout`; and the webhook to UMS.
+
+## The rules every plan shares
+
+Quick class games are in every plan. Without UMS (AUTH_PROVIDER=legacy) the plans are `PLANS` in
+`server/accounts.mjs`, given only by licence codes and the admin's school licences; nothing can
+be bought.
 
 - **More classes than the plan allows** can't be made (402, "Your free plan has 1 class…"; on a
   school licence, "covers 20 classes across the school"). On a school licence the school's oldest
@@ -19,22 +71,12 @@ Quick class games are in every plan. The limits and features live in `PLANS`
 - **Pupil history on the free plan**: `GET /api/classes/<id>` lists the pupils without their
   totals, and the games lists answer 402. Games are still recorded, so they show on upgrading.
 - **A full class** (30 pupils) refuses new pupils ("This class is full (30 pupils)").
-- **When a licence ends** the teacher goes back to the free plan. Nothing is deleted: every class
-  and result is kept, and pupil history shows again on upgrading. Their oldest classes, as many as the plan allows, carry on; the
-  others are *paused*: no one new can join, games aren't recorded, and they can't have live games
-  or be changed. Deleting a class lets the next one carry on; renewing un-pauses them all.
-- **7-day free trials** (04-12-2026) of the teacher plan and of the school licence, started in
-  *Your account* (`POST /api/teacher/trial`). No card, and nothing in Paddle: the trial is a
-  `subscriptions` row with `provider = 'trial'`, `status = 'trial'`, `paid_until` 7 days on
-  (`TRIAL_DAYS`), with no grace days and no renewal. Each teacher can try each plan once, ever:
-  the teacher plan only from the free plan and only if they never had a teacher subscription;
-  the school licence only if they aren't in a live one and never had one (`trialsOf`, shown as
-  `me.trials`). A school trial makes a school with the name they type, them as its owner, and a
-  school code their colleagues can join. `licence.trial` is true while a trial is the live
-  licence. When it ends they go back to the free plan as above. Buying the school licence during
-  or after the trial (`checkout` allows its owner) reuses the trial school, so its classes,
-  colleagues and code carry on; buying starts the paid year that day. The old 30-day trial from
-  first sign-in is gone (`teachers.trial_ends_at` is unused).
+- **Live games** need `live_games` (every plan has it today).
+- **When a plan ends** (a trial that isn't bought, a cancelled plan) the teacher is back on
+  Teacher Free. Nothing is deleted: every class and result is kept, and pupil history shows again
+  on upgrading. Their oldest classes, as many as the plan allows, carry on; the others are
+  *paused*: no one new can join, games aren't recorded, and they can't have live games or be
+  changed. Deleting a class lets the next one carry on; upgrading un-pauses them all.
 
 ## Signing in
 
@@ -45,7 +87,10 @@ Quick class games are in every plan. The limits and features live in `PLANS`
 - **Forgot password**: an emailed link that works once, for 60 minutes. It needs the SMTP
   settings; without them no email is sent. The reply never says whether an address has an account.
 
-## The admin (licence codes and school licences)
+## The admin (licence codes and school licences): AUTH_PROVIDER=legacy only
+
+Under UMS these are off (410): a plan comes only from UMS. The admin gives a school a plan (one
+paying by invoice, say) in UMS, with its admin tool `set_group_plan`. Without UMS:
 
 Anyone whose email is in `ADMIN_EMAILS`, or who signs in with DINO as an `admin`, sees
 **Licence codes (admin)** in the teacher area. There you can:
@@ -67,111 +112,44 @@ Anyone whose email is in `ADMIN_EMAILS`, or who signs in with DINO as an `admin`
 - see every teacher and their licence.
 
 - **School licences** (tab *School licences*): for a school paying by invoice, once it has paid
-  (an invoice from the Paddle dashboard, or however you bill it), make its licence: the school's
+  (however you bill it), make its licence: the school's
   name and the end date. You get its school code (`SCH-…`) to send to the school. Change the end date
   there when the school renews. The list shows each school, its code, end date and teachers.
 
-**Money off** (e.g. 50% off the first year) is not a code here: make a discount in the Paddle
-dashboard (*Catalog → Discounts*: amount, usage limit, expiry, restrict it to the teacher price,
-recurring for a number of renewals) and tick *enabled for checkout*. Teachers type it under *Add
-discount* in Paddle's checkout (`showAddDiscounts` is on in `src/teacher/paddle.ts`).
-
 Schools that want to pay by invoice use *Email us* on the pricing page, an email to `QUOTE_EMAIL`
-(set it in `.env`; without it the link isn't shown). Schools paying by card buy the licence
-themselves in *Your account*.
-
-## Setting up Paddle
-
-Paddle is the *merchant of record*: it takes the payment, charges the right VAT or sales tax,
-sends receipts and invoices, and pays you out. Start in Paddle's **sandbox** (no real money), then
-repeat the steps in the live account.
-
-1. **Accounts.** Sign up at [sandbox-login.paddle.com](https://sandbox-login.paddle.com/signup)
-   for testing, and at [paddle.com](https://www.paddle.com) for the live account (Paddle checks
-   your business and website before you can take real payments).
-2. **Products and prices** (*Catalog → Products*): make *Materials Shop teacher plan* with a
-   recurring price of £20.00 GBP every 1 year, and *Materials Shop school licence* with a
-   recurring price of £100.00 GBP every 1 year. **Don't add a trial period to either price**: the
-   7-day free trial is the site's own, with no card, and a Paddle trial on the price would give a
-   second one. Choose whether the prices include tax. Copy each
-   price's id (`pri_…`). If you made £10 or £30 prices before, archive them and use the new ids.
-   Without a school price, schools can't buy online (the admin still makes invoice licences).
-3. **Website** (*Checkout → Checkout settings*): set the default payment link to
-   `https://materials.mr-salih.org/`. In the live account, add the domain under *Website approval*.
-4. **Keys** (*Developer tools → Authentication*): make a **client-side token** (`test_…` in the
-   sandbox, `live_…` in the live account) and an **API key** with permission to create customer
-   portal sessions (it lets teachers manage their subscription, card and invoices).
-5. **Webhook** (*Developer tools → Notifications → New destination*): URL
-   `https://materials.mr-salih.org/api/billing/paddle`, type webhook, events
-   `subscription.created`, `subscription.updated`, `subscription.activated`,
-   `subscription.canceled`, `subscription.past_due`, `subscription.paused`,
-   `subscription.resumed`. Copy its **secret key** (`pdl_ntfset_…`).
-6. **On the server**, in `.env`:
-
-   ```bash
-   APP_ORIGIN=https://materials.mr-salih.org
-   ADMIN_EMAILS=you@example.org          # optional if you're a DINO admin
-   PADDLE_ENV=sandbox                     # "production" with the live account's values
-   PADDLE_CLIENT_TOKEN=test_…
-   PADDLE_API_KEY=pdl_sdbx_apikey_…
-   PADDLE_WEBHOOK_SECRET=pdl_ntfset_…
-   PADDLE_PRICE_TEACHER=pri_…             # the £20 a year price
-   PADDLE_PRICE_SCHOOL=pri_…              # the £100 a year school licence
-   QUOTE_EMAIL=you@example.org            # where schools paying by invoice write
-   SMTP_USER=you@gmail.com                # for password-reset emails, as in DINO
-   SMTP_PASSWORD=your app password
-   ```
-
-   then `git pull && docker compose up -d --build`. The API's log line says
-   `Paddle sandbox` (or `production`) when paying is on.
-7. **Try it**: sign up as a teacher, open *Your account and licence*, press *Subscribe*, and pay
-   with Paddle's test card `4242 4242 4242 4242`, any future expiry date, CVC `100`. The licence
-   shows within a few seconds. In the sandbox you can cancel in *Manage subscription*.
-
-Until steps 1 to 6 are done, *Subscribe* says paying online isn't set up, and everything else
-(the free plan, codes, school licences, classes) works.
+(set it in `.env`; without it the link isn't shown).
 
 ## How it works
 
-- `server/accounts.mjs`: teachers, sign-in tokens, password reset, licence codes, school
-  licences, the plans (`PLANS`), the licence rule (`computeLicence`) and which classes a plan
-  covers (`activeClassIds`).
-- `server/billing.mjs`: `/api/billing/checkout` gives Paddle.js the price and the teacher's id
-  (`custom_data.teacher_id`); Paddle's signed webhook (`Paddle-Signature`, HMAC-SHA256, 5-minute
-  window) records the subscription. Each notification is stored once in `billing_events`; an
-  event older than the one already applied is ignored. A subscription counts until the end of its
-  paid period, plus 3 days while a renewal comes through; a cancelled one ends when Paddle says.
-  A school checkout (`plan: "school"`) needs the school's name, which is kept here
-  (`teachers.pending_school_name`) and not sent to Paddle; it is refused (409) for a teacher
-  already in a live school licence. The webhook makes the school with that name and the buyer as
-  its owner (they see the school code and can remove teachers).
-- `src/teacher/`: the teacher screens; `paddle.ts` loads Paddle.js from Paddle only when a
-  teacher presses Subscribe.
+- `server/billing.mjs`: plans, trials and checkout through UMS (above).
+- `server/accounts.mjs`: teachers, sign-in tokens, password reset, licence codes and school
+  licences (legacy), the plans (`PLANS`), the licence rule (`licenceOf`: UMS's answer under UMS,
+  else `computeLicence`) and which classes a plan covers (`activeClassIds`).
+- `src/teacher/PlanActions.tsx`: the trial and buy buttons on the pricing page, the plan pages
+  and *Your account*. The static pages show the signed-out links; the buttons come once the app
+  has loaded.
+- The old Paddle tables (`subscriptions`, `billing_events`) are kept but no longer written, except
+  the admin's school licences (legacy).
 
 | Request | Who | Does |
 | --- | --- | --- |
-| `POST /api/teacher/signup` `{email, password, name}` | anyone | makes an account, on the free plan |
-| `POST /api/teacher/signin` `{email, password}` | anyone | returns a sign-in token (`ms_…`) |
-| `POST /api/teacher/forgot` `{email}`, `POST /api/teacher/reset` `{token, password}` | anyone | password reset |
+| `POST /api/teacher/signup` `{email, password, name}` | anyone (legacy) | makes an account, on the free plan |
+| `POST /api/teacher/signin` `{email, password}` | anyone (legacy) | returns a sign-in token (`ms_…`) |
+| `POST /api/teacher/forgot` `{email}`, `POST /api/teacher/reset` `{token, password}` | anyone (legacy) | password reset |
 | `GET /api/teacher/me` | teacher | the teacher, their licence and school |
-| `POST /api/teacher/redeem` `{code}` | teacher | uses a licence code or offer code |
-| `POST /api/teacher/school` `{code}` or `{leave: true}` | teacher | joins or leaves a school licence |
-| `POST /api/teacher/trial` `{plan: "teacher"}` or `{plan: "school", schoolName}` | teacher | starts a 7-day free trial (409 if they've had it) |
-| `GET /api/billing/config` | anyone | whether paying is on, and the prices |
-| `POST /api/billing/checkout` `{plan: "teacher"}` or `{plan: "school", schoolName}` | teacher | what the checkout needs |
-| `POST /api/billing/portal` | teacher who pays | a link to Paddle's subscription page |
-| `POST /api/billing/paddle` | Paddle | the webhook |
-| `GET/POST /api/admin/codes` (`{count, days or months, uses, note, redeemBy, code?}`), `POST /api/admin/codes/<id>/revoke`, `GET /api/admin/teachers` | admin | licence and offer codes and teachers |
-| `GET /api/admin/schools`, `POST /api/admin/schools` `{name, until}` or `{id, until}` | admin | school licences paid by invoice: make one, or change its end date |
+| `POST /api/teacher/redeem` `{code}` | teacher (legacy) | uses a licence code or offer code |
+| `POST /api/teacher/school` `{code}` or `{leave: true}` | teacher (legacy) | joins or leaves a school licence |
+| `/api/billing/…` | teacher (UMS) | see above |
+| `GET/POST /api/admin/codes` (`{count, days or months, uses, note, redeemBy, code?}`), `POST /api/admin/codes/<id>/revoke` | admin (legacy) | licence and offer codes |
+| `GET /api/admin/teachers` | admin | teachers and their plans |
+| `GET /api/admin/schools`, `POST /api/admin/schools` `{name, until}` or `{id, until}` | admin (legacy) | school licences paid by invoice |
 | `GET /api/school`, `GET /api/school/analysis`, `GET /api/classes/<id>/analysis` | teacher on a school licence | every class in the school; results by material type (docs/CLASSES.md) |
 
 Look at the data on the server:
 
 ```bash
-docker compose exec api node query.mjs "SELECT email, name, created_at, school_id FROM teachers ORDER BY created_at DESC LIMIT 20"
-docker compose exec api node query.mjs "SELECT id, plan, status, paid_until, cancel_at FROM subscriptions"
+docker compose exec api node query.mjs "SELECT name, created_at, school_id, ums_plan_at, json_extract(ums_plan, '$.plan.plan_code') AS plan FROM teachers ORDER BY created_at DESC LIMIT 20"
 ```
 
-A teacher who paid but whose licence doesn't show (for example the webhook wasn't set up yet):
-resend the notification from Paddle (*Developer tools → Notifications*, the event, *Replay*), or
-make them a code.
+A teacher whose plan doesn't show after paying: check the group's plan in UMS (`get_group`,
+`billing_events`); the teacher sees it at their next page load, or at once on the pricing page.

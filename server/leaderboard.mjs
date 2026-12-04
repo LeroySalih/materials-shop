@@ -264,6 +264,7 @@ export function createLeaderboard(db, h) {
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
       const live = body?.live === true;
+      if (live) h.accounts.requireLiveGames(t);
       let classId = null;
       if (body?.classId !== undefined && body?.classId !== null) {
         const c = typeof body.classId === "string" && UUID.test(body.classId) ? q.classOf.get(body.classId) : null;
@@ -405,6 +406,7 @@ export function createLeaderboard(db, h) {
       const t = await owner(req, s);
       if (!t) return send(res, 401, { error: "Only the teacher who started this class game can start it." });
       if (!s.live) return send(res, 400, { error: "This class game isn't a live game: pupils start when they're ready." });
+      h.accounts.requireLiveGames(t);
       if (s.class_id) h.accounts.requireActiveClass(t, s.class_id, "start live games");
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Start a new one." });
       q.setStarted.run(nowIso(), s.id);

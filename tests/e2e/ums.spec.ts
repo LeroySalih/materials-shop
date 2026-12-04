@@ -73,3 +73,69 @@ test("sign-out asks the server, then goes where it says (Keycloak's end_session)
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
 });
+
+// Plans, trials and paying come from UMS (server/billing.mjs), through the app's /api/billing.
+const FREE_LIMITS = { classes: 1, perSchool: false, pupilsPerClass: 30, liveGames: true, history: false, schoolResults: false, analysis: false, homework: false, schoolCode: false };
+const TEACHER_LIMITS = { ...FREE_LIMITS, classes: 5, history: true, homework: true };
+const licence = (plan: "free" | "teacher", trial = false) => ({
+  active: plan !== "free",
+  plan,
+  source: plan,
+  until: null,
+  renews: false,
+  trial,
+  limits: plan === "free" ? FREE_LIMITS : TEACHER_LIMITS,
+  endedAt: null,
+  school: null,
+  ums: { planCode: plan === "free" ? "free" : "materials-shop-teacher-paid", planName: null, source: plan === "free" ? "group" : "personal" },
+});
+const me = (l: unknown) => ({ id: "t1", name: "Noor Haddad", email: null, via: "ums", admin: false, createdAt: "2026-12-01T00:00:00Z", licence: l, school: null });
+const billing = (l: ReturnType<typeof licence>, school: Record<string, unknown>) => ({
+  enabled: true,
+  licence: l,
+  teacher: { coveredBySchool: false, trialUsed: false, planCode: l.plan === "teacher" ? "materials-shop-teacher-paid" : null, trial: l.trial },
+  school: { canManage: false, trialUsed: false, planCode: "free", trial: false, trialDaysLeft: null, endsAt: null, ...school },
+});
+
+test("the pricing page starts a teacher's free trial in UMS, then offers to buy; a teacher who isn't the school's admin is told to ask", async ({ page }) => {
+  await ums(page, signedIn("g-school"));
+  let l = licence("free");
+  await page.route("**/api/teacher/me", (r) => json(r, me(l)));
+  await page.route("**/api/billing/status", (r) => json(r, billing(l, {})));
+  let trialBody: unknown = null;
+  await page.route("**/api/billing/trial", (r) => {
+    trialBody = JSON.parse(r.request().postData() ?? "{}");
+    l = licence("teacher", true);
+    return json(r, billing(l, {}));
+  });
+  await page.route("**/api/billing/checkout", (r) => json(r, { url: "https://ums.example/billing/checkout?_ptxn=txn_1" }));
+  await page.route("https://ums.example/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Checkout</title><h1>Checkout</h1>" }));
+
+  await page.goto("/pricing");
+  await expect(page.getByText(/Prices exclude tax, which is added at checkout\. Payments are handled by Paddle, our merchant of record\. 7-day free trial, no card needed\. 14-day full refund\./).first()).toBeVisible();
+  await expect(page.getByText(/Ask your school admin/)).toBeVisible();
+  await noA11y(page);
+  await page.getByRole("button", { name: "Start the free trial of Teacher Paid" }).click();
+  await expect(page.getByText("Your free trial is on.")).toBeVisible();
+  expect(trialBody).toEqual({ plan: "teacher" });
+  await expect(page.getByRole("button", { name: "Start the free trial of Teacher Paid" })).toHaveCount(0);
+  await noA11y(page);
+  await page.getByRole("button", { name: "Buy now Teacher Paid" }).click();
+  await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
+});
+
+test("a school's admin sees the School Licence trial; a teacher covered by the school's licence is told so", async ({ page }) => {
+  await ums(page, signedIn("g-school"));
+  const l = licence("free");
+  await page.route("**/api/teacher/me", (r) => json(r, me(l)));
+  let status = billing(l, { canManage: true });
+  await page.route("**/api/billing/status", (r) => json(r, status));
+  await page.goto("/pricing/school-licence");
+  await expect(page.getByRole("button", { name: "Start the free trial of the School Licence" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Buy for your school the School Licence" })).toBeVisible();
+  await noA11y(page);
+
+  status = { ...billing(l, { canManage: false }), teacher: { coveredBySchool: true, trialUsed: false, planCode: null, trial: false } };
+  await page.goto("/pricing/teacher-paid");
+  await expect(page.getByText("Covered by your school")).toBeVisible();
+});

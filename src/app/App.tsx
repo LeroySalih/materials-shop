@@ -20,7 +20,7 @@ import { isAllowedCallbackUrl } from "./config";
 import { Flags } from "./Flags";
 import { Home } from "./Home";
 import { Landing } from "./Landing";
-import { Privacy, Refunds, Terms } from "./Legal";
+import { Contact, Privacy, Refunds, Terms } from "./Legal";
 import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
 import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
@@ -205,14 +205,17 @@ export function App() {
   }
   if (path === CALLBACK_PATH) return <Loading />; // DINO's sign-in coming back; useAuth moves on
   if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
-  if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} />);
+  const umsBilling = auth.config.authProvider === "ums";
+  if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} teacher={teacher} umsBilling={umsBilling} />);
   if (path === "/pricing/pupils") return withBar(<PupilsPlan />);
   if (path === "/pricing/teacher-free") return withBar(<TeacherFreePlan signedIn={Boolean(teacherName)} />);
-  if (path === "/pricing/teacher-paid") return withBar(<TeacherPaidPlan signedIn={Boolean(teacherName)} />);
-  if (path === "/pricing/school-licence") return withBar(<SchoolLicencePlan signedIn={Boolean(teacherName)} quoteEmail={auth.config.quoteEmail} />);
+  if (path === "/pricing/teacher-paid") return withBar(<TeacherPaidPlan signedIn={Boolean(teacherName)} teacher={teacher} umsBilling={umsBilling} />);
+  if (path === "/pricing/school-licence")
+    return withBar(<SchoolLicencePlan signedIn={Boolean(teacherName)} quoteEmail={auth.config.quoteEmail} teacher={teacher} umsBilling={umsBilling} />);
   if (path === "/terms") return withBar(<Terms />);
   if (path === "/privacy") return withBar(<Privacy />);
   if (path === "/refunds") return withBar(<Refunds />);
+  if (path === "/contact") return withBar(<Contact />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
   if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
   if (path === "/reset-password") return withBar(<ResetPassword token={resetToken} onDone={() => navigate("/signin")} />);
@@ -457,7 +460,9 @@ function Game({
         ? `This game counts towards your homework${homework.title ? `: ${homework.title}` : ""}.`
         : "You stopped before the end, so this game doesn't count towards your homework. Play it to the end to count it."
       : null;
-    return <Summary summary={sum} newBest={result?.newBest ?? false} sent={sent} classResult={classResult} homeworkNote={homeworkNote} onAgain={onAgain} onHome={onHome} />;
+    return (
+      <Summary summary={sum} newBest={result?.newBest ?? false} sent={sent} classResult={classResult} homeworkNote={homeworkNote} onAgain={onAgain} onHome={onHome} />
+    );
   }
   return <Play state={state} dispatch={dispatch} best={saved.best[key] ?? 0} canFlag={auth.config.flags} />;
 }

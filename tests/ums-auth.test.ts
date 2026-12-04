@@ -223,6 +223,13 @@ let accessTokens: Map<string, { account: string; exp: number }>;
 let endedSessions: Set<string>;
 let n: number;
 let refuseGroups: string | null;
+// UMS billing (docs/SUBSCRIPTIONS.md): what each person gets, each group's plan, and who has had a trial.
+let plans: Map<string, Ent>;
+let groupPlans: Map<string, { plan_code: string; is_trial: boolean }>;
+let managers: Set<string>;
+let trialsUsed: Set<string>;
+let entCalls: number;
+let entVersion: string;
 
 function kcTokens(account: string) {
   n++;
@@ -231,6 +238,63 @@ function kcTokens(account: string) {
   accessTokens.set(access, { account, exp: clock + 300_000 });
   refreshTokens.set(refresh, account);
   return { access_token: access, refresh_token: refresh, id_token: `kc-id-${n}`, expires_in: 300, refresh_expires_in: 1800, token_type: "Bearer" };
+}
+
+interface Ent {
+  plan: { plan_code: string; plan_name: string; source: string; is_trial: boolean } | null;
+  features: Record<string, unknown>;
+}
+const FEATURES: Record<string, Record<string, unknown>> = {
+  free: { max_classes: 1, max_pupils_per_class: 30, live_games: true, pupil_history: false, homework: false, shared_results: false, results_by_material: false, school_code: false },
+  "materials-shop-teacher-paid": { max_classes: 5, max_pupils_per_class: 30, live_games: true, pupil_history: true, homework: true, shared_results: false, results_by_material: false, school_code: false },
+  "materials-shop-school": { max_classes: 20, max_classes_scope: "school", max_pupils_per_class: 30, live_games: true, pupil_history: true, homework: true, shared_results: true, results_by_material: true, school_code: true },
+};
+const ent = (code: string, source = "group", is_trial = false): Ent => ({ plan: { plan_code: code, plan_name: code, source, is_trial }, features: FEATURES[code]! });
+const subOf = (bearer: string) => JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}") as { sub?: string; grp?: string };
+const ACCOUNT_GROUPS = () => Object.values(ACCOUNTS).flatMap((a) => a.groups);
+
+function umsBilling(url: URL, method: string, bearer: string, body: string): Response | null {
+  const { sub = "", grp = "" } = subOf(bearer);
+  const plan = JSON.parse(body || "{}").plan_code as string | undefined;
+  if (url.pathname === "/v1/me/entitlements") {
+    entCalls++;
+    expect(url.searchParams.get("app")).toBe("material-shop");
+    return Response.json({ person_id: sub, app: "material-shop", ...(plans.get(sub) ?? ent("free")) });
+  }
+  if (url.pathname === "/v1/me/trial" || url.pathname === "/v1/me/checkout") {
+    expect(plan).toBe("materials-shop-teacher-paid");
+    if (plans.get(sub)?.plan?.source === "school_licence") return Response.json({ error: "covered_by_school_licence", message: "Your school's licence already covers you" }, { status: 409 });
+    if (url.pathname.endsWith("/checkout")) return Response.json({ transaction_id: "txn_1", checkout_url: `${UMS}/billing/checkout?_ptxn=txn_1`, plan_code: plan }, { status: 201 });
+    if (trialsUsed.has(sub)) return Response.json({ error: "trial_used", message: "used" }, { status: 409 });
+    trialsUsed.add(sub);
+    plans.set(sub, ent("materials-shop-teacher-paid", "personal", true));
+    entVersion = `v${++n}`;
+    return Response.json({ person_id: sub, ...plans.get(sub) }, { status: 201 });
+  }
+  const g = /^\/v1\/groups\/([^/]+)\/(subscription|trial|checkout)$/.exec(url.pathname);
+  if (g) {
+    if (g[1] !== grp) return Response.json({ error: "not_found" }, { status: 404 });
+    const cur = groupPlans.get(grp) ?? { plan_code: "free", is_trial: false };
+    if (g[2] === "subscription") {
+      return Response.json({
+        group_id: grp,
+        subscription: { ...cur, trial_days_left: cur.is_trial ? 7 : null, ends_at: null },
+        can_manage_billing: managers.has(sub),
+        trial: { used: trialsUsed.has(grp), days: 7 },
+      });
+    }
+    if (method !== "POST") return null;
+    expect(plan).toBe("materials-shop-school");
+    if (!managers.has(sub)) return Response.json({ error: "forbidden", message: "Only the group's owner…" }, { status: 403 });
+    if (g[2] === "checkout") return Response.json({ transaction_id: "txn_2", checkout_url: `${UMS}/billing/checkout?_ptxn=txn_2` }, { status: 201 });
+    if (trialsUsed.has(grp)) return Response.json({ error: "trial_used", message: "This group has already had its free trial" }, { status: 409 });
+    trialsUsed.add(grp);
+    groupPlans.set(grp, { plan_code: "materials-shop-school", is_trial: true });
+    for (const x of ACCOUNT_GROUPS().filter((x) => x.group_id === grp)) plans.set(x.person, ent("materials-shop-school", "group", true));
+    entVersion = `v${++n}`;
+    return Response.json({ subscription: { plan_code: "materials-shop-school", is_trial: true } }, { status: 201 });
+  }
+  return null;
 }
 
 const fake = (async (input: string | URL, init: RequestInit = {}) => {
@@ -277,13 +341,18 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
     const g = kcAccount.groups.find((x) => x.group_id === JSON.parse(body).group_id);
     if (!g) return Response.json({ error: "not_in_group" }, { status: 403 });
-    const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}` });
+    const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, ent: entVersion, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}` });
     return Response.json({ context_token: token, token_type: "Bearer", expires_in: 900 });
   }
   if (url.href === `${UMS}/v1/me/person`) {
     const sub = JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}").sub;
     const acc = Object.values(ACCOUNTS).find((a) => a.groups.some((g) => g.person === sub));
-    return acc ? Response.json({ id: sub, given_name: acc.given, family_name: acc.family }) : Response.json({}, { status: 404 });
+    const grp = acc?.groups.find((g) => g.person === sub);
+    return acc ? Response.json({ id: sub, given_name: acc.given, family_name: acc.family, group_name: grp?.name }) : Response.json({}, { status: 404 });
+  }
+  if (url.origin === UMS) {
+    const billing = umsBilling(url, init.method ?? "GET", bearer, body);
+    if (billing) return billing;
   }
   return new Response("not found", { status: 404 });
 }) as unknown as typeof fetch;
@@ -293,6 +362,12 @@ beforeEach(async () => {
   log = [];
   n = 0;
   refuseGroups = null;
+  plans = new Map();
+  groupPlans = new Map();
+  managers = new Set(["leroy"]);
+  trialsUsed = new Set();
+  entCalls = 0;
+  entVersion = "v0";
   pendingCodes = new Map();
   refreshTokens = new Map();
   accessTokens = new Map();
@@ -484,12 +559,114 @@ describe("UMS sign-in flow", () => {
   });
 });
 
+describe("plans from UMS", () => {
+  const json = { "content-type": "application/json" };
+  const post = (path: string, token: string, body: unknown) => api(path, token, { method: "POST", headers: json, body: JSON.stringify(body) });
+  /** A fresh context token for `account` (as the browser gets one every 15 minutes). */
+  const tokenFor = async (cookie: string) => {
+    clock += 16 * 60_000;
+    return (await session(cookie)).token as string;
+  };
+
+  it("a teacher starts on Teacher Free, starts their own 7-day trial in UMS, and gets pupil history and 5 classes", async () => {
+    const cookie = await signIn("leroy");
+    let t = (await session(cookie)).token;
+    const status = await (await api("/api/billing/status", t)).json();
+    expect(status).toMatchObject({ enabled: true, licence: { plan: "free", limits: { classes: 1, history: false } }, teacher: { coveredBySchool: false, trialUsed: false }, school: { canManage: true, trialUsed: false, planCode: "free" } });
+    const cls = await (await post("/api/classes", t, { name: "7A" })).json();
+    expect((await post("/api/classes", t, { name: "7B" })).status).toBe(402);
+    expect((await api(`/api/classes/${cls.id}/games`, t)).status).toBe(402);
+
+    const trial = await post("/api/billing/trial", t, { plan: "teacher" });
+    expect(trial.status).toBe(200);
+    expect(await trial.json()).toMatchObject({ licence: { plan: "teacher", trial: true, ums: { source: "personal" } }, teacher: { trial: true, planCode: "materials-shop-teacher-paid" } });
+    expect((await post("/api/classes", t, { name: "7B" })).status).toBe(201);
+    expect((await api(`/api/classes/${cls.id}/games`, t)).status).toBe(200);
+
+    // A second trial: UMS says it's used, and the buy button shows from then on.
+    const again = await post("/api/billing/trial", t, { plan: "teacher" });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: "trial_used", error: /already had the free trial/ });
+    const checkout = await (await post("/api/billing/checkout", t, { plan: "teacher" })).json();
+    expect(checkout).toEqual({ url: `${UMS}/billing/checkout?_ptxn=txn_1` });
+
+    // The trial ends in UMS: the next token has a new `ent`, so the app asks again. Back to free, nothing deleted.
+    plans.delete("leroy");
+    entVersion = "v-ended";
+    t = await tokenFor(cookie);
+    const me = await (await api("/api/teacher/me", t)).json();
+    expect(me.licence).toMatchObject({ plan: "free", trial: false });
+    const list = await (await api("/api/classes", t)).json();
+    expect(list.classes.map((c: { tracking: boolean }) => c.tracking)).toEqual([true, false]);
+  });
+
+  it("asks UMS once per plan version, not on every request, and never trusts the browser", async () => {
+    const t = (await session(await signIn("leroy"))).token;
+    for (let i = 0; i < 5; i++) await api("/api/teacher/me", t);
+    expect(entCalls).toBe(1);
+    // A plan in the request body is ignored: only UMS's answer counts.
+    expect((await post("/api/classes", t, { name: "7A", plan: "school" })).status).toBe(201);
+    expect((await post("/api/classes", t, { name: "7B", plan: "school" })).status).toBe(402);
+  });
+
+  it("a school admin starts the School Licence trial for the group; colleagues are covered, and can't buy for the school", async () => {
+    const leroy = (await session(await signIn("leroy"))).token;
+    const r = await post("/api/billing/trial", leroy, { plan: "school" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ licence: { plan: "school", trial: true, school: { name: "Westfield" }, limits: { classes: 20, perSchool: true, analysis: true } }, school: { trial: true, planCode: "materials-shop-school" } });
+    // Noor teaches at the same school (group): covered, and their classes count across the school.
+    const noorCookie = await signIn("noor");
+    const noor = (await (await pick(noorCookie, "g-school")).json()).token;
+    const me = await (await api("/api/teacher/me", noor)).json();
+    expect(me.licence).toMatchObject({ plan: "school", school: { name: "Westfield" } });
+    const leroyRow = db.prepare("SELECT school_id FROM teachers WHERE dino_sub = 'leroy'").get() as { school_id: string };
+    const noorRow = db.prepare("SELECT school_id FROM teachers WHERE dino_sub = 'noor-w'").get() as { school_id: string };
+    expect(noorRow.school_id).toBe(leroyRow.school_id);
+    const st = await (await api("/api/billing/status", noor)).json();
+    expect(st.school).toMatchObject({ canManage: false });
+    const buy = await post("/api/billing/checkout", noor, { plan: "school" });
+    expect(buy.status).toBe(403);
+    expect((await buy.json()).error).toMatch(/school's admin/);
+    expect((await post("/api/billing/trial", leroy, { plan: "school" })).status).toBe(409);
+  });
+
+  it("a teacher covered by their school's licence is told so, not sold a plan", async () => {
+    plans.set("leroy", ent("materials-shop-school", "school_licence"));
+    const t = (await session(await signIn("leroy"))).token;
+    expect(await (await api("/api/billing/status", t)).json()).toMatchObject({ teacher: { coveredBySchool: true } });
+    const r = await post("/api/billing/checkout", t, { plan: "teacher" });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ code: "covered_by_school_licence" });
+  });
+
+  it("licence codes and the admin's school licences are off: plans come only from UMS", async () => {
+    const t = (await session(await signIn("leroy"))).token;
+    expect((await post("/api/teacher/redeem", t, { code: "ABCD-EFGH-JKLM" })).status).toBe(410);
+    expect((await post("/api/teacher/school", t, { code: "SCH-ABCDEF" })).status).toBe(410);
+    expect((await api("/api/admin/codes", t)).status).toBe(410);
+    expect((await api("/api/admin/schools", t)).status).toBe(410);
+  });
+
+  it("a class's pupils are counted against the teacher's last plan from UMS while the teacher is away", async () => {
+    plans.set("leroy", ent("materials-shop-teacher-paid", "personal"));
+    const t = (await session(await signIn("leroy"))).token;
+    await post("/api/classes", t, { name: "7A" });
+    const second = await (await post("/api/classes", t, { name: "7B" })).json();
+    const calls = entCalls;
+    const p = (await session(await signIn("sam"))).token;
+    expect((await post(`/api/class/${second.code}/join`, p, {})).status).toBe(201);
+    expect(entCalls).toBe(calls);
+  });
+});
+
 describe("legacy mode is unchanged", () => {
   it("has no /api/auth routes", async () => {
     const legacy = createApiServer({ db: openDb(":memory:") });
     await new Promise<void>((r) => legacy.listen(0, "127.0.0.1", r));
     const r = await fetch(`http://127.0.0.1:${(legacy.address() as AddressInfo).port}/api/auth/session`);
     expect(r.status).toBe(404);
+    // No paying without UMS.
+    expect(await (await fetch(`http://127.0.0.1:${(legacy.address() as AddressInfo).port}/api/billing/status`)).json()).toEqual({ enabled: false });
     legacy.close();
   });
 });

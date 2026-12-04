@@ -247,6 +247,17 @@ const MIGRATIONS = [
    ALTER TABLE class_plays ADD COLUMN homework_id TEXT REFERENCES homework (id) ON DELETE SET NULL;
    ALTER TABLE class_plays ADD COLUMN completed INTEGER NOT NULL DEFAULT 0;
    CREATE INDEX class_plays_homework ON class_plays (homework_id);`,
+
+  // 10: plans from UMS (server/billing.mjs). What UMS last said a teacher may do ({plan, features}
+  // as JSON), the context token's `ent` it was for, and when; whether UMS said their own free trial
+  // was used. A school under UMS is the teacher's UMS group (schools.ums_group_id). The Paddle
+  // tables (subscriptions, billing_events) are no longer written: UMS owns paying.
+  `ALTER TABLE teachers ADD COLUMN ums_plan TEXT;
+   ALTER TABLE teachers ADD COLUMN ums_plan_ent TEXT;
+   ALTER TABLE teachers ADD COLUMN ums_plan_at TEXT;
+   ALTER TABLE teachers ADD COLUMN ums_teacher_trial_used INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE schools ADD COLUMN ums_group_id TEXT;
+   CREATE UNIQUE INDEX schools_ums_group ON schools (ums_group_id) WHERE ums_group_id IS NOT NULL;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

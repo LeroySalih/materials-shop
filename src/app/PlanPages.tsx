@@ -2,6 +2,8 @@
 // /pricing/teacher-paid, /pricing/school-licence): what the plan includes, in full. The limits
 // match PLANS in server/accounts.mjs, as the pricing page does.
 import type { ReactNode } from "react";
+import { PlanButtons } from "../teacher/PlanActions";
+import type { Teacher } from "../teacher/useTeacher";
 import { LEGAL } from "./legal";
 import { Link } from "./router";
 
@@ -12,19 +14,21 @@ export const PLAN_PAGES = {
   school: "/pricing/school-licence",
 } as const;
 
-/** server/accounts.mjs TRIAL_DAYS */
+/** The free trial UMS gives (docs/SUBSCRIPTIONS.md). */
 const TRIAL_DAYS = 7;
 
-function TrialSection({ plan }: { plan: string }) {
+type Buyer = { signedIn: boolean; teacher?: Teacher | null; umsBilling?: boolean };
+
+function TrialSection({ plan, who }: { plan: string; who: string }) {
   return (
     <>
       <h2>Free trial</h2>
       <ul>
         <li>
-          Try {plan} free for {TRIAL_DAYS} days: start it in Your account. No card is needed.
+          Try {plan} free for {TRIAL_DAYS} days, signed in with your school account: {who} starts it here or in Your account. No card is needed.
         </li>
         <li>Nothing to cancel: when the trial ends you go back to Teacher Free, unless you buy the plan. Nothing is deleted.</li>
-        <li>Each teacher can try it once. Buy it during the trial or after, and everything you set up carries on.</li>
+        <li>Each trial can be used once. Buy during the trial or after, and everything you set up carries on.</li>
       </ul>
     </>
   );
@@ -178,23 +182,19 @@ export function TeacherFreePlan({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-export function TeacherPaidPlan({ signedIn }: { signedIn: boolean }) {
+export function TeacherPaidPlan({ signedIn, teacher = null, umsBilling = false }: Buyer) {
   return (
     <PlanPage
       id="plan-teacher"
       title="Teacher Paid"
       price={
         <>
-          £20 <small>a year</small>
+          £20 <small>a year + tax</small>
         </>
       }
       intro="For a teacher using the Materials Shop with several classes through the year, who wants to follow every pupil's progress."
       trial
-      action={
-        <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
-          {signedIn ? "Try it free or upgrade" : "Try Teacher Paid free"}
-        </Link>
-      }
+      action={<PlanButtons plan="teacher" teacher={signedIn ? teacher : null} umsBilling={umsBilling} />}
     >
       <h2>What you get</h2>
       <ul>
@@ -219,15 +219,15 @@ export function TeacherPaidPlan({ signedIn }: { signedIn: boolean }) {
           see who has done it, who did it late, who has started, who hasn't, and who is late, with their scores and a spreadsheet download.
         </li>
       </ul>
-      <TrialSection plan="Teacher Paid" />
+      <TrialSection plan="Teacher Paid" who="you" />
       <h2>Paying</h2>
       <ul>
-        <li>£20 a year by card, through our reseller Paddle, who send your receipt. Prices include any tax due where you live.</li>
-        <li>Renews each year; cancel at any time in Your account and keep the plan to the end of the year you paid for.</li>
+        <li>£20 a year. Prices exclude tax, which is added at checkout. Payments are handled by Paddle, our merchant of record, who send your receipt.</li>
+        <li>Renews each year; cancel at any time with the link in Paddle's receipt email, and keep the plan to the end of the year you paid for.</li>
         <li>
           A full refund within {LEGAL.refundDays} days of paying (<Link to="/refunds">refund policy</Link>).
         </li>
-        <li>Discount codes go in Paddle's checkout; a licence or offer code from us goes in Your account.</li>
+        <li>Discount codes go in Paddle's checkout.</li>
       </ul>
       <h2>If the plan ends</h2>
       <p>
@@ -241,7 +241,7 @@ export function TeacherPaidPlan({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-export function SchoolLicencePlan({ signedIn, quoteEmail }: { signedIn: boolean; quoteEmail: string }) {
+export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null, umsBilling = false }: Buyer & { quoteEmail: string }) {
   const invoice = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence by invoice")}` : "";
   return (
     <PlanPage
@@ -249,16 +249,12 @@ export function SchoolLicencePlan({ signedIn, quoteEmail }: { signedIn: boolean;
       title="School Licence"
       price={
         <>
-          £100 <small>a year</small>
+          £100 <small>a year + tax</small>
         </>
       }
       intro="For a school or department: every teacher on one licence, sharing their pupils' results, with an analysis of how pupils do on each type of material."
       trial
-      action={
-        <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
-          {signedIn ? "Try it free or buy" : "Try the School Licence free"}
-        </Link>
-      }
+      action={<PlanButtons plan="school" teacher={signedIn ? teacher : null} umsBilling={umsBilling} />}
     >
       <h2>What you get</h2>
       <ul>
@@ -272,7 +268,7 @@ export function SchoolLicencePlan({ signedIn, quoteEmail }: { signedIn: boolean;
           <b>20 classes across the school</b>, of up to <b>30 pupils</b> each, shared between the school's teachers however you like.
         </li>
         <li>
-          <b>Any number of teachers</b>: one school code, shared by whoever buys the licence. They can see who's on it and remove a teacher.
+          <b>Every teacher at the school</b>: everyone who teaches in the school's account is covered, with nothing to share or enter.
         </li>
         <li>
           <b>Shared pupil results</b>: every teacher on the licence sees every class in the school, with each class's pupils, games and share of full sales, and can open
@@ -283,11 +279,11 @@ export function SchoolLicencePlan({ signedIn, quoteEmail }: { signedIn: boolean;
           customers' jobs pupils lose most often; and the wrong materials they pick most. For each class, each pupil, and the whole school, to show where to teach next.
         </li>
       </ul>
-      <TrialSection plan="the School Licence" />
-      <p>The teacher who starts the trial names the school and gets its school code, so colleagues can join and try it too.</p>
+      <TrialSection plan="the School Licence" who="your school's admin" />
+      <p>The trial covers every teacher in the school while it runs. A teacher who isn't the school's admin asks them to start it.</p>
       <h2>Paying</h2>
       <ul>
-        <li>£100 a year by card, through our reseller Paddle, bought by one teacher for the school in Your account.</li>
+        <li>£100 a year plus tax, through Paddle, our merchant of record, bought by the school's admin for the whole school.</li>
         <li>Renews each year; cancel at any time. A full refund within {LEGAL.refundDays} days of paying.</li>
         <li>
           Paying by invoice instead, after the trial or without one?{" "}

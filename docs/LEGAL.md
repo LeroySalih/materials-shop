@@ -37,7 +37,7 @@ Every fact only the owner can give is in `src/app/legal.ts` (`LEGAL`). A value s
 
 The pages describe what the app does today. When any of these change, change the pages too:
 what is stored or for how long (`server/db.mjs`, `KEEP_DAYS`, `TOKEN_DAYS`, reset tokens),
-what goes to Paddle (`server/billing.mjs`), sign-in (`AUTH_PROVIDER`), the services listed under
+what goes to Paddle (through UMS; `server/billing.mjs`), sign-in (`AUTH_PROVIDER`), the services listed under
 *Where it is kept*, browser storage and cookies, and the plans (`PLANS`, `/pricing`).
 
 Points still open that the privacy page words neutrally: data residency outside KSA (Cloudflare,

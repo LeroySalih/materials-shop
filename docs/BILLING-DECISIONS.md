@@ -1,5 +1,12 @@
 # Checkout and billing: decisions to make
 
+**Superseded 04-12-2026 (Leroy): billing moved to UMS.** UMS owns the plans, the 7-day no-card
+trials, the Paddle catalog, checkout and webhooks; this app reads the plan from UMS and has no
+Paddle code or settings (`docs/SUBSCRIPTIONS.md`; UMS's `docs/design/07-billing.md`). Prices are
+annual, tax added on top at checkout, 14-day full refund. Licence codes and the admin's `SCH-`
+school licences work only without UMS; under UMS the admin sets a group's plan in UMS. The
+decisions below are kept as the record of how we got here.
+
 Prepared 04-12-2026 for Leroy to review. Nothing here is built yet; it is the list of choices the
 checkout page and billing system depend on. Each question has the options, what each leads to,
 and a recommendation (**Rec.**). Mark each one *Agree* or write your choice.
@@ -106,10 +113,8 @@ count; they aren't recorded against the class.
 of the £20 plan (5 classes) from first sign-in. **Rec.** a. Simpler to explain; a teacher who
 needs a second class can pay. **Built:** trial dropped; existing trials moved to the free plan at
 once rather than running out. **Changed 04-12-2026 (Leroy):** a 7-day free trial of Teacher Paid
-and of the School Licence, started by the teacher in Your account, once each per teacher. Run by
-the site, not Paddle: no card upfront (teachers and schools often can't give one, and it works
-before Paddle is live), nothing to cancel, and it falls back to Teacher Free. Paddle prices must
-have no trial period.
+and of the School Licence, no card, run by UMS (a teacher's own trial, and a school's trial started
+by its admin), once per group, school domain or teacher account. Paddle prices have no trial.
 
 **C4. Keep admin licence codes?** a. Keep, as "£20 plan for N days" (promotions, your own
 school, schools paying by invoice before UMS licences exist); b. drop. **Rec.** a, unchanged. **Built:** codes kept; they grant the teacher plan.
@@ -280,7 +285,7 @@ seller, address, contact, law, server country and log retention, and G3's 14 day
 | B3 | Paddle checkout outside KSA OK? | Yes, opaque id only | |
 | C1 | Free tier features | Everything, for 1 class | Decided: live games, no pupil history |
 | C2 | What counts as a pupil | Class members | |
-| C3 | 30-day trial | Drop | Built: dropped; 7-day no-card trial of both paid plans added 04-12-2026 |
+| C3 | 30-day trial | Drop | Built: dropped; 7-day no-card trials of both paid plans, run by UMS (04-12-2026) |
 | C4 | Licence codes | Keep | Built: kept, grant teacher plan |
 | C6 | Promotions | Offer codes for free time; Paddle discounts for money off | Agreed and built |
 | C5 | Old £10/£30 subscribers | Honour to end | |

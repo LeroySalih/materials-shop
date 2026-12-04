@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import type { Auth } from "./auth/useAuth";
 import { Landing } from "./app/Landing";
-import { Privacy, Refunds, Terms } from "./app/Legal";
+import { Contact, Privacy, Refunds, Terms } from "./app/Legal";
 import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./app/PlanPages";
 import { PAGE_META } from "./app/pageMeta";
 import { Pricing } from "./app/Pricing";
@@ -57,6 +57,7 @@ export const STATIC_PAGES: StaticPage[] = [
   { path: "/terms", ...PAGE_META["/terms"]!, page: () => <Terms /> },
   { path: "/privacy", ...PAGE_META["/privacy"]!, page: () => <Privacy /> },
   { path: "/refunds", ...PAGE_META["/refunds"]!, page: () => <Refunds /> },
+  { path: "/contact", ...PAGE_META["/contact"]!, page: () => <Contact /> },
 ];
 
 /** One page's body, as the app shows it to someone signed out. */

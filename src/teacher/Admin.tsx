@@ -1,7 +1,20 @@
 // The admin's page (Leroy): make licence codes to give to teachers, revoke them, make the school
 // licences for schools paying by invoice, and see every teacher and their licence.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { adminCodes, adminSchools, adminTeachers, describeLicence, fmtDate, makeCodes, makeSchool, renewSchool, revokeCode, type AdminCode, type AdminSchool, type AdminTeacher } from "./api";
+import {
+  adminCodes,
+  adminSchools,
+  adminTeachers,
+  describeLicence,
+  fmtDate,
+  makeCodes,
+  makeSchool,
+  renewSchool,
+  revokeCode,
+  type AdminCode,
+  type AdminSchool,
+  type AdminTeacher,
+} from "./api";
 import type { Teacher } from "./useTeacher";
 
 export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => void }) {
@@ -17,20 +30,22 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
   const [made, setMade] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "schools" | "teachers">("codes");
+  // Under UMS plans come only from UMS: codes and the admin's school licences are off; the admin sets a school's plan in UMS.
+  const ums = teacher.me?.via === "ums";
+  const [tab, setTab] = useState<"codes" | "schools" | "teachers">(ums ? "teachers" : "codes");
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
 
   const load = useCallback(async () => {
     try {
       const token = await teacher.token();
-      const [c, t] = await Promise.all([adminCodes(token), adminTeachers(token)]);
+      const [c, t] = await Promise.all([ums ? { codes: [] } : adminCodes(token), adminTeachers(token)]);
       setCodes(c.codes);
       setTeachers(t.teachers);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load.");
     }
-  }, [teacher.token]);
+  }, [teacher.token, ums]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -70,13 +85,18 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
             Back to the teacher area
           </button>
         </div>
+        {ums && <p className="hint">Plans come from UMS: give a school a plan (for example, one paying by invoice) with UMS's admin tools.</p>}
         <div className="tabs" role="tablist">
-          <button type="button" role="tab" className="tab" aria-selected={tab === "codes"} onClick={() => setTab("codes")}>
-            Codes
-          </button>
-          <button type="button" role="tab" className="tab" aria-selected={tab === "schools"} onClick={() => setTab("schools")}>
-            School licences
-          </button>
+          {!ums && (
+            <>
+              <button type="button" role="tab" className="tab" aria-selected={tab === "codes"} onClick={() => setTab("codes")}>
+                Codes
+              </button>
+              <button type="button" role="tab" className="tab" aria-selected={tab === "schools"} onClick={() => setTab("schools")}>
+                School licences
+              </button>
+            </>
+          )}
           <button type="button" role="tab" className="tab" aria-selected={tab === "teachers"} onClick={() => setTab("teachers")}>
             Teachers{teachers ? ` (${teachers.length})` : ""}
           </button>
@@ -100,19 +120,26 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
               <fieldset>
                 <legend>Make codes</legend>
                 <p className="hint">
-                  A teacher enters a code in Your account. It gives them the teacher plan (up to 5 classes) for the time you choose, counted from when
-                  they use it and added after any earlier code. Each teacher can use a code once. When the time ends they go back to the free plan:
-                  their oldest class keeps working, the others pause, and they can subscribe.
+                  A teacher enters a code in Your account. It gives them the teacher plan (up to 5 classes) for the time you choose, counted from when they use it and
+                  added after any earlier code. Each teacher can use a code once. When the time ends they go back to the free plan: their oldest class keeps working, the
+                  others pause, and they can subscribe.
                 </p>
                 <p className="hint">
-                  For an offer such as "the first 10 teachers get 3 months free", type a code of your own (e.g. WELCOME10), set 3 months and 10
-                  teachers, and optionally a use-by date. Teachers already paying can't use an offer code. Discounts on the price (e.g. 50% off the
-                  first year) are Paddle discount codes, made in Paddle; teachers type them in Paddle's checkout.
+                  For an offer such as "the first 10 teachers get 3 months free", type a code of your own (e.g. WELCOME10), set 3 months and 10 teachers, and optionally a
+                  use-by date. Teachers already paying can't use an offer code. Discounts on the price (e.g. 50% off the first year) are Paddle discount codes, made in
+                  Paddle; teachers type them in Paddle's checkout.
                 </p>
                 <div className="formgrid">
                   <label className="field">
                     Code of your own (optional)
-                    <input value={own} maxLength={24} autoCapitalize="characters" spellCheck={false} placeholder="Random if blank" onChange={(e) => setOwn(e.target.value)} />
+                    <input
+                      value={own}
+                      maxLength={24}
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      placeholder="Random if blank"
+                      onChange={(e) => setOwn(e.target.value)}
+                    />
                   </label>
                   {!own.trim() && (
                     <label className="field">
@@ -312,9 +339,8 @@ function SchoolLicences({ teacher }: { teacher: Teacher }) {
         <fieldset>
           <legend>Make a school licence</legend>
           <p className="hint">
-            For a school paying by invoice, once it has paid (schools paying by card buy their own in Your account). Every teacher who enters
-            its school code (in Your account) is on the school licence until the end date: 20 classes across the school, up to 30 pupils in
-            each, shared results and results by material type.
+            For a school paying by invoice, once it has paid (schools paying by card buy their own in Your account). Every teacher who enters its school code (in Your
+            account) is on the school licence until the end date: 20 classes across the school, up to 30 pupils in each, shared results and results by material type.
           </p>
           <label className="field">
             School name

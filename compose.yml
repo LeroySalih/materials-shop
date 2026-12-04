@@ -47,17 +47,9 @@ services:
       ADMIN_PERSON_IDS: ${ADMIN_PERSON_IDS:-}
       # DINO teachers are checked against DINO (flags, class games, classes) when AUTH_PROVIDER=legacy.
       DINO_ORIGIN: ${DINO_ORIGIN:-}
-      # Teacher accounts and licences: see docs/SUBSCRIPTIONS.md.
+      # Teacher accounts and licences: see docs/SUBSCRIPTIONS.md. Plans and paying are UMS's (UMS_ORIGIN).
       APP_ORIGIN: ${APP_ORIGIN:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
-      PADDLE_ENV: ${PADDLE_ENV:-sandbox}
-      PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-}
-      PADDLE_API_KEY: ${PADDLE_API_KEY:-}
-      PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
-      PADDLE_PRICE_TEACHER: ${PADDLE_PRICE_TEACHER:-}
-      PRICE_TEACHER_LABEL: ${PRICE_TEACHER_LABEL:-£20 a year}
-      PADDLE_PRICE_SCHOOL: ${PADDLE_PRICE_SCHOOL:-}   # the school licence (20 classes across a school); blank: not sold online
-      PRICE_SCHOOL_LABEL: ${PRICE_SCHOOL_LABEL:-£100 a year}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

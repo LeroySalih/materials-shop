@@ -1,4 +1,4 @@
-// The terms of service (/terms), privacy notice (/privacy) and refund policy (/refunds). Written
+// The terms of service (/terms), privacy notice (/privacy), refund policy (/refunds) and contact page (/contact). Written
 // from what the app does (docs/UMS-LOGIN.md, SUBSCRIPTIONS.md, CLASSES.md, LEADERBOARD.md,
 // FLAGS.md, CALLBACK.md): change them when it changes. The owner's details are in ./legal.ts.
 import type { ReactNode } from "react";
@@ -29,6 +29,7 @@ function LegalPage({ id, title, children }: { id: string; title: string; childre
           <Link to="/terms">Terms of service</Link>
           <Link to="/privacy">Privacy notice</Link>
           <Link to="/refunds">Refund policy</Link>
+          <Link to="/contact">Contact</Link>
         </nav>
       </article>
     </main>
@@ -95,20 +96,18 @@ export function Terms() {
         <li>
           <b>Teacher plan:</b> up to 5 classes of up to 30 pupils, with pupil history and homework, for the yearly price shown on the{" "}
           <Link to="/pricing">pricing page</Link>{" "}
-          when you subscribe. It renews each year until you cancel. You can cancel at any time from <i>Your account</i>; you keep the plan until
+          when you subscribe. It renews each year until you cancel. You can cancel at any time with the link in Paddle's receipt email; you keep the plan until
           the end of the year you have paid for.
         </li>
         <li>
-          <b>School licence:</b> 20 classes of up to 30 pupils across the school, for every teacher who joins it with its school code, with pupil
-          history and homework, every class's results shared between those teachers, and results by material type. A teacher buys it for the school for the
-          yearly price shown on the pricing page, on the same terms as the teacher plan; the teacher who bought it can remove teachers from it.
-          A school that pays by invoice gets the licence for the period on its invoice.
+          <b>School licence:</b> 20 classes of up to 30 pupils across the school, for every teacher in the school's account, with pupil
+          history and homework, every class's results shared between those teachers, and results by material type. The school's admin buys it for the school for the
+          yearly price shown on the pricing page, on the same terms as the teacher plan. A school that pays by invoice gets the licence for the period on its invoice.
         </li>
         <li>
-          <b>Free trials:</b> each teacher can try the teacher plan, and the school licence, free for 7 days, once each, from <i>Your
-          account</i>. No card or payment details are taken, nothing is charged and nothing renews: when the trial ends you go back to the
-          free plan unless you buy the plan. A school licence trial is for the school its teacher names; colleagues who join it with its school
-          code are on the licence until the trial ends. Buying during a trial starts the paid year that day.
+          <b>Free trials:</b> the teacher plan and the school licence can each be tried free for 7 days, once: a teacher starts their own
+          teacher plan trial, and a school's admin starts the school licence trial for the school. No card or payment details are taken, nothing
+          is charged and nothing renews: when the trial ends you go back to the free plan unless you buy the plan.
         </li>
         <li>
           <b>Licence and offer codes</b> we give out grant the teacher plan free for the time stated with the code, counted from when you use
@@ -127,7 +126,7 @@ export function Terms() {
         <a href="https://www.paddle.com/legal/checkout-buyer-terms" rel="noopener">
           buyer terms
         </a>{" "}
-        also apply to your payment. Prices include any tax Paddle has to charge where you live, unless the checkout says otherwise.
+        also apply to your payment. Prices exclude tax, which is added at checkout.
       </p>
       <p>
         Refunds: see the <Link to="/refunds">refund policy</Link>. If we change a plan's price, the new price applies from your next renewal,
@@ -258,10 +257,9 @@ export function Privacy() {
         <a href="https://www.paddle.com/legal/privacy" rel="noopener">
           privacy notice
         </a>
-        . We send Paddle only an internal teacher number (and, for a teacher with their own email account, their email to fill in the
-        checkout); <b>no pupil information and no school-account information goes to Paddle</b>, and the school name typed when buying a
-        school licence stays with us. Paddle tells us the subscription's status and
-        dates and its own customer number, which we keep with the account for as long as we need them for the subscription and our records.
+        . Our school account service sends Paddle only an internal group number; <b>no pupil information goes to Paddle</b>, and you type
+        your own billing details into Paddle's checkout. Paddle tells our account service the subscription's status, dates and its own
+        customer number, which are kept for as long as they are needed for the subscription and our records.
       </p>
 
       <h3>Results sent to another server</h3>
@@ -366,6 +364,30 @@ export function Refunds() {
       <p>
         The free plan and the 7-day free trials cost nothing (a trial takes no card and is never charged), and licence codes are given free,
         so there is nothing to refund. If you buy a plan after a trial, the refund rules above apply to that payment from the day you pay.
+      </p>
+    </LegalPage>
+  );
+}
+
+export function Contact() {
+  return (
+    <LegalPage id="contact" title="Contact">
+      <p>
+        <Who />
+      </p>
+      <h2>Write to us</h2>
+      <p>
+        Email <Fill k="email" /> about anything: a question about the Materials Shop, a plan or a free trial, a school paying by
+        invoice, a refund, your data or your pupils' data, or something in the game that looks wrong.
+      </p>
+      <h2>Payments and refunds</h2>
+      <p>
+        Payments are handled by Paddle, our merchant of record. For a receipt, a refund or to cancel, you can also use the link in your
+        Paddle receipt email or <a href="https://paddle.net">paddle.net</a>. See the <Link to="/refunds">refund policy</Link>.
+      </p>
+      <h2>A wrong answer in the game</h2>
+      <p>
+        Press <i>Flag this answer</i> under the customer's answer in the game: it comes straight to us.
       </p>
     </LegalPage>
   );

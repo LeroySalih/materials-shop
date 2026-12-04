@@ -152,7 +152,8 @@ Tokens and user data go only to Keycloak and UMS. Under UMS:
 
 - the context token is **not** sent to the results callback URL (`CALLBACK_URL`); only a token the
   game was launched with (`#token=`) is, as before;
-- the teacher's email is not passed to Paddle's checkout;
+- this app sends nothing to Paddle: plans, trials and checkout go through UMS (`server/billing.mjs`,
+  with the teacher's context token), and UMS sends Paddle only the group id;
 - no reset emails are sent (no SMTP);
 - logs carry ids and status codes only, never tokens, names or emails.
 

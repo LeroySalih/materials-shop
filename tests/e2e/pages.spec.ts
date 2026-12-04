@@ -89,7 +89,8 @@ test("the pricing page shows the plans, and schools paying by invoice write by e
   await expect(page.getByText("£100")).toBeVisible();
   await expect(page.getByText("No pupil history")).toBeVisible();
   await expect(page.getByText(/Results by material type/)).toBeVisible();
-  await expect(page.getByText("7-day free trial, no card needed")).toHaveCount(2);
+  await expect(page.getByText("7-day free trial, no card needed", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/Prices exclude tax, which is added at checkout/).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Try the School Licence free" })).toHaveAttribute("href", "/signup?next=%2Fteacher%2Faccount");
   await expect(page.getByRole("link", { name: "Email us" })).toHaveAttribute("href", /^mailto:quotes@school\.example\?subject=/);
   await noA11y(page);
@@ -113,10 +114,19 @@ test("the terms, privacy and refund pages open from the footer and the pricing p
   await noA11y(page);
 
   await page.goto("/pricing");
-  await page.getByRole("link", { name: "refund policy" }).click();
+  await page.getByRole("navigation", { name: "Policies and contact" }).getByRole("link", { name: "Refund policy" }).click();
   await expect(page).toHaveURL(/\/refunds$/);
   await expect(page.getByRole("heading", { name: "Refund policy", level: 1 })).toBeVisible();
   await noA11y(page);
+
+  await page.goto("/pricing");
+  await page.getByRole("navigation", { name: "Policies and contact" }).getByRole("link", { name: "Contact" }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+  await expect(page.getByRole("heading", { name: "Contact", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "leroy@mr-salih.org" }).first()).toHaveAttribute("href", "mailto:leroy@mr-salih.org");
+  await noA11y(page);
+  await footer.getByRole("link", { name: "Contact" }).click();
+  await expect(page).toHaveURL(/\/contact$/);
 
   await page.goto("/signup");
   await expect(page.getByRole("main").getByRole("link", { name: "terms of service" })).toBeVisible();

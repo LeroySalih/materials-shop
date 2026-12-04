@@ -14,14 +14,18 @@ export interface Licence {
   /** When the licence ends; null on the free plan. */
   until: string | null;
   renews: boolean;
-  /** A free trial (no card): ends at `until`, doesn't renew. */
+  /** A free trial. */
   trial: boolean;
+  /** Under UMS: the plan UMS gave, and where it comes from (the group's plan, the teacher's own, or their school's licence). */
+  ums: { planCode: string | null; planName: string | null; source: "group" | "personal" | "school_licence" | null } | null;
   /** What the plan allows. `classes: null` is no limit. */
   limits: {
     /** Per teacher, or across the school when `perSchool`; null is no limit. */
     classes: number | null;
     perSchool: boolean;
     pupilsPerClass: number;
+    /** Live games in lessons. */
+    liveGames: boolean;
     /** Each pupil's games and totals. */
     history: boolean;
     /** Every class in the school, read-only. */
@@ -30,6 +34,7 @@ export interface Licence {
     analysis: boolean;
     /** Homework with due dates and completion lists. */
     homework: boolean;
+    schoolCode: boolean;
   };
   /** On the free plan after a licence: when it ended. */
   endedAt: string | null;
@@ -53,9 +58,6 @@ export interface Me {
   admin: boolean;
   createdAt: string;
   licence: Licence;
-  /** The free trials the teacher can still start (one of each, ever). */
-  trials: { teacher: boolean; school: boolean };
-  days: { trial: number };
   school: { name: string; owner: boolean; code: string | null; members?: { id: string; name: string; email: string | null }[] } | null;
 }
 
@@ -181,12 +183,16 @@ export interface ClassGame extends PupilGame {
   pupil: string;
 }
 
-export interface BillingConfig {
-  enabled: boolean;
-  environment: "sandbox" | "production";
-  clientToken: string;
-  plans: { teacher: { label: string } | null; school: { label: string } | null };
-}
+export type BillingStatus =
+  | { enabled: false }
+  | {
+      enabled: true;
+      licence: Licence;
+      /** The teacher's own plan (Teacher). */
+      teacher: { coveredBySchool: boolean; trialUsed: boolean; planCode: string | null; trial: boolean };
+      /** Their school's (UMS group's) plan; null when UMS couldn't say. */
+      school: { canManage: boolean; trialUsed: boolean; planCode: string | null; trial: boolean; trialDaysLeft: number | null; endsAt: string | null } | null;
+    };
 
 export interface AdminCode {
   id: string;
@@ -242,6 +248,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** A machine-readable reason, when the server gives one (e.g. "trial_used"). */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -260,13 +268,13 @@ export async function api<T>(path: string, opts: { method?: string; token?: stri
     throw new ApiError("Couldn't reach the game's server. Check you're online.");
   }
   const text = await res.text();
-  let body: { error?: string } = {};
+  let body: { error?: string; code?: string } = {};
   try {
-    body = text ? (JSON.parse(text) as { error?: string }) : {};
+    body = text ? (JSON.parse(text) as { error?: string; code?: string }) : {};
   } catch {
     /* not JSON */
   }
-  if (!res.ok) throw new ApiError(body.error ?? `Something went wrong (${res.status}).`, res.status);
+  if (!res.ok) throw new ApiError(body.error ?? `Something went wrong (${res.status}).`, res.status, body.code);
   return body as T;
 }
 
@@ -303,18 +311,19 @@ export const getHomework = (token: string, classId: string, id: string) =>
 export const changeHomework = (token: string, classId: string, id: string, change: { title?: string; dueAt?: string }) =>
   api<Homework>(`/api/classes/${classId}/homework/${id}`, { token, body: change });
 export const deleteHomework = (token: string, classId: string, id: string) => api<unknown>(`/api/classes/${classId}/homework/${id}`, { token, method: "DELETE" });
-export const renamePupil = (token: string, classId: string, pupilId: string, name: string) =>
-  api<{ name: string }>(`/api/classes/${classId}/pupils/${pupilId}`, { token, body: { name } });
+export const renamePupil = (token: string, classId: string, pupilId: string, name: string) => api<{ name: string }>(`/api/classes/${classId}/pupils/${pupilId}`, { token, body: { name } });
 export const removePupil = (token: string, classId: string, pupilId: string) => api<unknown>(`/api/classes/${classId}/pupils/${pupilId}`, { token, method: "DELETE" });
 
-export const startTrial = (token: string, plan: "teacher" | "school", schoolName?: string) => api<Me>("/api/teacher/trial", { token, body: { plan, schoolName } });
-export const billingConfig = () => api<BillingConfig>("/api/billing/config");
-export const startCheckout = (token: string, plan: "teacher" | "school", schoolName?: string) =>
-  api<{ priceId: string; email: string | null; customData: Record<string, string> }>("/api/billing/checkout", { token, body: { plan, schoolName } });
-export const portalLink = (token: string) => api<{ url: string }>("/api/billing/portal", { token, method: "POST" });
+/** Plans, trials and paying come from UMS (server/billing.mjs); `enabled` is false without UMS sign-in. */
+export const billingStatus = (token: string) => api<BillingStatus>("/api/billing/status", { token });
+export const startTrial = (token: string, plan: "teacher" | "school") => api<BillingStatus>("/api/billing/trial", { token, body: { plan } });
+export const startCheckout = (token: string, plan: "teacher" | "school") => api<{ url: string }>("/api/billing/checkout", { token, body: { plan } });
 
 export const adminCodes = (token: string) => api<{ codes: AdminCode[] }>("/api/admin/codes", { token });
-export const makeCodes = (token: string, opts: { count: number; days?: number; months?: number; uses: number; note: string; redeemBy: string | null; code?: string }) =>
+export const makeCodes = (
+  token: string,
+  opts: { count: number; days?: number; months?: number; uses: number; note: string; redeemBy: string | null; code?: string },
+) =>
   api<{ codes: string[] }>("/api/admin/codes", { token, body: opts });
 export const revokeCode = (token: string, id: string) => api<unknown>(`/api/admin/codes/${id}/revoke`, { token, method: "POST" });
 export const adminSchools = (token: string) => api<{ schools: AdminSchool[] }>("/api/admin/schools", { token });
@@ -330,8 +339,7 @@ export { fmtDate };
 
 /** "1 class, up to 30 pupils in each, no pupil history", "up to 20 classes across the school, …" */
 export function describeLimits(l: Licence["limits"]): string {
-  const classes =
-    l.classes === null ? "as many classes as you need" : l.classes === 1 ? "1 class" : `up to ${l.classes} classes${l.perSchool ? " across the school" : ""}`;
+  const classes = l.classes === null ? "as many classes as you need" : l.classes === 1 ? "1 class" : `up to ${l.classes} classes${l.perSchool ? " across the school" : ""}`;
   const extras = l.analysis
     ? ", homework, every class's results and results by material type"
     : l.history
@@ -347,7 +355,10 @@ export function describeLicence(l: Licence): string {
     return `Free plan: ${limits}.${l.endedAt ? ` Your licence ended on ${fmtDate(l.endedAt)}; your other classes and results are still here to see.` : ""}`;
   }
   const until = l.until ? fmtDate(l.until) : "";
-  if (l.trial) return `Free trial of ${l.plan === "school" ? `the School Licence for ${l.school?.name ?? "your school"}` : "Teacher Paid"} until ${until}: ${limits}.`;
+  if (l.ums) {
+    const name = l.plan === "school" ? `the School Licence${l.school ? ` for ${l.school.name}` : ""}` : "the Teacher plan";
+    return `${l.trial ? `Free trial of ${name}` : l.ums.source === "school_licence" ? "Covered by your school's licence" : `On ${name}`}: ${limits}.`;
+  }
   if (l.source === "code") return `Teacher plan with a code until ${until}: ${limits}.`;
   if (l.source === "school") return `Licensed by ${l.school?.name ?? "your school"} until ${until}${l.renews ? ", renewing each year" : ""}: ${limits}.`;
   return `Teacher plan until ${until}${l.renews ? ", renewing each year" : ", not renewing"}: ${limits}.`;
