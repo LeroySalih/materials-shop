@@ -25,7 +25,8 @@
       "durability",
       "weather-resistance",
       "smooth-finish",
-      "toughness"
+      "toughness",
+      "easy-to-work"
     ]
   },
   {
@@ -63,7 +64,8 @@
     "color": "#e2bb77",
     "props": [
       "low-cost",
-      "easy-to-work"
+      "easy-to-work",
+      "durability"
     ]
   },
   {
@@ -178,7 +180,8 @@
       "ductility",
       "corrosion-resistance",
       "waterproof",
-      "strength"
+      "strength",
+      "toughness"
     ]
   },
   {
@@ -192,7 +195,8 @@
       "hardness",
       "durability",
       "electrical-conductor",
-      "malleability"
+      "malleability",
+      "heat-conductor"
     ]
   },
   {
@@ -210,7 +214,9 @@
       "smooth-finish",
       "waterproof",
       "toughness",
-      "durability"
+      "durability",
+      "easy-to-mould",
+      "hygienic"
     ]
   },
   {
@@ -227,7 +233,8 @@
       "electrical-insulator",
       "heat-insulator",
       "waterproof",
-      "hygienic"
+      "hygienic",
+      "rigidity"
     ]
   },
   {
@@ -238,7 +245,9 @@
     "color": "#9ec27a",
     "props": [
       "biodegradability",
-      "easy-to-mould"
+      "easy-to-mould",
+      "electrical-insulator",
+      "lightweight"
     ]
   },
   {
@@ -283,7 +292,8 @@
       "resilience",
       "biodegradability",
       "softness",
-      "breathable"
+      "breathable",
+      "durability"
     ]
   },
   {
@@ -326,7 +336,9 @@
       "heat-insulator",
       "lightweight",
       "low-cost",
-      "resilience"
+      "resilience",
+      "durability",
+      "crease-resistance"
     ]
   },
   {
@@ -338,7 +350,9 @@
     "props": [
       "low-cost",
       "absorbency",
-      "biodegradability"
+      "biodegradability",
+      "durability",
+      "strength"
     ]
   },
   {
@@ -397,7 +411,8 @@
     "color": "#8fb8a0",
     "props": [
       "durability",
-      "resilience"
+      "resilience",
+      "elasticity"
     ]
   },
   {
@@ -439,7 +454,8 @@
       "transparent",
       "flexibility",
       "biodegradability",
-      "smooth-finish"
+      "smooth-finish",
+      "strength"
     ]
   },
   {
@@ -455,7 +471,8 @@
       "flexibility",
       "biodegradability",
       "rigidity",
-      "hygienic"
+      "hygienic",
+      "low-cost"
     ]
   },
   {
