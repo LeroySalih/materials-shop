@@ -7,7 +7,7 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 | Address | Page | Who |
 | --- | --- | --- |
 | `/` | Landing page: what the game is, **Play now**, sign in, sign up free, a link to pricing. | Everyone |
-| `/play` | The start screen: pupil sign-in (optional), join a class or class game, choose the game, **Open the shop**. | Pupils, guests |
+| `/play` | The start screen: pupil sign-in (optional), join a class or class game, the class's homework, choose the game, **Open the shop**. | Pupils, guests |
 | `/game` | The game itself, then the end-of-game summary. Opened directly it starts a practice game; a live class game can't be restarted, so it goes back to `/play`. | Pupils, guests |
 | `/study` | Study the materials. | Everyone |
 | `/pricing` | The plans: pupils free; teachers free for 1 class of 30 with live games, no pupil history; teacher plan £20 a year for 5 classes with pupil history; school licence £100 a year for 20 classes across a school, shared results and results by material type (*Email us* to pay by invoice, to `QUOTE_EMAIL`). | Everyone |
@@ -17,7 +17,7 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 | `/signup` | Legacy: make a free teacher account. UMS: accounts come from the school, so the page explains that signing in puts a teacher on the free plan, with the Sign in button. | Teachers |
 | `/reset-password?token=…` | Choose a new password from the reset email (legacy only). Old `/?reset=…` links still work. | Teachers |
 | `/teacher` | The teacher page: licence, classes, make a class (with its own game picker), quick class game, account, flagged answers, admin codes, and this device's callback URL. | Signed-in teachers |
-| `/teacher/classes/:id` | One class: join code and link, pupils, every pupil's games (pupil history), live game in the lesson, results by material type (school licence). Another teacher's class in the school opens read-only. | |
+| `/teacher/classes/:id` | One class: join code and link, pupils, every pupil's games (pupil history), live game in the lesson, homework with due dates and completion lists ([HOMEWORK.md](HOMEWORK.md)), results by material type (school licence). Another teacher's class in the school opens read-only. | |
 | `/teacher/school` | School licence: every class in the school, and results by material type across it. | |
 | `/teacher/classes/:id/games/:code` | The leaderboard of a live game started from a class. | |
 | `/teacher/quick-games`, `/teacher/quick-games/:code` | Quick class game (no class needed) and its leaderboard. | |

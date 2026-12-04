@@ -24,14 +24,17 @@
 //   DELETE /api/classes/<id>/pupils/<pid>     removes the pupil and their games
 //   GET    /api/school                        every class in the teacher's school (school licence)
 //   GET    /api/school/analysis               results by material type across the school (school licence)
+//   …      /api/classes/<id>/homework…        homework with due dates and completion lists: see homework.mjs
 // Pupils:
 //   GET    /api/class/<code>                  the class's name, teacher, settings, whether it takes pupils
 //   POST   /api/class/<code>/join             {name} as a guest, or a DINO (or, under UMS, context) Bearer token
-//   GET    /api/class/<code>/pupils/<pid>     (Bearer pupil token) still in the class?
+//   GET    /api/class/<code>/pupils/<pid>     (Bearer pupil token) still in the class? With its open live game and homework.
 //   POST   /api/class/<code>/pupils/<pid>/plays/<gameId>  (Bearer pupil token) {settings, money, served, full, finished, session?, answers?}
 //          `session` is the code of the class game it was played in, if any. `answers`: every answer so
 //          far, [{j: job id, m: material chosen, c: the job's material type, o: "full"|"partial"|"lost"}].
+//          `homework`: the id of the homework it is played for (homework.mjs), if any.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHomework, isCompleted } from "./homework.mjs";
 import { cleanNickname, newCode, normaliseCode, parseProgress, parseSettings, percentOf, shortName } from "./leaderboard.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -122,11 +125,11 @@ export function createClasses(db, h, accounts) {
     play: db.prepare("SELECT * FROM class_plays WHERE pupil_id = ? AND game_id = ?"),
     playCount: db.prepare("SELECT count(*) AS n FROM class_plays WHERE pupil_id = ?"),
     insertPlay: db.prepare(
-      `INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at, money, served, full, finished, session_code, answers)
-       VALUES (:pupilId, :gameId, :settings, :at, :at, :money, :served, :full, :finished, :sessionCode, :answers)`,
+      `INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at, money, served, full, finished, session_code, answers, homework_id, completed)
+       VALUES (:pupilId, :gameId, :settings, :at, :at, :money, :served, :full, :finished, :sessionCode, :answers, :homeworkId, :completed)`,
     ),
     updatePlay: db.prepare(
-      "UPDATE class_plays SET updated_at = :at, money = :money, served = :served, full = :full, finished = :finished, answers = coalesce(:answers, answers) WHERE pupil_id = :pupilId AND game_id = :gameId",
+      "UPDATE class_plays SET updated_at = :at, money = :money, served = :served, full = :full, finished = :finished, answers = coalesce(:answers, answers), completed = :completed WHERE pupil_id = :pupilId AND game_id = :gameId",
     ),
     schoolClasses: db.prepare(
       `SELECT c.id, c.name, c.teacher_id, t.name AS teacher, c.created_at,
@@ -201,6 +204,7 @@ export function createClasses(db, h, accounts) {
         : undefined,
     };
   }
+  const homework = createHomework(db, h, accounts);
   const nowIso = () => h.now().toISOString();
   const gameView = (g) => ({
     ...g,
@@ -329,6 +333,8 @@ export function createClasses(db, h, accounts) {
         if (!licence.limits.analysis) return send(res, 402, { error: "Results by material type come with a school licence." });
         return send(res, 200, analyse([c.id], true));
       }
+      const hw = await homework.handleTeacher(req, res, { t, c, mine, licence, rest });
+      if (hw !== null) return hw;
       if (req.method !== "GET" && !mine) return send(res, 403, { error: "This is another teacher's class: you can see its results but not change it." });
       if (rest === "" && req.method === "POST") {
         accounts.requireActiveClass(t, c.id, "change things");
@@ -461,7 +467,8 @@ export function createClasses(db, h, accounts) {
         // The class's open live game, if the teacher has started one: the pupil's start screen offers it.
         const g = view.tracking ? q.liveGames.get(c.id, nowIso()) : undefined;
         const liveGame = g ? { code: g.code, title: g.title, settings: JSON.parse(g.settings), startedAt: g.startedAt ?? null } : null;
-        return send(res, 200, { name: p.name, class: view, liveGame });
+        const set = view.tracking ? homework.forPupil(c, owner, p.id) : [];
+        return send(res, 200, { name: p.name, class: view, liveGame, homework: set });
       }
       if (pm[2] && req.method === "POST") {
         if (!view.tracking) return send(res, 410, { error: "Your teacher's class isn't recording games at the moment." });
@@ -477,9 +484,13 @@ export function createClasses(db, h, accounts) {
         if (a.error) return send(res, 400, { error: a.error });
         const answers = a.answers ? JSON.stringify(a.answers) : null;
         const at = nowIso();
-        const sessionCode = body?.session ? normaliseCode(body.session) : null;
-        const row = { pupilId: p.id, gameId, settings: JSON.stringify(s.settings), at, money: g.money, served: g.served, full: g.full, finished: g.finished ? 1 : 0, sessionCode, answers };
+        const hw = homework.homeworkFor(c, owner, body?.homework, s.settings);
+        if (hw.error) return send(res, 400, { error: hw.error });
+        // Homework is played on its own, never in a class game.
+        const sessionCode = body?.session && !hw.id ? normaliseCode(body.session) : null;
         const old = q.play.get(p.id, gameId);
+        const completed = isCompleted(s.settings, g, old ? old.started_at : at, at) ? 1 : 0;
+        const row = { pupilId: p.id, gameId, settings: JSON.stringify(s.settings), at, money: g.money, served: g.served, full: g.full, finished: g.finished ? 1 : 0, sessionCode, answers, homeworkId: hw.id, completed };
         if (!old) {
           if (q.playCount.get(p.id).n >= MAX_PLAYS) return send(res, 429, { error: "That's the most games the class can record for one pupil." });
           if (g.served > 3) return send(res, 409, { error: "This game started before you joined the class." });
@@ -491,7 +502,7 @@ export function createClasses(db, h, accounts) {
             if (old.finished || backwards) return send(res, 409, { error: "That doesn't follow from the game's last score." });
             const seconds = (Date.parse(at) - Date.parse(old.started_at)) / 1000;
             if (g.served > 3 + seconds / 1.5) return send(res, 409, { error: "Too fast." });
-            const { settings: _played, sessionCode: _session, ...update } = row;
+            const { settings: _played, sessionCode: _session, homeworkId: _homework, ...update } = row;
             q.updatePlay.run(update);
           }
         }

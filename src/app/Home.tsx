@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
-import { checkClassMembership, getClassPublic, joinClass, type ClassMembership, type LiveGameOffer } from "../results/classroom";
+import { checkClassMembership, getClassPublic, joinClass, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
 import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { Link } from "./router";
 import { CONTENT } from "../content";
@@ -28,6 +28,7 @@ export function Home({
   classroom,
   onJoinedClass,
   onLeaveClass,
+  onHomework,
   teacherName,
 }: {
   settings: Settings;
@@ -48,6 +49,8 @@ export function Home({
   classroom: ClassMembership | null;
   onJoinedClass: (m: ClassMembership | null) => void;
   onLeaveClass: () => void;
+  /** Play a homework the teacher set. */
+  onHomework: (hw: PupilHomework) => void;
   /** The signed-in teacher's name, or null. */
   teacherName: string | null;
 }) {
@@ -79,7 +82,15 @@ export function Home({
 
         <Account auth={auth} sendsResults={sendsResults} />
         {auth.ready && (
-          <Classroom classroom={classroom} onChange={onJoinedClass} onLeave={onLeaveClass} membership={membership} onJoinedGame={onJoined} leaderboard={auth.config.leaderboard} />
+          <Classroom
+            classroom={classroom}
+            onChange={onJoinedClass}
+            onLeave={onLeaveClass}
+            membership={membership}
+            onJoinedGame={onJoined}
+            onHomework={onHomework}
+            leaderboard={auth.config.leaderboard}
+          />
         )}
         {auth.ready && auth.config.leaderboard && (
           <ClassGame
@@ -312,6 +323,7 @@ function Classroom({
   onLeave,
   membership,
   onJoinedGame,
+  onHomework,
   leaderboard,
 }: {
   classroom: ClassMembership | null;
@@ -319,11 +331,13 @@ function Classroom({
   onLeave: () => void;
   membership: Membership | null;
   onJoinedGame: (m: Membership) => void;
+  onHomework: (hw: PupilHomework) => void;
   leaderboard: boolean;
 }) {
   const [tracking, setTracking] = useState(true);
   const [removed, setRemoved] = useState(false);
   const [offer, setOffer] = useState<LiveGameOffer | null>(null);
+  const [homework, setHomework] = useState<PupilHomework[]>([]);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const id = useId();
@@ -348,6 +362,7 @@ function Classroom({
         if (!live) return;
         setTracking(r.tracking);
         setOffer(r.liveGame);
+        setHomework(r.homework);
         if (JSON.stringify(r.membership) !== JSON.stringify(latest.current)) onChange(r.membership);
       } catch (e) {
         const status = (e as { status?: number }).status;
@@ -415,9 +430,60 @@ function Classroom({
           )}
         </div>
       )}
+      {tracking && homework.length > 0 && <HomeworkList homework={homework} inClassGame={inClassGame} onPlay={onHomework} />}
       <button type="button" className="btn ghost" onClick={() => window.confirm(`Leave ${classroom.name}? Your teacher will stop seeing your games.`) && onLeave()}>
         Leave the class
       </button>
+    </div>
+  );
+}
+
+const PUPIL_STATUS: Record<PupilHomework["status"], string> = {
+  done: "Done",
+  "done-late": "Done (late)",
+  started: "Started",
+  "not-started": "To do",
+  late: "Late",
+};
+
+const dueText = (iso: string) => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+};
+
+/** The homework the teacher set the class: what to play, when it's due, and how the pupil is getting on. */
+function HomeworkList({ homework, inClassGame, onPlay }: { homework: PupilHomework[]; inClassGame: boolean; onPlay: (hw: PupilHomework) => void }) {
+  const id = useId();
+  return (
+    <div className="homework" role="group" aria-labelledby={`${id}-h`}>
+      <p id={`${id}-h`}>
+        <b>Your homework</b>
+      </p>
+      <ul className="pupilhw">
+        {homework.map((hw) => {
+          const done = hw.status === "done" || hw.status === "done-late";
+          const name = hw.title || describeSettings(hw.settings);
+          return (
+            <li key={hw.id}>
+              <span>
+                <b>{name}</b> <span className={`hwstatus ${hw.status}`}>{PUPIL_STATUS[hw.status]}</span>
+                <br />
+                <small>
+                  Due {dueText(hw.dueAt)} · {hw.title ? `${describeSettings(hw.settings)} · ` : ""}
+                  {hw.games === 1 ? "play 1 game to the end" : `play ${hw.games} games to the end (${Math.min(hw.completed, hw.games)} done)`}
+                  {hw.best ? ` · your best £${hw.best.money}${hw.best.percent === null ? "" : ` (${hw.best.percent}%)`}` : ""}
+                </small>
+              </span>
+              <button type="button" className={done ? "btn ghost" : "btn"} disabled={inClassGame} onClick={() => onPlay(hw)}>
+                {done ? "Play it again" : hw.status === "not-started" ? "Do your homework" : "Carry on"}
+                <span className="visually-hidden">: {name}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {inClassGame && <p className="hint">Leave the class game to do your homework.</p>}
     </div>
   );
 }

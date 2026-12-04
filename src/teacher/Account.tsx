@@ -65,7 +65,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
         setMessage(
           plan === "school"
             ? "Your school licence is ready: 20 classes across the school. Share the school code below with your colleagues. Thank you!"
-            : "You're on the teacher plan: up to 5 classes, with each pupil's history. Thank you!",
+            : "You're on the teacher plan: up to 5 classes, with each pupil's history and homework. Thank you!",
         );
         return;
       }
@@ -130,7 +130,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
                     <p>
                       <b>Teacher plan, {billing.plans.teacher.label}</b>
                       <br />
-                      <small>Up to 5 classes of up to 30 pupils, with each pupil's history and live class games.</small>
+                      <small>Up to 5 classes of up to 30 pupils, with each pupil's history, homework and live class games.</small>
                     </p>
                     <button type="button" className="btn" disabled={busy !== null} onClick={() => void buy("teacher")}>
                       {busy === "teacher" ? "Opening Paddle…" : "Subscribe"}

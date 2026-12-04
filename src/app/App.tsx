@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CONTENT, jobCategory } from "../content";
-import { summarise, type Settings } from "../engine/game";
+import { DAY_LENGTH, summarise, type Settings } from "../engine/game";
 import type { Misses } from "../engine";
 import { CALLBACK_PATH } from "../auth/dino";
 import { useAuth, type Auth } from "../auth/useAuth";
 import { buildPayload, sendResult, type SendOutcome } from "../results/callback";
-import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership } from "../results/classroom";
+import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership, type PupilHomework } from "../results/classroom";
 import { createProgressReporter, createReporter, loadMembership, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
 import { Account } from "../teacher/Account";
 import { Admin } from "../teacher/Admin";
@@ -119,6 +119,8 @@ export function App() {
   const [game, setGame] = useState<{ key: number; seed: number } | null>(null);
   const [membership, setMembership] = useState<Membership | null>(loadMembership);
   const [classroom, setClassroom] = useState<ClassMembership | null>(loadClassMembership);
+  // The homework being played: its settings, and every game is recorded against it, until the pupil goes back to the start.
+  const [homework, setHomework] = useState<PupilHomework | null>(null);
   const games = useRef(0);
   const joined = (m: Membership | null) => {
     saveMembership(m);
@@ -129,7 +131,8 @@ export function App() {
     setClassroom(m);
   };
   // In a class game everyone plays the teacher's settings; in a class, the class's if it sets them.
-  const settings = membership?.settings ?? classroom?.settings ?? saved.settings;
+  // Homework is played with the settings the teacher set for it (never while in a class game).
+  const settings = membership?.settings ?? homework?.settings ?? classroom?.settings ?? saved.settings;
   const teacherName = teacher.me ? teacher.me.name || "Teacher" : null;
 
   const update = (next: Saved) => {
@@ -150,10 +153,19 @@ export function App() {
     navigate(`/game${kept()}`);
   };
 
-  // A game belongs to the game page: leaving it (Back, or the browser's back button) ends it.
+  const startHomework = (hw: PupilHomework) => {
+    if (membership) return;
+    setHomework(hw);
+    start();
+  };
+
+  // A game belongs to the game page: leaving it (Back, or the browser's back button) ends it, and
+  // the homework it was played for.
   useEffect(() => {
-    if (path !== "/game" && game) setGame(null);
-  }, [path, game]);
+    if (path === "/game") return;
+    if (game) setGame(null);
+    if (homework) setHomework(null);
+  }, [path, game, homework]);
 
   const withBar = (page: ReactNode) => (
     <>
@@ -176,6 +188,7 @@ export function App() {
         settings={settings}
         membership={membership}
         classroom={classroom}
+        homework={homework}
         saved={saved}
         auth={auth}
         onSave={update}
@@ -219,6 +232,7 @@ export function App() {
         classroom={classroom}
         onJoinedClass={joinedClass}
         onLeaveClass={() => joinedClass(null)}
+        onHomework={startHomework}
         teacherName={teacherName}
       />,
     );
@@ -306,6 +320,7 @@ function Game({
   settings,
   membership,
   classroom,
+  homework,
   saved,
   auth,
   onSave,
@@ -316,6 +331,7 @@ function Game({
   settings: Settings;
   membership: Membership | null;
   classroom: ClassMembership | null;
+  homework: PupilHomework | null;
   saved: Saved;
   auth: Auth;
   onSave: (s: Saved) => void;
@@ -334,9 +350,16 @@ function Game({
   const startedAt = useRef(new Date());
   const [gameId] = useState(() => crypto.randomUUID());
   const [reporter] = useState(() => (membership ? createReporter(membership, gameId) : null));
-  // A pupil in a class: every game is recorded for their teacher, with the settings it was played with.
+  // A pupil in a class: every game is recorded for their teacher, with the settings it was played
+  // with, and the homework it was played for.
   const [classReporter] = useState(() =>
-    classroom ? createProgressReporter(classPlayUrl(classroom, gameId), classroom.pupilToken, { settings, session: membership?.code ?? null }) : null,
+    classroom
+      ? createProgressReporter(
+          classPlayUrl(classroom, gameId),
+          classroom.pupilToken,
+          homework ? { settings, homework: homework.id } : { settings, session: membership?.code ?? null },
+        )
+      : null,
   );
   const key = bestKey(state.settings);
 
@@ -420,7 +443,15 @@ function Game({
   }, [state.phase]);
 
   if (state.phase === "end") {
-    return <Summary summary={summarise(state)} newBest={result?.newBest ?? false} sent={sent} classResult={classResult} onAgain={onAgain} onHome={onHome} />;
+    const sum = summarise(state);
+    // Played to its end (the server checks the same): the day's 8 customers or out of stars, or the clock ran out.
+    const counted = state.settings.mode === "day" ? sum.served >= DAY_LENGTH || state.stars <= 0 : state.endedBy === "time";
+    const homeworkNote = homework
+      ? counted
+        ? `This game counts towards your homework${homework.title ? `: ${homework.title}` : ""}.`
+        : "You stopped before the end, so this game doesn't count towards your homework. Play it to the end to count it."
+      : null;
+    return <Summary summary={sum} newBest={result?.newBest ?? false} sent={sent} classResult={classResult} homeworkNote={homeworkNote} onAgain={onAgain} onHome={onHome} />;
   }
   return <Play state={state} dispatch={dispatch} best={saved.best[key] ?? 0} canFlag={auth.config.flags} />;
 }

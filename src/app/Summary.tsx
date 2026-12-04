@@ -20,6 +20,7 @@ export function Summary({
   newBest,
   sent,
   classResult = null,
+  homeworkNote = null,
   onAgain,
   onHome,
 }: {
@@ -27,6 +28,8 @@ export function Summary({
   newBest: boolean;
   sent: SendOutcome | "sending" | null;
   classResult?: ReportResult | "sending" | null;
+  /** Whether the game counted towards the homework it was played for. */
+  homeworkNote?: string | null;
   onAgain: () => void;
   onHome: () => void;
 }) {
@@ -85,6 +88,11 @@ export function Summary({
                 : classResult.rank
                   ? `You're ${ordinal(classResult.rank)} of ${classResult.of} on the class leaderboard.`
                   : "Your score is on the class leaderboard."}
+          </p>
+        )}
+        {homeworkNote && (
+          <p className="sent" role="status">
+            {homeworkNote}
           </p>
         )}
         {newBest && (

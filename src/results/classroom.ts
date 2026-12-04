@@ -83,16 +83,32 @@ export interface LiveGameOffer {
   startedAt: string | null;
 }
 
+/** Homework the teacher has set the class (server/homework.mjs), and how this pupil is getting on. */
+export interface PupilHomework {
+  id: string;
+  title: string;
+  settings: Settings;
+  /** How many games to play to the end. */
+  games: number;
+  setAt: string;
+  dueAt: string;
+  status: "done" | "done-late" | "started" | "not-started" | "late";
+  /** Games played to the end so far. */
+  completed: number;
+  best: { money: number; percent: number | null } | null;
+}
+
 /** The pupil's class as it is now (the teacher may have renamed them or changed the settings). Throws 401 if they were removed. */
 export async function checkClassMembership(
   m: ClassMembership,
   f?: typeof fetch,
-): Promise<{ membership: ClassMembership; tracking: boolean; liveGame: LiveGameOffer | null }> {
-  const r = await request<{ name: string; class: ClassPublic; liveGame?: LiveGameOffer | null }>(`${at(m.code)}/pupils/${m.pupilId}`, { token: m.pupilToken }, f);
+): Promise<{ membership: ClassMembership; tracking: boolean; liveGame: LiveGameOffer | null; homework: PupilHomework[] }> {
+  const r = await request<{ name: string; class: ClassPublic; liveGame?: LiveGameOffer | null; homework?: PupilHomework[] }>(`${at(m.code)}/pupils/${m.pupilId}`, { token: m.pupilToken }, f);
   return {
     membership: { ...m, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilName: r.name },
     tracking: r.class.tracking,
     liveGame: r.liveGame ?? null,
+    homework: r.homework ?? [],
   };
 }
 

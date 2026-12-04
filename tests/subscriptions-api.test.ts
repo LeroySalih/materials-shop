@@ -485,6 +485,119 @@ describe("classes", () => {
   });
 });
 
+describe("homework", () => {
+  const G = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const TIMED = { ...SETTINGS, mode: "timed", minutes: 3 };
+
+  it("is set on the teacher plan, played by pupils and listed by who has done it", async () => {
+    const kim = await signup();
+    const cls = (await call("POST", "/api/classes", { name: "10D", settings: null }, kim)).body;
+    const join = async (name: string) => (await call("POST", `/api/class/${cls.code}/join`, { name })).body as { pupilId: string; pupilToken: string };
+    const [ana, ben] = [await join("Ana"), await join("Ben")];
+    await join("Cleo");
+    const status = (p: { pupilId: string; pupilToken: string }) => call("GET", `/api/class/${cls.code}/pupils/${p.pupilId}`, undefined, p.pupilToken);
+    const due = new Date(clock + 3 * DAY).toISOString();
+
+    // The free plan has no homework.
+    const free = await call("POST", `/api/classes/${cls.id}/homework`, { settings: SETTINGS, dueAt: due }, kim);
+    expect(free.status).toBe(402);
+    expect(free.body.error).toMatch(/teacher plan/);
+    expect((await status(ana)).body.homework).toEqual([]);
+
+    const boss = await signup("boss@school.test", "Boss");
+    const code = (await call("POST", "/api/admin/codes", { count: 1, days: 30 }, boss)).body.codes[0];
+    expect((await call("POST", "/api/teacher/redeem", { code }, kim)).body.licence.limits.homework).toBe(true);
+
+    expect((await call("POST", `/api/classes/${cls.id}/homework`, { settings: SETTINGS, dueAt: new Date(clock - 1000).toISOString() }, kim)).status).toBe(400);
+    expect((await call("POST", `/api/classes/${cls.id}/homework`, { settings: SETTINGS, dueAt: due, games: 0 }, kim)).status).toBe(400);
+    const hw = await call("POST", `/api/classes/${cls.id}/homework`, { title: " Timbers  test ", settings: SETTINGS, dueAt: due }, kim);
+    expect(hw.status).toBe(201);
+    expect(hw.body).toMatchObject({ title: "Timbers test", settings: SETTINGS, games: 1, dueAt: due });
+    const other = await signup("lee@school.test", "Lee");
+    expect((await call("GET", `/api/classes/${cls.id}/homework`, undefined, other)).status).toBe(404);
+
+    expect((await status(ana)).body.homework).toEqual([expect.objectContaining({ id: hw.body.id, title: "Timbers test", status: "not-started", completed: 0, best: null })]);
+
+    const play = (p: { pupilId: string; pupilToken: string }, game: number, progress: object, settings: object = SETTINGS) =>
+      call("POST", `/api/class/${cls.code}/pupils/${p.pupilId}/plays/${G(game)}`, { settings, homework: hw.body.id, ...progress }, p.pupilToken);
+    // The game must be the one set.
+    expect((await play(ana, 9, { money: 0, served: 0, full: 0, finished: false }, { ...SETTINGS, difficulty: "hard" })).status).toBe(400);
+
+    // Ana plays the whole day; Ben stops after 3 customers; Cleo does nothing.
+    await play(ana, 1, { money: 0, served: 0, full: 0, finished: false });
+    await play(ben, 2, { money: 0, served: 0, full: 0, finished: false });
+    clock += 120_000;
+    expect((await play(ana, 1, { money: 350, served: 8, full: 6, finished: true })).status).toBe(200);
+    expect((await play(ben, 2, { money: 100, served: 3, full: 2, finished: true })).status).toBe(200);
+
+    let list = await call("GET", `/api/classes/${cls.id}/homework/${hw.body.id}`, undefined, kim);
+    expect(list.body.pupils).toEqual([
+      expect.objectContaining({ name: "Ana", status: "done", games: 1, completed: 1, best: expect.objectContaining({ money: 350, percent: 88, completed: true }) }),
+      expect.objectContaining({ name: "Ben", status: "started", games: 1, completed: 0, best: expect.objectContaining({ money: 100, completed: false }) }),
+      expect.objectContaining({ name: "Cleo", status: "not-started", started: false, best: null }),
+    ]);
+    expect((await call("GET", `/api/classes/${cls.id}/homework`, undefined, kim)).body).toMatchObject({
+      pupils: 3,
+      homework: [{ id: hw.body.id, counts: { done: 1, doneLate: 0, started: 1, notStarted: 1, late: 0 } }],
+    });
+    expect((await status(ana)).body.homework[0]).toMatchObject({ status: "done", completed: 1, best: { money: 350, percent: 88 } });
+    // A homework game is still one of the pupil's games, and never a class game's.
+    const games = (await call("GET", `/api/classes/${cls.id}/pupils/${ana.pupilId}`, undefined, kim)).body.games;
+    expect(games).toEqual([expect.objectContaining({ money: 350, sessionCode: null })]);
+
+    // After the due date: Ben and Cleo are late; Ben finishes a day late.
+    days(4);
+    list = await call("GET", `/api/classes/${cls.id}/homework/${hw.body.id}`, undefined, kim);
+    expect(list.body.pupils.map((p: { status: string; started: boolean }) => [p.status, p.started])).toEqual([
+      ["done", true],
+      ["late", true],
+      ["late", false],
+    ]);
+    await play(ben, 3, { money: 0, served: 0, full: 0, finished: false });
+    clock += 60_000;
+    await play(ben, 3, { money: 0, served: 5, full: 0, finished: true }); // out of stars counts as the day's end
+    list = await call("GET", `/api/classes/${cls.id}/homework/${hw.body.id}`, undefined, kim);
+    expect(list.body.pupils[1]).toMatchObject({ name: "Ben", status: "done-late", games: 2, completed: 1 });
+
+    // The due date can move, and the list follows.
+    await call("POST", `/api/classes/${cls.id}/homework/${hw.body.id}`, { dueAt: new Date(clock + DAY).toISOString() }, kim);
+    list = await call("GET", `/api/classes/${cls.id}/homework/${hw.body.id}`, undefined, kim);
+    expect(list.body.pupils.map((p: { status: string }) => p.status)).toEqual(["done", "done", "not-started"]);
+
+    // Deleting homework keeps the pupils' games.
+    expect((await call("DELETE", `/api/classes/${cls.id}/homework/${hw.body.id}`, undefined, kim)).status).toBe(204);
+    expect((await call("GET", `/api/classes/${cls.id}/homework`, undefined, kim)).body.homework).toEqual([]);
+    expect((await call("GET", `/api/classes/${cls.id}/pupils/${ben.pupilId}`, undefined, kim)).body.games).toHaveLength(2);
+  });
+
+  it("counts a game against the clock only when it ran for its minutes, and asks for the number of games set", async () => {
+    const kim = await signup();
+    const boss = await signup("boss@school.test", "Boss");
+    const code = (await call("POST", "/api/admin/codes", { count: 1, days: 30 }, boss)).body.codes[0];
+    await call("POST", "/api/teacher/redeem", { code }, kim);
+    const cls = (await call("POST", "/api/classes", { name: "11B", settings: null }, kim)).body;
+    const ana = (await call("POST", `/api/class/${cls.code}/join`, { name: "Ana" })).body;
+    const hw = (await call("POST", `/api/classes/${cls.id}/homework`, { settings: TIMED, games: 2, dueAt: new Date(clock + DAY).toISOString() }, kim)).body;
+    const play = (game: number, progress: object) =>
+      call("POST", `/api/class/${cls.code}/pupils/${ana.pupilId}/plays/${G(game)}`, { settings: TIMED, homework: hw.id, ...progress }, ana.pupilToken);
+    const mine = async () => (await call("GET", `/api/class/${cls.code}/pupils/${ana.pupilId}`, undefined, ana.pupilToken)).body.homework[0];
+
+    // Stopped after a minute: recorded, not counted.
+    await play(1, { money: 0, served: 0, full: 0, finished: false });
+    clock += 60_000;
+    await play(1, { money: 50, served: 1, full: 1, finished: true });
+    expect(await mine()).toMatchObject({ status: "started", completed: 0 });
+    // Two full games of 3 minutes: done.
+    for (const g of [2, 3]) {
+      await play(g, { money: 0, served: 0, full: 0, finished: false });
+      clock += 3 * 60_000;
+      await play(g, { money: 200, served: 5, full: 3, finished: true });
+      clock += 1000;
+    }
+    expect(await mine()).toMatchObject({ status: "done", completed: 2, best: { money: 200 } });
+  });
+});
+
 describe("school licence", () => {
   const G1 = "00000000-0000-4000-8000-000000000001";
   const G2 = "00000000-0000-4000-8000-000000000002";

@@ -93,14 +93,14 @@ export function Terms() {
           like, with no card. The free plan doesn't show each pupil's games and totals (pupil history).
         </li>
         <li>
-          <b>Teacher plan:</b> up to 5 classes of up to 30 pupils, with pupil history, for the yearly price shown on the{" "}
+          <b>Teacher plan:</b> up to 5 classes of up to 30 pupils, with pupil history and homework, for the yearly price shown on the{" "}
           <Link to="/pricing">pricing page</Link>{" "}
           when you subscribe. It renews each year until you cancel. You can cancel at any time from <i>Your account</i>; you keep the plan until
           the end of the year you have paid for.
         </li>
         <li>
           <b>School licence:</b> 20 classes of up to 30 pupils across the school, for every teacher who joins it with its school code, with pupil
-          history, every class's results shared between those teachers, and results by material type. A teacher buys it for the school for the
+          history and homework, every class's results shared between those teachers, and results by material type. A teacher buys it for the school for the
           yearly price shown on the pricing page, on the same terms as the teacher plan; the teacher who bought it can remove teachers from it.
           A school that pays by invoice gets the licence for the period on its invoice.
         </li>
