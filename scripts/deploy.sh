@@ -35,29 +35,25 @@ main() {
   if ! docker image inspect materials-shop-api:latest >/dev/null 2>&1; then
     echo "No API image yet (first deploy?), so there is no database to back up."
   else
-    if [ -z "$(docker compose ps -q --status running api)" ]; then
-      echo "The API is not running; starting it to take the backup."
-      docker compose up -d --no-build api
-    fi
+    # A throwaway container from the API image, with the database volume mounted, takes the
+    # backup. It does not need the API itself to be running (or healthy: a broken release that
+    # crash-loops can still be backed up and then fixed by this deploy). VACUUM INTO gives a
+    # consistent copy even while the API is writing.
     tmp_in_volume="/data/deploy-backup-$stamp.db"
     out="$backups/materials-shop-$stamp.db"
     local log code
     set +e
-    log="$(docker compose exec -T api node backup.mjs "$tmp_in_volume" 2>&1)"
+    log="$(docker compose run --rm --no-deps -T --user root -v "$backups:/out" api sh -c \
+      "node backup.mjs '$tmp_in_volume' && cp '$tmp_in_volume' '/out/$(basename "$out")'; code=\$?; rm -f '$tmp_in_volume'; chown \"\$(stat -c %u:%g /out)\" '/out/$(basename "$out")' 2>/dev/null; exit \$code" 2>&1)"
     code=$?
     set -e
     printf '%s\n' "$log"
-    # An API image from before this script ignores the path and picks its own name.
-    if [ "$code" -eq 0 ] && [[ "$log" =~ Backed\ up\ to\ (/data/[^[:space:]]+\.db) ]]; then
-      tmp_in_volume="${BASH_REMATCH[1]}"
-    fi
     if [ "$code" -eq 2 ]; then
       echo "The API has no database yet, so there is nothing to back up."
     elif [ "$code" -ne 0 ]; then
+      rm -f -- "$out"
       die "Backup failed (exit $code). Nothing was pulled or rebuilt."
     else
-      docker compose cp "api:$tmp_in_volume" "$out"
-      docker compose exec -T api rm -f "$tmp_in_volume"
       [ -s "$out" ] || die "Backup copy $out is empty. Nothing was pulled or rebuilt."
       echo "Saved $out ($(du -h "$out" | cut -f1))"
       # Keep the newest $keep deploy backups.
