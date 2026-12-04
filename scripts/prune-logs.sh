@@ -45,13 +45,20 @@ install_cron() {
   local script
   script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
   if command -v crontab >/dev/null 2>&1; then
-    local line="30 3 * * * $script >> /var/log/materials-shop-prune-logs.log 2>&1"
-    if crontab -l 2>/dev/null | grep -Fq "$script"; then
-      echo "Already in root's crontab."
+    [ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo) so the job goes in root's crontab." >&2; exit 1; }
+    local line existing
+    line="30 3 * * * $script >> /var/log/materials-shop-prune-logs.log 2>&1"
+    # `crontab -l` fails when root has no crontab yet: that is an empty one, not an error.
+    existing="$(crontab -l 2>/dev/null || true)"
+    if grep -Fq "$script" <<<"$existing"; then
+      echo "Already in root's crontab:"
     else
-      (crontab -l 2>/dev/null; echo "$line") | crontab -
-      echo "Added to root's crontab: $line"
+      printf '%s\n' "$existing" "$line" | sed '/^$/d' | crontab -
+      grep -Fq "$script" <<<"$(crontab -l 2>/dev/null || true)" || { echo "Writing root's crontab failed." >&2; exit 1; }
+      echo "Added to root's crontab (daily at 03:30):"
     fi
+    crontab -l | grep -F "$script"
+    echo "Check it: sudo crontab -l; after a run: cat /var/log/materials-shop-prune-logs.log"
   elif command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     # No cron: a systemd timer instead (daily at 03:30; Persistent catches up a run missed while off).
     [ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo) to install the systemd timer." >&2; exit 1; }
