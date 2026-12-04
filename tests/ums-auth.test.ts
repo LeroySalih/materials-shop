@@ -618,7 +618,11 @@ describe("Your profile (/profile)", () => {
     expect(mine.classes[0].games[0]).toMatchObject({ money: 75, served: 2, full: 1, finished: false, answers: 2, homework: null, settings: { mode: "day", difficulty: "standard" } });
     expect(JSON.stringify(mine)).not.toMatch(/token|hash|pupilId/i);
 
+    // The plan UMS gave the teacher is stored as an object; the profile gives it in words.
+    expect((await api("/api/billing/status", t)).status).toBe(200);
+    expect(JSON.parse((db.prepare("SELECT ums_plan FROM teachers").get() as { ums_plan: string }).ums_plan).plan).toBeTypeOf("object");
     const teacher = await (await api("/api/me/data", t)).json();
+    expect(teacher.teacher.plan).toBe("Teacher Free");
     expect(teacher.teacher).toMatchObject({ name: "Leroy Salih", classes: [{ name: "7A", code: cls.code, pupils: 1 }] });
     expect(teacher.classes).toEqual([]);
   });

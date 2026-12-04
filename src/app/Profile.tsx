@@ -2,7 +2,7 @@
 // looking at it. Three places, each said plainly: their school account (read live from UMS through
 // this site's server, never stored here), this site's database (/api/me/data), and this device
 // (localStorage). Read-only.
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { Component, isValidElement, useEffect, useId, useState, type ReactNode } from "react";
 import { CONTENT } from "../content";
 import type { Settings } from "../engine/game";
 import type { Auth } from "../auth/useAuth";
@@ -89,6 +89,15 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hou
 const when = (iso: string | null | undefined) => (iso ? `${fmtDate(iso)} ${clock(iso)}` : "—");
 const day = (iso: string | null | undefined) => (iso ? fmtDate(iso) : "—");
 const yesNo = (b: boolean) => (b ? "Yes" : "No");
+/** A game's settings in words; a game saved with settings this version doesn't know shows a dash. */
+const settingsText = (st: Settings | null | undefined) => {
+  if (!st) return "—";
+  try {
+    return describeSettings(st);
+  } catch {
+    return "—";
+  }
+};
 const pct = (money: number, served: number) => {
   const p = percentOf(money, served);
   return p === null ? "—" : `${p}%`;
@@ -103,6 +112,38 @@ const ROLE_NAMES: Record<string, string> = {
 };
 const roleName = (r: string) => ROLE_NAMES[r] ?? r.replace(/_/g, " ");
 
+/** Any value as something React can show: text for anything that isn't already an element (an object is never a child). */
+function show(v: unknown): ReactNode {
+  if (v === null || v === undefined || v === "") return "—";
+  if (isValidElement(v) || typeof v === "string" || typeof v === "number") return v;
+  if (typeof v === "boolean") return yesNo(v);
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+/** If one part of the page can't be drawn, say so there instead of blanking the whole site. */
+class PartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(e: unknown) {
+    console.error("Profile: couldn't show this part", e);
+  }
+  render() {
+    return this.state.failed ? (
+      <p className="notice" role="alert">
+        Something here couldn't be shown. Please tell your teacher or the site's admin.
+      </p>
+    ) : (
+      this.props.children
+    );
+  }
+}
+
 /** A titled box for one place the data is kept. */
 function Place({ title, where, children }: { title: string; where: ReactNode; children: ReactNode }) {
   const id = useId();
@@ -110,7 +151,7 @@ function Place({ title, where, children }: { title: string; where: ReactNode; ch
     <section className="panel profile" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
       <p className="hint">{where}</p>
-      {children}
+      <PartBoundary>{children}</PartBoundary>
     </section>
   );
 }
@@ -122,7 +163,7 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([k, v]) => (
         <div key={k}>
           <dt>{k}</dt>
-          <dd>{v === null || v === undefined || v === "" ? "—" : v}</dd>
+          <dd>{show(v)}</dd>
         </div>
       ))}
     </dl>
@@ -148,7 +189,7 @@ function Table({ caption, head, rows, empty }: { caption: string; head: string[]
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((c, j) => (
-                <td key={j}>{c}</td>
+                <td key={j}>{show(c)}</td>
               ))}
             </tr>
           ))}
@@ -242,7 +283,7 @@ function ServerData({ data }: { data: AppData }) {
               head={["Started", "Game", "Takings", "Customers", "Full sales", "%", "Finished", "Played for", "Answers kept"]}
               rows={c.games.map((g) => [
                 when(g.startedAt),
-                g.settings ? describeSettings(g.settings) : "—",
+                settingsText(g.settings),
                 `£${g.money}`,
                 g.served,
                 g.full,
@@ -348,7 +389,7 @@ function DeviceData({ saved, membership, classroom }: { saved: Saved; membership
     <>
       <Facts
         rows={[
-          ["Game settings", describeSettings(saved.settings)],
+          ["Game settings", settingsText(saved.settings)],
           ["Best scores", bests.length ? bests.map(([k, v]) => `${k}: ${v}`).join("; ") : null],
           ["Materials to practise", misses.length ? `${misses.length} (customers needing them come more often)` : null],
           ["Class you're in", classroom ? `${classroom.name} (${classroom.teacher}), as ${classroom.pupilName}` : null],

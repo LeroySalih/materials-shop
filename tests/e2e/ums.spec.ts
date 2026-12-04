@@ -163,6 +163,21 @@ test("Your profile shows the school account, the server's data and this device's
   await noA11y(page);
 });
 
+test("Your profile never blanks the page on data it doesn't expect", async ({ page }) => {
+  await ums(page, signedIn("g-school"));
+  await page.route("**/api/auth/profile", (r) => json(r, PROFILE));
+  const odd = {
+    ...DATA,
+    teacher: { name: "Noor Haddad", email: null, createdAt: "2026-12-01T00:00:00Z", trialEndsAt: "2026-12-08T00:00:00Z", lastSeenAt: null, school: null, pendingSchoolName: null,
+      plan: { plan_code: "free", plan_name: "Free" }, planCheckedAt: null, linkedToSchoolAccountAt: null, codes: [], classes: [], games: [] },
+    classes: [{ ...DATA.classes[0], games: [{ ...DATA.classes[0]!.games[0]!, settings: { mode: "day", minutes: 5, categories: [], difficulty: "unknown", pastPapersOnly: false } }] }],
+  };
+  await page.route("**/api/me/data", (r) => json(r, odd));
+  await page.goto("/profile");
+  await expect(page.getByRole("heading", { name: "Your teacher account" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
+});
+
 test("Your profile signed out shows only this device", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.goto("/profile");

@@ -4,6 +4,9 @@
 //
 // Flagged answers are not here: a flag stores no name, id or address, so none can be linked to anyone.
 // Nothing here is sent anywhere else; it is read from the database and returned to the person.
+// Every value returned is a string, number, boolean or null (or lists and objects of them): the
+// page shows them as text.
+import { licenceFromUms } from "./billing.mjs";
 
 const parseJson = (s) => {
   try {
@@ -30,6 +33,16 @@ const answersCount = (raw) => {
   const a = parseJson(raw);
   return Array.isArray(a) ? a.length : 0;
 };
+
+const PLAN_NAMES = { free: "Teacher Free", teacher: "Teacher Paid", school: "School Licence" };
+
+/** The plan UMS last gave a teacher, as words ("Teacher Paid (free trial)"), or null. */
+function planName(raw) {
+  const stored = parseJson(raw);
+  if (!stored) return null;
+  const l = licenceFromUms(stored);
+  return `${PLAN_NAMES[l.plan] ?? l.plan}${l.trial ? " (free trial)" : ""}`;
+}
 
 export function createProfile(db) {
   const q = {
@@ -92,7 +105,7 @@ export function createProfile(db) {
           lastSeenAt: t.last_seen_at ?? null,
           school: t.school_name ?? null,
           pendingSchoolName: t.pending_school_name ?? null,
-          plan: parseJson(t.ums_plan)?.plan ?? null,
+          plan: planName(t.ums_plan),
           planCheckedAt: t.ums_plan_at ?? null,
           linkedToSchoolAccountAt: t.ums_mapped_at ?? null,
           codes: q.codes.all(t.id).map((r) => ({ code: r.code, at: r.at, endsAt: r.ends_at })),
