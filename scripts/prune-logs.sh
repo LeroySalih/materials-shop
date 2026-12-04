@@ -10,7 +10,8 @@
 #
 # Usage:
 #   sudo ./scripts/prune-logs.sh                  prune now (prints what it removed)
-#   sudo ./scripts/prune-logs.sh --install-cron   add a daily run (03:30) to root's crontab, once
+#   sudo ./scripts/prune-logs.sh --install-cron   add a daily run (03:30), once: root's crontab, or a
+#                                                 systemd timer where there is no crontab
 #   ./scripts/prune-logs.sh --file <path>         prune one json-file log (for testing)
 # Settings: KEEP_DAYS=14
 
@@ -41,14 +42,47 @@ prune_file() {
 }
 
 install_cron() {
-  local script line
+  local script
   script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-  line="30 3 * * * $script >> /var/log/materials-shop-prune-logs.log 2>&1"
-  if crontab -l 2>/dev/null | grep -Fq "$script"; then
-    echo "Already in root's crontab."
+  if command -v crontab >/dev/null 2>&1; then
+    local line="30 3 * * * $script >> /var/log/materials-shop-prune-logs.log 2>&1"
+    if crontab -l 2>/dev/null | grep -Fq "$script"; then
+      echo "Already in root's crontab."
+    else
+      (crontab -l 2>/dev/null; echo "$line") | crontab -
+      echo "Added to root's crontab: $line"
+    fi
+  elif command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    # No cron: a systemd timer instead (daily at 03:30; Persistent catches up a run missed while off).
+    [ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo) to install the systemd timer." >&2; exit 1; }
+    cat >/etc/systemd/system/materials-shop-prune-logs.service <<UNIT
+[Unit]
+Description=Delete Materials Shop container log lines older than $KEEP_DAYS days
+
+[Service]
+Type=oneshot
+Environment=KEEP_DAYS=$KEEP_DAYS
+ExecStart=$script
+UNIT
+    cat >/etc/systemd/system/materials-shop-prune-logs.timer <<UNIT
+[Unit]
+Description=Daily Materials Shop log clean-up
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now materials-shop-prune-logs.timer
+    echo "No crontab here, so installed a systemd timer (daily 03:30): materials-shop-prune-logs.timer"
+    echo "Check it: systemctl list-timers materials-shop-prune-logs.timer; logs: journalctl -u materials-shop-prune-logs"
   else
-    (crontab -l 2>/dev/null; echo "$line") | crontab -
-    echo "Added to root's crontab: $line"
+    echo "Can't schedule the clean-up: this server has neither crontab nor systemd." >&2
+    echo "Install cron (sudo apt install cron) and run this again." >&2
+    exit 1
   fi
 }
 

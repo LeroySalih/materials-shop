@@ -58,7 +58,9 @@ containers' output with no age limit, so:
   sudo ./scripts/prune-logs.sh                  # run it now
   ```
 
-  Its output goes to `/var/log/materials-shop-prune-logs.log`.
+  With cron, its output goes to `/var/log/materials-shop-prune-logs.log`. A server with no `crontab`
+  gets a systemd timer instead (`materials-shop-prune-logs.timer`; output in
+  `journalctl -u materials-shop-prune-logs`). With neither, it says to install cron.
 
 Only this project's containers are covered. The `cloudflared` container belongs to the DINO compose
 project: check its logs (`docker logs <cloudflared container>`) for visitors' IP addresses; at its
