@@ -48,6 +48,8 @@ export function signInErrorMessage(code: string | null): string | null {
       app_not_registered: "Materials Shop isn't switched on in the school sign-in service yet. Ask the site's admin.",
       refused: "The school sign-in service didn't accept this sign-in. Ask the site's admin.",
       context: "Your school account can't use Materials Shop at the moment. Ask your teacher.",
+      access_pending: "Your account is waiting to be allowed into Materials Shop. Ask your teacher or the site's admin.",
+      access_revoked: "Your account may no longer use Materials Shop. Ask your teacher or the site's admin.",
       unreachable: "Couldn't reach the school sign-in service. Try again when you're online.",
     }[code] ?? "Sign-in didn't work. Please try again."
   );

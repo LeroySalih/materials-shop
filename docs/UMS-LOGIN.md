@@ -158,3 +158,20 @@ Tokens and user data go only to Keycloak and UMS. Under UMS:
 - logs carry ids and status codes only, never tokens, names or emails.
 
 See the report in the project thread for the parts outside this code (hosting, Cloudflare, Paddle).
+
+## When sign-in doesn't stick
+
+- Every sign-in writes one `[auth]` line to the API's log, without personal data:
+  `docker compose logs api | grep "\[auth\]"`. *signed in (one group)*, *… groups to pick from* and
+  *UMS lists no active group* are what UMS said; *UMS refused …* names UMS's error code; *a sign-in
+  ended: refresh_refused* means Keycloak ended its session (its idle or maximum time).
+- While the page is open and in view, the browser renews the context token about every 13 minutes,
+  which also uses the Keycloak refresh token, so Keycloak's *SSO Session Idle* (30 minutes by
+  default) doesn't end the sign-in of someone still using it. A tab left in the background still
+  times out.
+- A sign-in problem or an ended sign-in shows under the top bar on every page; someone in several
+  groups gets the group picker there too, and the top bar offers Sign out while they pick.
+- A Keycloak login that UMS has no account for (`403 signup_required`) is sent to UMS's sign-up page
+  (`details.signup_url`, on UMS only), with `return_to` set to this site's `/api/auth/login`, so
+  they come back signed in. For that, UMS's `app.return_urls` for `material-shop` must allow
+  `https://materials.mr-salih.org/`.

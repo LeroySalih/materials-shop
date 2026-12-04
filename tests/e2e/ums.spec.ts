@@ -103,6 +103,26 @@ test("the top bar has Your profile and Sign out when signed in; Sign out ends th
   expect(loggedOut).toBe(true);
 });
 
+test("any page: a sign-in waiting for a group shows the picker and Sign out; an ended sign-in says so", async ({ page }) => {
+  await ums(page, { state: "pick_group", groups: GROUPS });
+  await page.route("**/api/auth/group", (r) => json(r, signedIn("g-school")));
+  await page.goto("/pricing");
+  const bar = page.getByRole("navigation", { name: "Site" });
+  await expect(bar.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByText("Which school or group are you playing for?")).toBeVisible();
+  await noA11y(page);
+  await page.getByRole("button", { name: "Westfield School" }).click();
+  await expect(bar.getByRole("link", { name: "Your profile" })).toBeVisible();
+  await expect(page.getByText("Which school or group are you playing for?")).toHaveCount(0);
+
+  await page.unroute("**/api/auth/session");
+  await page.route("**/api/auth/session", (r) => json(r, { state: "signed_out", ended: true }));
+  await page.goto("/pricing");
+  await expect(page.getByRole("alert")).toContainText("Your sign-in has ended. Sign in again.");
+  await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Sign In / Up" })).toBeVisible();
+});
+
 const PROFILE = {
   account: { email: "sam@school.test", username: "sam.t", displayName: "Sam", locale: "en", status: "active" },
   person: { id: "sam-w", givenName: "Sam", familyName: "Taylor", group: "Westfield School" },

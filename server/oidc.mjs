@@ -134,7 +134,7 @@ export function createOidc(db, h, cfg) {
       signal: AbortSignal.timeout(10_000),
     });
     const json = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(`UMS ${path} ${r.status} ${json?.error ?? ""}`.trim()), { umsStatus: r.status, umsError: json?.error });
+    if (!r.ok) throw Object.assign(new Error(`UMS ${path} ${r.status} ${json?.error ?? ""}`.trim()), { umsStatus: r.status, umsError: json?.error, umsDetails: json?.details ?? null });
     return json;
   }
 
@@ -156,6 +156,23 @@ export function createOidc(db, h, cfg) {
     const row = q.get.get(sha256(raw));
     return row ? { ...row } : null;
   };
+
+  /**
+   * UMS says this Keycloak login has no UMS account yet (signup_required): send the person to UMS's
+   * own sign-up page, to come back through our sign-in so they arrive signed in. Only a page on UMS.
+   */
+  function signupRedirect(signupUrl, returnTo) {
+    let u;
+    try {
+      u = new URL(String(signupUrl ?? ""), cfg.umsOrigin);
+    } catch {
+      u = null;
+    }
+    if (!u || u.origin !== new URL(cfg.umsOrigin).origin) u = new URL("/signup", cfg.umsOrigin);
+    if (!u.searchParams.has("app")) u.searchParams.set("app", cfg.clientId);
+    if (!u.searchParams.has("return_to")) u.searchParams.set("return_to", `${cfg.appOrigin}/api/auth/login?return=${encodeURIComponent(returnTo || "/")}`);
+    return u.toString();
+  }
 
   /** POSTs must come from this site (SameSite=Lax already stops most cross-site ones). */
   function sameOrigin(req) {
@@ -203,7 +220,7 @@ export function createOidc(db, h, cfg) {
     } catch (e) {
       if (e.umsStatus === 401 || e.umsStatus === 403) {
         console.error(`[auth] UMS refused /v1/context: ${e.umsStatus} ${e.umsError ?? ""}`);
-        throw fail(401, "Your school account can't use Materials Shop in that group.", e.umsError ?? "context_refused");
+        throw Object.assign(fail(401, "Your school account can't use Materials Shop in that group.", e.umsError ?? "context_refused"), { signupUrl: e.umsDetails?.signup_url ?? null });
       }
       throw fail(502, "Couldn't reach the school sign-in service. Try again.", "ums_unreachable");
     }
@@ -326,6 +343,7 @@ export function createOidc(db, h, cfg) {
       } catch (e) {
         // UMS's error code ("unknown_client", "no_account", "account_not_active" …) says which step failed. No personal data.
         console.error(`[auth] UMS refused /v1/me/groups: ${e.umsStatus ?? "no reply"} ${e.umsError ?? e.message}`);
+        if (e.umsError === "signup_required") return redirect(res, signupRedirect(e.umsDetails?.signup_url, login.return_to));
         const why = { unknown_client: "app_not_registered", no_account: "no_account", account_not_active: "account_not_active" }[e.umsError];
         return redirect(res, `/?signin_error=${why ?? (e.umsStatus === 403 || e.umsStatus === 401 ? "refused" : "unreachable")}`);
       }
@@ -347,8 +365,13 @@ export function createOidc(db, h, cfg) {
           await issueContext({ ...s }, groups[0].group_id);
         } catch (e) {
           console.error(`[auth] UMS refused /v1/context: ${e.code ?? e.message}`);
-          return redirect(res, "/?signin_error=context");
+          if (e.code === "signup_required") return redirect(res, signupRedirect(e.signupUrl, login.return_to));
+          return redirect(res, `/?signin_error=${{ app_access_pending: "access_pending", app_access_revoked: "access_revoked" }[e.code] ?? "context"}`);
         }
+        console.log("[auth] signed in (one group)");
+      } else {
+        // No personal data: only how many groups UMS listed.
+        console.log(groups.length ? `[auth] signed in, ${groups.length} groups to pick from` : "[auth] signed in, but UMS lists no active group for this account");
       }
       return redirect(res, login.return_to || "/");
     }
@@ -371,6 +394,8 @@ export function createOidc(db, h, cfg) {
         );
       } catch (e) {
         if (e.status === 401 || e instanceof TokenError) {
+          // Why (no personal data): e.g. refresh_refused = Keycloak's session ended (idle or max time).
+          console.log(`[auth] a sign-in ended: ${e instanceof TokenError ? `context token not accepted (${e.message})` : (e.code ?? e.message)}`);
           endSession(res, s);
           return send(res, 200, { state: "signed_out", ended: true });
         }

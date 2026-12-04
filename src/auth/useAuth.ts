@@ -40,6 +40,8 @@ export interface Auth {
   callbackToken: () => Promise<string | null>;
   /** A fresh token for this site's API for the signed-in user (DINO's, or the UMS context token), else null. */
   userToken: () => Promise<string | null>;
+  /** UMS: where the sign-in stands. "pick_group" and "no_group" are signed in at Keycloak with no user yet. */
+  session: "none" | "signed_in" | "pick_group" | "no_group";
   /** UMS: the groups to choose from right after sign-in, else null. */
   groupChoice: UmsGroup[] | null;
   /** UMS: the person's groups when they have several (to switch), else []. */
@@ -79,6 +81,7 @@ export function useAuth(): Auth {
   const [signingIn, setSigningIn] = useState(false);
   const [groupChoice, setGroupChoice] = useState<UmsGroup[] | null>(null);
   const [groups, setGroups] = useState<UmsGroup[]>([]);
+  const [session, setSession] = useState<Auth["session"]>("none");
 
   const keeper = useMemo(
     () =>
@@ -86,6 +89,7 @@ export function useAuth(): Auth {
         setUser(umsUser(s));
         setGroupChoice(s.state === "pick_group" ? s.groups : null);
         setGroups(s.state === "signed_in" ? s.groups : []);
+        setSession(s.state === "signed_out" ? "none" : s.state);
         if (s.state === "no_group") setError("Your account isn't in a school or group that uses Materials Shop yet. Ask your teacher.");
         if (s.state === "signed_out" && s.ended) setError("Your sign-in has ended. Sign in again.");
       }),
@@ -133,6 +137,24 @@ export function useAuth(): Auth {
   }, [keeper]);
 
   const ums = config.authProvider === "ums";
+  const signedInUms = ums && user !== null;
+
+  // Keep a school-account sign-in alive while the page is open and in view: the token is renewed
+  // (with Keycloak's refresh token) shortly before it ends, so Keycloak's idle limit doesn't end the
+  // sign-in under someone who is still here. A tab left in the background still times out.
+  useEffect(() => {
+    if (!signedInUms) return;
+    const tick = () => {
+      if (document.visibilityState === "visible") void keeper.token();
+    };
+    const timer = window.setInterval(tick, 60_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [signedInUms, keeper]);
+
   const provider = ums ? "ums" : config.dinoOrigin ? "dino" : null;
 
   const signIn = useCallback(() => {
@@ -149,6 +171,7 @@ export function useAuth(): Auth {
 
   const doSignOut = useCallback(() => {
     setUser(null);
+    setSession("none");
     if (ums) {
       keeper.clear();
       void umsSignOut();
@@ -194,6 +217,7 @@ export function useAuth(): Auth {
     signOut: doSignOut,
     callbackToken,
     userToken,
+    session,
     groupChoice,
     groups,
     pickGroup,

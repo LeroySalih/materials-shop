@@ -329,3 +329,4 @@ mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed v
   .facts { grid-template-columns: 1fr; gap: 0; }
   .facts dd { margin-bottom: 6px; }
 }
+.wrap.authnotice { padding-bottom: 0; }
