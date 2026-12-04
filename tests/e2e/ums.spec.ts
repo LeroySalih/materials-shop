@@ -48,7 +48,8 @@ test("Sign in goes to the server's sign-in, and there is no email or password fo
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/login**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Keycloak</title><h1>Sign in to your school account</h1>" }));
   await page.goto("/");
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign In / Up" }).click();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign In", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Password")).toHaveCount(0);
   await expect(page.getByText(/Forgot password\?/)).toBeVisible();

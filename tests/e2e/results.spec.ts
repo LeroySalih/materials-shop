@@ -104,7 +104,7 @@ test("a pupil signs in with DINO and the result is sent with their token", async
 test("a guest's result stays on the device", async ({ page }) => {
   const posts = await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: RESULTS });
   await page.goto("/play?seed=7");
-  await expect(page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign In / Up" })).toBeVisible();
   await expect(page.getByText(/play as a guest/)).toHaveCount(0); // the top bar's Sign in is the only one
   await playDay(page);
   await expect(page.locator(".sent")).toHaveCount(0);
@@ -194,7 +194,8 @@ test("a pupil flags an answer, and a teacher sees and checks it", async ({ page 
 
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("button", { name: "Back to the start" }).click();
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign In / Up" }).click();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign In", exact: true }).click();
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
   await expect(page).toHaveURL(/\/teacher$/);
   await page.getByRole("button", { name: "Flagged answers" }).click();

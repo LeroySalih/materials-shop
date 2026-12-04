@@ -26,6 +26,26 @@ test("the landing page leads to the game, sign-in and sign-up", async ({ page })
 
   await page.goBack();
   await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
+  const menu = page.getByRole("button", { name: "Sign In / Up" });
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  const site = page.getByRole("navigation", { name: "Site" });
+  for (const [name, href] of [
+    ["Sign In", "/signin"],
+    ["Create Pupil Account", "/pricing/pupils"],
+    ["Create Free Teacher Account", "/pricing/teacher-free"],
+    ["Create Teacher Paid Account", "/pricing/teacher-paid"],
+    ["Create School Licence", "/pricing/school-licence"],
+  ] as const) await expect(site.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  await noA11y(page);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await site.getByRole("link", { name: "Create Teacher Paid Account" }).click();
+  await expect(page).toHaveURL(/\/pricing\/teacher-paid$/);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await page.goBack();
   await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
   await expect(page).toHaveURL(/\/signin$/);
   await expect(page.getByRole("heading", { name: "Teacher sign-in" })).toBeVisible();
