@@ -1,6 +1,7 @@
 // A teacher's account: their plan, subscribing to the teacher plan (through Paddle), managing the
 // subscription, a licence code from Leroy, and joining or running a school licence (sold by quote).
 import { useEffect, useId, useRef, useState } from "react";
+import { LEGAL } from "../app/legal";
 import { Link } from "../app/router";
 import {
   billingConfig,
@@ -124,6 +125,10 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
                     {busy === "teacher" ? "Opening Paddle…" : "Subscribe"}
                   </button>
                 </div>
+                <p className="hint">
+                  By subscribing you agree to the <Link to="/terms">terms of service</Link> and the <Link to="/refunds">refund policy</Link> (full
+                  refund within {LEGAL.refundDays} days). Paddle is the seller; we send it no pupil information (<Link to="/privacy">privacy</Link>).
+                </p>
               </>
             )}
             <p className="hint">

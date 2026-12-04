@@ -11,6 +11,7 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 | `/game` | The game itself, then the end-of-game summary. Opened directly it starts a practice game; a live class game can't be restarted, so it goes back to `/play`. | Pupils, guests |
 | `/study` | Study the materials. | Everyone |
 | `/pricing` | The plans: pupils free; teachers free for 1 class of 30; teacher plan £20 a year for 5 classes; school licences quoted (*Ask for a quote* emails `QUOTE_EMAIL`). | Everyone |
+| `/terms`, `/privacy`, `/refunds` | Terms of service, privacy notice and refund policy (draft; [LEGAL.md](LEGAL.md)). Linked from the footer of every page except the game, the pricing page, sign-up and the *Subscribe* box. | Everyone |
 | `/signin` | Sign in. Legacy: teacher email and password (and *Sign in with DINO*). UMS: one **Sign in** button for the school account. | Teachers (pupils with DINO/UMS too) |
 | `/signup` | Legacy: make a free teacher account. UMS: accounts come from the school, so the page explains that signing in puts a teacher on the free plan, with the Sign in button. | Teachers |
 | `/reset-password?token=…` | Choose a new password from the reset email (legacy only). Old `/?reset=…` links still work. | Teachers |

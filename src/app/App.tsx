@@ -19,8 +19,10 @@ import { isAllowedCallbackUrl } from "./config";
 import { Flags } from "./Flags";
 import { Home } from "./Home";
 import { Landing } from "./Landing";
+import { Privacy, Refunds, Terms } from "./Legal";
 import { Pricing } from "./Pricing";
 import { Link, matchPath, navigate, usePath } from "./router";
+import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
 import { Play } from "./Play";
 import { Study } from "./Study";
@@ -155,6 +157,7 @@ export function App() {
     <>
       <SiteHeader path={path} teacherName={teacherName} signedIn={Boolean(auth.user)} />
       {page}
+      <SiteFooter />
     </>
   );
 
@@ -182,6 +185,9 @@ export function App() {
   if (path === CALLBACK_PATH) return <Loading />; // DINO's sign-in coming back; useAuth moves on
   if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
   if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} />);
+  if (path === "/terms") return withBar(<Terms />);
+  if (path === "/privacy") return withBar(<Privacy />);
+  if (path === "/refunds") return withBar(<Refunds />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
   if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
   if (path === "/reset-password") return withBar(<ResetPassword token={resetToken} onDone={() => navigate("/signin")} />);

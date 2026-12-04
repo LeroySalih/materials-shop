@@ -227,6 +227,8 @@ What you will need on the admin page, in order:
 Paddle's website approval needs, on the live site: pricing (being built), **terms of service**,
 **privacy policy** (what goes to Paddle, UMS, Cloudflare; pupils' data), **refund policy** (G3),
 and the seller's name and contact. **Rec.** draft them once B1 and G3 are decided.
+**Built (draft, 04-12-2026):** `/terms`, `/privacy`, `/refunds`, with placeholders for the
+seller, address, contact, law, server country and log retention, and G3's 14 days ([LEGAL.md](LEGAL.md)).
 
 ---
 
@@ -266,4 +268,4 @@ and the seller's name and contact. **Rec.** draft them once B1 and G3 are decide
 | I1 | Receipts | Paddle | |
 | I2 | Our own emails | In-app notices | |
 | J | Admin tooling | 1, 2, 5 first | |
-| K | Legal pages | After B1, G3 | |
+| K | Legal pages | After B1, G3 | Built: draft with placeholders |

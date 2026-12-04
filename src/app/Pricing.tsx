@@ -1,5 +1,6 @@
 // The pricing page (/pricing): pupils free; teachers free for one class; the teacher plan; school
 // licences by quote. The limits match PLANS in server/accounts.mjs.
+import { LEGAL } from "./legal";
 import { Link } from "./router";
 
 export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn: boolean }) {
@@ -79,6 +80,10 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
         <p>
           You go back to the free plan. Nothing is deleted: you can still see every class and every pupil's results. Your first class carries
           on as normal; the others are paused (no new pupils, games not recorded) until you upgrade again.
+        </p>
+        <p className="hint">
+          Prices include any tax due where you live. Payments are taken by our reseller Paddle. See the <Link to="/terms">terms of service</Link>,{" "}
+          <Link to="/refunds">refund policy</Link> ({LEGAL.refundDays} days, full refund) and <Link to="/privacy">privacy notice</Link>.
         </p>
       </section>
     </main>
