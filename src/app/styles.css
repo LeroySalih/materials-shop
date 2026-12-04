@@ -299,6 +299,7 @@ mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed v
 .plan-more { display: inline-flex; align-items: center; min-height: 32px; margin: -4px 0 10px; font-size: 14px; }
 .planpage .price { font-size: 30px; font-weight: 800; margin: 0 0 6px; }
 .planpage .price small { font-size: 15px; font-weight: 600; color: var(--muted); }
+.plans .trial, .planpage .trial { display: inline-block; align-self: flex-start; background: var(--good-bg); color: var(--good); font-weight: 700; font-size: 14px; border-radius: 999px; padding: 2px 10px; margin: 0 0 10px; }
 .planpage .lead { font-size: 18px; max-width: 40em; }
 
 /* Homework: status in the teacher's completion list, and the pupil's list on the start screen. */

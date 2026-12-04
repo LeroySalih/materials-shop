@@ -105,7 +105,11 @@ count; they aren't recorded against the class.
 **C3. Keep the 30-day free trial?** a. Drop it: the free tier is the trial; b. keep a 30-day trial
 of the £20 plan (5 classes) from first sign-in. **Rec.** a. Simpler to explain; a teacher who
 needs a second class can pay. **Built:** trial dropped; existing trials moved to the free plan at
-once rather than running out.
+once rather than running out. **Changed 04-12-2026 (Leroy):** a 7-day free trial of Teacher Paid
+and of the School Licence, started by the teacher in Your account, once each per teacher. Run by
+the site, not Paddle: no card upfront (teachers and schools often can't give one, and it works
+before Paddle is live), nothing to cancel, and it falls back to Teacher Free. Paddle prices must
+have no trial period.
 
 **C4. Keep admin licence codes?** a. Keep, as "£20 plan for N days" (promotions, your own
 school, schools paying by invoice before UMS licences exist); b. drop. **Rec.** a, unchanged. **Built:** codes kept; they grant the teacher plan.
@@ -276,7 +280,7 @@ seller, address, contact, law, server country and log retention, and G3's 14 day
 | B3 | Paddle checkout outside KSA OK? | Yes, opaque id only | |
 | C1 | Free tier features | Everything, for 1 class | Decided: live games, no pupil history |
 | C2 | What counts as a pupil | Class members | |
-| C3 | 30-day trial | Drop | Built: dropped |
+| C3 | 30-day trial | Drop | Built: dropped; 7-day no-card trial of both paid plans added 04-12-2026 |
 | C4 | Licence codes | Keep | Built: kept, grant teacher plan |
 | C6 | Promotions | Offer codes for free time; Paddle discounts for money off | Agreed and built |
 | C5 | Old £10/£30 subscribers | Honour to end | |

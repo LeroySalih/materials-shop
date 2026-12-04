@@ -89,6 +89,14 @@ test("a teacher signs up free, makes a class, and sees a pupil who joined and pl
   await page.getByRole("button", { name: "Your account and licence" }).click();
   await expect(page.getByText(/Paying online isn't set up yet/)).toBeVisible();
   await noA11y(page);
+  // A 7-day free trial of Teacher Paid, no card.
+  await expect(page.getByRole("group", { name: "Try a plan free for 7 days" })).toBeVisible();
+  await page.getByRole("button", { name: "Start the free trial of Teacher Paid" }).click();
+  await expect(page.getByText(/Your Teacher Paid trial has started/)).toBeVisible();
+  await expect(page.getByText(/Free trial of Teacher Paid until/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start the free trial of Teacher Paid" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start the free trial of the School Licence" })).toBeVisible();
+  await noA11y(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Teacher sign-in" })).toBeVisible();
   await page.getByLabel("Email").fill(email.toUpperCase());
@@ -296,7 +304,10 @@ test("a teacher sets homework with a due date; a pupil plays it from their start
   const from = { "cf-connecting-ip": `10.0.0.${info.project.name === "desktop" ? 1 : 2}` };
   await page.setExtraHTTPHeaders(from);
   // A licence code from the admin (ADMIN_EMAILS in playwright.config.ts), made through the API.
-  const admin = await request.post("/api/teacher/signup", { headers: from, data: { email: `homework-admin-${info.project.name}@e2e.test`, password: "a good password", name: "Admin" } });
+  const admin = await request.post("/api/teacher/signup", {
+    headers: from,
+    data: { email: `homework-admin-${info.project.name}@e2e.test`, password: "a good password", name: "Admin" },
+  });
   expect(admin.status()).toBe(201);
   const made = await request.post("/api/admin/codes", { data: { count: 1, days: 30 }, headers: { Authorization: `Bearer ${(await admin.json()).token}` } });
   const code = (await made.json()).codes[0] as string;
@@ -313,7 +324,10 @@ test("a teacher sets homework with a due date; a pupil plays it from their start
   const classCode = (await page.locator(".bigcode").textContent())!.replace("-", "");
 
   // Set homework: a day in the shop, due in a week (the default), with a name.
-  await page.getByLabel(/Name \(optional, pupils see it\)/).last().fill("Materials practice");
+  await page
+    .getByLabel(/Name \(optional, pupils see it\)/)
+    .last()
+    .fill("Materials practice");
   await page.getByRole("button", { name: "Set the homework" }).click();
   await expect(page.getByText(/Homework set: Materials practice, due/)).toBeVisible();
   await expect(page.getByText("0 done, 0 started, 0 not started")).toBeVisible();

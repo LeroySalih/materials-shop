@@ -12,7 +12,41 @@ export const PLAN_PAGES = {
   school: "/pricing/school-licence",
 } as const;
 
-function PlanPage({ id, title, price, intro, children, action }: { id: string; title: string; price: ReactNode; intro: string; children: ReactNode; action: ReactNode }) {
+/** server/accounts.mjs TRIAL_DAYS */
+const TRIAL_DAYS = 7;
+
+function TrialSection({ plan }: { plan: string }) {
+  return (
+    <>
+      <h2>Free trial</h2>
+      <ul>
+        <li>
+          Try {plan} free for {TRIAL_DAYS} days: start it in Your account. No card is needed.
+        </li>
+        <li>Nothing to cancel: when the trial ends you go back to Teacher Free, unless you buy the plan. Nothing is deleted.</li>
+        <li>Each teacher can try it once. Buy it during the trial or after, and everything you set up carries on.</li>
+      </ul>
+    </>
+  );
+}
+
+function PlanPage({
+  id,
+  title,
+  price,
+  intro,
+  children,
+  action,
+  trial = false,
+}: {
+  id: string;
+  title: string;
+  price: ReactNode;
+  intro: string;
+  children: ReactNode;
+  action: ReactNode;
+  trial?: boolean;
+}) {
   return (
     <main className="wrap legal planpage">
       <article className="panel" aria-labelledby={`${id}-h`}>
@@ -21,6 +55,7 @@ function PlanPage({ id, title, price, intro, children, action }: { id: string; t
         </p>
         <h1 id={`${id}-h`}>{title}</h1>
         <p className="price">{price}</p>
+        {trial && <p className="trial">{TRIAL_DAYS}-day free trial, no card needed</p>}
         <p className="lead">{intro}</p>
         {children}
         <p className="row">{action}</p>
@@ -55,8 +90,8 @@ export function PupilsPlan() {
           <b>Every game mode</b>: a day in the shop (8 customers, 3 stars), or against the clock.
         </li>
         <li>
-          <b>Every topic and difficulty</b>: timbers, metals, polymers, textiles, and papers and boards, at starter, standard or expert level,
-          with past-paper customers too.
+          <b>Every topic and difficulty</b>: timbers, metals, polymers, textiles, and papers and boards, at starter, standard or expert level, with past-paper customers
+          too.
         </li>
         <li>
           <b>Study the materials</b>: every material and property, to revise before or after a game.
@@ -79,15 +114,14 @@ export function PupilsPlan() {
           <b>Join a class</b> once with the code the teacher gives, and every game played on that device is recorded for the teacher.
         </li>
         <li>
-          <b>Live games</b>: when the teacher starts one in a lesson, it appears on the start screen. One tap to join; everyone gets the same
-          customers, and the leaderboard is on the board.
+          <b>Live games</b>: when the teacher starts one in a lesson, it appears on the start screen. One tap to join; everyone gets the same customers, and the
+          leaderboard is on the board.
         </li>
         <li>A pupil can leave a class at any time, and their teacher can remove them.</li>
       </ul>
       <h2>Privacy</h2>
       <p>
-        In a class a pupil is known by a first name and initial, or the name they type. No email address is needed. See the{" "}
-        <Link to="/privacy">privacy notice</Link>.
+        In a class a pupil is known by a first name and initial, or the name they type. No email address is needed. See the <Link to="/privacy">privacy notice</Link>.
       </p>
     </PlanPage>
   );
@@ -112,8 +146,8 @@ export function TeacherFreePlan({ signedIn }: { signedIn: boolean }) {
           <b>1 class</b> of up to <b>30 pupils</b>, with its own join code and link.
         </li>
         <li>
-          <b>Live games in the lesson</b>: open a lobby, the class's pupils join from their start screen with one tap, and you start the game
-          for everyone at once. Everyone gets the same customers.
+          <b>Live games in the lesson</b>: open a lobby, the class's pupils join from their start screen with one tap, and you start the game for everyone at once.
+          Everyone gets the same customers.
         </li>
         <li>
           <b>A game leaderboard</b> to show on the board, live as pupils play, and kept afterwards to look back on.
@@ -127,13 +161,13 @@ export function TeacherFreePlan({ signedIn }: { signedIn: boolean }) {
         <li>
           <b>See who's in your class</b>, rename or remove pupils, stop new pupils joining, or make a new code.
         </li>
-        <li>No card, no trial that runs out.</li>
+        <li>No card, and no time limit.</li>
       </ul>
       <h2>What isn't included</h2>
       <ul>
         <li>
-          <b>Pupil history</b>: each pupil's games, takings, best day and share of full sales, and the spreadsheet download. Your pupils'
-          games are still recorded, so they're all there when you upgrade.
+          <b>Pupil history</b>: each pupil's games, takings, best day and share of full sales, and the spreadsheet download. Your pupils' games are still recorded, so
+          they're all there when you upgrade.
         </li>
         <li>More than one class, homework, shared school results and results by material type.</li>
       </ul>
@@ -155,34 +189,37 @@ export function TeacherPaidPlan({ signedIn }: { signedIn: boolean }) {
         </>
       }
       intro="For a teacher using the Materials Shop with several classes through the year, who wants to follow every pupil's progress."
+      trial
       action={
         <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
-          {signedIn ? "Upgrade" : "Get Teacher Paid"}
+          {signedIn ? "Try it free or upgrade" : "Try Teacher Paid free"}
         </Link>
       }
     >
       <h2>What you get</h2>
       <ul>
         <li>
-          <b>Everything in <Link to={PLAN_PAGES.free}>Teacher Free</Link></b>: live games, the game leaderboard, quick class games.
+          <b>
+            Everything in <Link to={PLAN_PAGES.free}>Teacher Free</Link>
+          </b>
+          : live games, the game leaderboard, quick class games.
         </li>
         <li>
           <b>Up to 5 classes</b> of up to <b>30 pupils</b> each.
         </li>
         <li>
-          <b>Pupil history</b>: for every pupil, the games they've played, their takings, best day and share of full sales, and when they
-          last played. Open a pupil to see each game: when, the settings, and whether it was on their own, in a class game or a live game.
-          Sort the class by any column.
+          <b>Pupil history</b>: for every pupil, the games they've played, their takings, best day and share of full sales, and when they last played. Open a pupil to see
+          each game: when, the settings, and whether it was on their own, in a class game or a live game. Sort the class by any column.
         </li>
         <li>
           <b>Every game in one list</b>, with a <b>spreadsheet download (CSV)</b> for your markbook.
         </li>
         <li>
-          <b>Homework</b>: set a class a game as homework, with a due date and how many games to play to the end. Pupils see it on their start
-          screen. For each homework, see who has done it, who did it late, who has started, who hasn't, and who is late, with their scores and a
-          spreadsheet download.
+          <b>Homework</b>: set a class a game as homework, with a due date and how many games to play to the end. Pupils see it on their start screen. For each homework,
+          see who has done it, who did it late, who has started, who hasn't, and who is late, with their scores and a spreadsheet download.
         </li>
       </ul>
+      <TrialSection plan="Teacher Paid" />
       <h2>Paying</h2>
       <ul>
         <li>£20 a year by card, through our reseller Paddle, who send your receipt. Prices include any tax due where you live.</li>
@@ -194,8 +231,8 @@ export function TeacherPaidPlan({ signedIn }: { signedIn: boolean }) {
       </ul>
       <h2>If the plan ends</h2>
       <p>
-        You go back to Teacher Free. Nothing is deleted. Your oldest class carries on; the others are paused (no new pupils, games not
-        recorded) and pupil history is hidden until you upgrade again.
+        You go back to Teacher Free. Nothing is deleted. Your oldest class carries on; the others are paused (no new pupils, games not recorded) and pupil history is
+        hidden until you upgrade again.
       </p>
       <p>
         A whole department? A <Link to={PLAN_PAGES.school}>School Licence</Link> covers 20 classes for £100 a year.
@@ -216,17 +253,20 @@ export function SchoolLicencePlan({ signedIn, quoteEmail }: { signedIn: boolean;
         </>
       }
       intro="For a school or department: every teacher on one licence, sharing their pupils' results, with an analysis of how pupils do on each type of material."
+      trial
       action={
         <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
-          {signedIn ? "Buy for your school" : "Get a School Licence"}
+          {signedIn ? "Try it free or buy" : "Try the School Licence free"}
         </Link>
       }
     >
       <h2>What you get</h2>
       <ul>
         <li>
-          <b>Everything in <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link></b>, for every teacher on the licence: live games, pupil history,
-          homework and the spreadsheet download.
+          <b>
+            Everything in <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link>
+          </b>
+          , for every teacher on the licence: live games, pupil history, homework and the spreadsheet download.
         </li>
         <li>
           <b>20 classes across the school</b>, of up to <b>30 pupils</b> each, shared between the school's teachers however you like.
@@ -235,21 +275,22 @@ export function SchoolLicencePlan({ signedIn, quoteEmail }: { signedIn: boolean;
           <b>Any number of teachers</b>: one school code, shared by whoever buys the licence. They can see who's on it and remove a teacher.
         </li>
         <li>
-          <b>Shared pupil results</b>: every teacher on the licence sees every class in the school, with each class's pupils, games and share
-          of full sales, and can open any class to see its pupils' results. Only a class's own teacher can change it.
+          <b>Shared pupil results</b>: every teacher on the licence sees every class in the school, with each class's pupils, games and share of full sales, and can open
+          any class to see its pupils' results. Only a class's own teacher can change it.
         </li>
         <li>
-          <b>Results by material type</b>: for timbers, metals, polymers, textiles, and papers and boards, the share of answers given full
-          marks, part marks or lost; the customers' jobs pupils lose most often; and the wrong materials they pick most. For each class, each
-          pupil, and the whole school, to show where to teach next.
+          <b>Results by material type</b>: for timbers, metals, polymers, textiles, and papers and boards, the share of answers given full marks, part marks or lost; the
+          customers' jobs pupils lose most often; and the wrong materials they pick most. For each class, each pupil, and the whole school, to show where to teach next.
         </li>
       </ul>
+      <TrialSection plan="the School Licence" />
+      <p>The teacher who starts the trial names the school and gets its school code, so colleagues can join and try it too.</p>
       <h2>Paying</h2>
       <ul>
         <li>£100 a year by card, through our reseller Paddle, bought by one teacher for the school in Your account.</li>
         <li>Renews each year; cancel at any time. A full refund within {LEGAL.refundDays} days of paying.</li>
         <li>
-          Paying by invoice instead?{" "}
+          Paying by invoice instead, after the trial or without one?{" "}
           {invoice ? (
             <>
               <a href={invoice}>Email us</a> and we'll set up the licence once the school has paid.
@@ -261,8 +302,8 @@ export function SchoolLicencePlan({ signedIn, quoteEmail }: { signedIn: boolean;
       </ul>
       <h2>If the licence ends</h2>
       <p>
-        Each teacher goes back to Teacher Free, or to Teacher Paid if they have their own. Nothing is deleted: classes and results are kept,
-        and show again when the school renews.
+        Each teacher goes back to Teacher Free, or to Teacher Paid if they have their own. Nothing is deleted: classes and results are kept, and show again when the
+        school renews.
       </p>
     </PlanPage>
   );

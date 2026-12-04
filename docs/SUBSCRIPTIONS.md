@@ -23,8 +23,18 @@ Quick class games are in every plan. The limits and features live in `PLANS`
   and result is kept, and pupil history shows again on upgrading. Their oldest classes, as many as the plan allows, carry on; the
   others are *paused*: no one new can join, games aren't recorded, and they can't have live games
   or be changed. Deleting a class lets the next one carry on; renewing un-pauses them all.
-- There is no longer a 30-day trial (replaced by the free plan, 04-12-2026). Teachers who were on
-  a trial are on the free plan.
+- **7-day free trials** (04-12-2026) of the teacher plan and of the school licence, started in
+  *Your account* (`POST /api/teacher/trial`). No card, and nothing in Paddle: the trial is a
+  `subscriptions` row with `provider = 'trial'`, `status = 'trial'`, `paid_until` 7 days on
+  (`TRIAL_DAYS`), with no grace days and no renewal. Each teacher can try each plan once, ever:
+  the teacher plan only from the free plan and only if they never had a teacher subscription;
+  the school licence only if they aren't in a live one and never had one (`trialsOf`, shown as
+  `me.trials`). A school trial makes a school with the name they type, them as its owner, and a
+  school code their colleagues can join. `licence.trial` is true while a trial is the live
+  licence. When it ends they go back to the free plan as above. Buying the school licence during
+  or after the trial (`checkout` allows its owner) reuses the trial school, so its classes,
+  colleagues and code carry on; buying starts the paid year that day. The old 30-day trial from
+  first sign-in is gone (`teachers.trial_ends_at` is unused).
 
 ## Signing in
 
@@ -81,7 +91,9 @@ repeat the steps in the live account.
    your business and website before you can take real payments).
 2. **Products and prices** (*Catalog → Products*): make *Materials Shop teacher plan* with a
    recurring price of £20.00 GBP every 1 year, and *Materials Shop school licence* with a
-   recurring price of £100.00 GBP every 1 year. Choose whether the prices include tax. Copy each
+   recurring price of £100.00 GBP every 1 year. **Don't add a trial period to either price**: the
+   7-day free trial is the site's own, with no card, and a Paddle trial on the price would give a
+   second one. Choose whether the prices include tax. Copy each
    price's id (`pri_…`). If you made £10 or £30 prices before, archive them and use the new ids.
    Without a school price, schools can't buy online (the admin still makes invoice licences).
 3. **Website** (*Checkout → Checkout settings*): set the default payment link to
@@ -144,6 +156,7 @@ Until steps 1 to 6 are done, *Subscribe* says paying online isn't set up, and ev
 | `GET /api/teacher/me` | teacher | the teacher, their licence and school |
 | `POST /api/teacher/redeem` `{code}` | teacher | uses a licence code or offer code |
 | `POST /api/teacher/school` `{code}` or `{leave: true}` | teacher | joins or leaves a school licence |
+| `POST /api/teacher/trial` `{plan: "teacher"}` or `{plan: "school", schoolName}` | teacher | starts a 7-day free trial (409 if they've had it) |
 | `GET /api/billing/config` | anyone | whether paying is on, and the prices |
 | `POST /api/billing/checkout` `{plan: "teacher"}` or `{plan: "school", schoolName}` | teacher | what the checkout needs |
 | `POST /api/billing/portal` | teacher who pays | a link to Paddle's subscription page |

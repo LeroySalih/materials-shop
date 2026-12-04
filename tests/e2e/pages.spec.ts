@@ -89,7 +89,8 @@ test("the pricing page shows the plans, and schools paying by invoice write by e
   await expect(page.getByText("£100")).toBeVisible();
   await expect(page.getByText("No pupil history")).toBeVisible();
   await expect(page.getByText(/Results by material type/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Get a School Licence" })).toHaveAttribute("href", "/signup?next=%2Fteacher%2Faccount");
+  await expect(page.getByText("7-day free trial, no card needed")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Try the School Licence free" })).toHaveAttribute("href", "/signup?next=%2Fteacher%2Faccount");
   await expect(page.getByRole("link", { name: "Email us" })).toHaveAttribute("href", /^mailto:quotes@school\.example\?subject=/);
   await noA11y(page);
   await page.getByRole("link", { name: "Sign up free", exact: true }).last().click();

@@ -105,6 +105,12 @@ export function Terms() {
           A school that pays by invoice gets the licence for the period on its invoice.
         </li>
         <li>
+          <b>Free trials:</b> each teacher can try the teacher plan, and the school licence, free for 7 days, once each, from <i>Your
+          account</i>. No card or payment details are taken, nothing is charged and nothing renews: when the trial ends you go back to the
+          free plan unless you buy the plan. A school licence trial is for the school its teacher names; colleagues who join it with its school
+          code are on the licence until the trial ends. Buying during a trial starts the paid year that day.
+        </li>
+        <li>
           <b>Licence and offer codes</b> we give out grant the teacher plan free for the time stated with the code, counted from when you use
           it. An offer may be limited to a number of teachers (first come, first served) and close on a date; each teacher can use a code once,
           and offers are not for teachers already on a paid plan. When the time ends you go back to the free plan unless you subscribe. Codes
@@ -356,8 +362,11 @@ export function Refunds() {
         A school licence bought online follows the rules above. A school that pays by invoice can ask for a full refund within {days} days of
         paying; after that, refunds are as agreed on its invoice.
       </p>
-      <h2>Free plan and licence codes</h2>
-      <p>The free plan costs nothing, and licence codes are given free, so there is nothing to refund.</p>
+      <h2>Free plan, free trials and licence codes</h2>
+      <p>
+        The free plan and the 7-day free trials cost nothing (a trial takes no card and is never charged), and licence codes are given free,
+        so there is nothing to refund. If you buy a plan after a trial, the refund rules above apply to that payment from the day you pay.
+      </p>
     </LegalPage>
   );
 }

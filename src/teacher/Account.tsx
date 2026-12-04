@@ -13,6 +13,7 @@ import {
   redeemCode,
   removeSchoolMember,
   startCheckout,
+  startTrial,
   type BillingConfig,
   type Me,
 } from "./api";
@@ -26,7 +27,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
   const [billing, setBilling] = useState<BillingConfig | null>(null);
   const [code, setCode] = useState("");
   const [schoolCode, setSchoolCode] = useState("");
-  const [schoolName, setSchoolName] = useState("");
+  const [schoolName, setSchoolName] = useState(me.school?.owner ? me.school.name : "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -61,7 +62,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
     for (let i = 0; i < 20; i++) {
       await wait(i < 5 ? 1500 : 3000);
       const m = await teacher.refresh();
-      if (m && m.licence.source === plan) {
+      if (m && m.licence.source === plan && !m.licence.trial) {
         setMessage(
           plan === "school"
             ? "Your school licence is ready: 20 classes across the school. Share the school code below with your colleagues. Thank you!"
@@ -70,7 +71,9 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
         return;
       }
     }
-    setMessage("Your payment went through. Your licence can take a few minutes to show; reload this page in a moment. If it still hasn't shown after an hour, email the receipt to the site's owner.");
+    setMessage(
+      "Your payment went through. Your licence can take a few minutes to show; reload this page in a moment. If it still hasn't shown after an hour, email the receipt to the site's owner.",
+    );
   };
 
   const buy = (plan: "teacher" | "school") =>
@@ -81,8 +84,11 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
     });
 
   const l = me.licence;
-  const paid = l.active && (l.source === "teacher" || l.source === "school");
-  const canBuySchool = l.plan !== "school";
+  const paid = l.active && !l.trial && (l.source === "teacher" || l.source === "school");
+  // The teacher who started a school's trial can buy the licence for it.
+  const canBuySchool = l.plan !== "school" || (l.trial && Boolean(me.school?.owner));
+  const days = me.days?.trial ?? 7;
+  const trials = me.trials ?? { teacher: false, school: false };
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -112,9 +118,64 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
           </p>
         )}
 
+        {(trials.teacher || trials.school) && (
+          <fieldset>
+            <legend>Try a plan free for {days} days</legend>
+            <p className="hint">
+              No card needed, and nothing to cancel: after {days} days you go back to Teacher Free unless you buy the plan. Nothing is deleted. You can try each plan
+              once.
+            </p>
+            {trials.teacher && (
+              <div className="plan">
+                <p>
+                  <b>Teacher Paid</b>
+                  <br />
+                  <small>Up to 5 classes of up to 30 pupils, with each pupil's history and homework.</small>
+                </p>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy !== null}
+                  onClick={() => void run("trial-teacher", (t) => startTrial(t, "teacher"), `Your Teacher Paid trial has started. It lasts ${days} days.`)}
+                >
+                  {busy === "trial-teacher" ? "Starting…" : "Start the free trial"}
+                  <span className="visually-hidden"> of Teacher Paid</span>
+                </button>
+              </div>
+            )}
+            {trials.school && (
+              <form
+                className="plan"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(
+                    "trial-school",
+                    (t) => startTrial(t, "school", schoolName),
+                    `Your School Licence trial has started. It lasts ${days} days. Share the school code below with your colleagues.`,
+                  );
+                }}
+              >
+                <p>
+                  <b>School Licence</b>
+                  <br />
+                  <small>20 classes across the school for all its teachers, shared results and results by material type.</small>
+                </p>
+                <label className="field">
+                  Your school's name
+                  <input value={schoolName} maxLength={100} autoComplete="organization" onChange={(e) => setSchoolName(e.target.value)} required />
+                </label>
+                <button type="submit" className="btn" disabled={busy !== null || !schoolName.trim()}>
+                  {busy === "trial-school" ? "Starting…" : "Start the free trial"}
+                  <span className="visually-hidden"> of the School Licence</span>
+                </button>
+              </form>
+            )}
+          </fieldset>
+        )}
+
         {canBuySchool && (
           <fieldset>
-            <legend>Upgrade</legend>
+            <legend>{l.trial ? "Buy the plan" : "Upgrade"}</legend>
             {billing === null ? (
               <p className="hint">Checking whether paying online is set up…</p>
             ) : !billing.enabled || (!billing.plans.teacher && !billing.plans.school) ? (
@@ -122,8 +183,8 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
             ) : (
               <>
                 <p className="hint">
-                  Payments are taken by Paddle, who send your receipt or invoice. The plan renews each year; you can cancel any time. Have a
-                  discount code? Choose <i>Add discount</i> in Paddle's checkout.
+                  Payments are taken by Paddle, who send your receipt or invoice. The plan renews each year; you can cancel any time. Have a discount code? Choose{" "}
+                  <i>Add discount</i> in Paddle's checkout.
                 </p>
                 {!paid && billing.plans.teacher && (
                   <div className="plan">
@@ -149,8 +210,8 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
                       <b>School licence, {billing.plans.school.label}</b>
                       <br />
                       <small>
-                        20 classes of up to 30 pupils across the school, for all its teachers: everything in the teacher plan, every class's
-                        results shared between the school's teachers, and results by material type.
+                        20 classes of up to 30 pupils across the school, for all its teachers: everything in the teacher plan, every class's results shared between the
+                        school's teachers, and results by material type.
                       </small>
                     </p>
                     <label className="field">
@@ -163,8 +224,8 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
                   </form>
                 )}
                 <p className="hint">
-                  By subscribing you agree to the <Link to="/terms">terms of service</Link> and the <Link to="/refunds">refund policy</Link> (full
-                  refund within {LEGAL.refundDays} days). Paddle is the seller; we send it no pupil information (<Link to="/privacy">privacy</Link>).
+                  By subscribing you agree to the <Link to="/terms">terms of service</Link> and the <Link to="/refunds">refund policy</Link> (full refund within{" "}
+                  {LEGAL.refundDays} days). Paddle is the seller; we send it no pupil information (<Link to="/privacy">privacy</Link>).
                 </p>
               </>
             )}
@@ -173,7 +234,7 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
             </p>
           </fieldset>
         )}
-        {(l.source === "teacher" || me.school?.owner) && (
+        {!l.trial && (l.source === "teacher" || me.school?.owner) && (
           <p>
             <button
               type="button"
@@ -203,7 +264,15 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
             <div className="joinrow">
               <label className="field">
                 Code
-                <input value={code} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={24} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} />
+                <input
+                  value={code}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={24}
+                  placeholder="XXXX-XXXX-XXXX"
+                  onChange={(e) => setCode(e.target.value)}
+                />
               </label>
               <button type="submit" className="btn" disabled={busy !== null || code.replace(/[^a-z0-9]/gi, "").length < 4}>
                 {busy === "code" ? "Checking…" : "Use code"}
@@ -263,7 +332,15 @@ export function Account({ teacher, onBack }: { teacher: Teacher; onBack: () => v
               <div className="joinrow">
                 <label className="field">
                   School code
-                  <input value={schoolCode} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={12} placeholder="SCH-XXXXXX" onChange={(e) => setSchoolCode(e.target.value)} />
+                  <input
+                    value={schoolCode}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={12}
+                    placeholder="SCH-XXXXXX"
+                    onChange={(e) => setSchoolCode(e.target.value)}
+                  />
                 </label>
                 <button type="submit" className="btn" disabled={busy !== null || schoolCode.trim().length < 6}>
                   Join

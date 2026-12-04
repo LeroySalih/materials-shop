@@ -61,6 +61,7 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
           <p className="price">
             £20 <small>a year</small>
           </p>
+          <p className="trial">7-day free trial, no card needed</p>
           <ul>
             <li>
               Up to <b>5 classes</b> of up to <b>30 pupils</b>
@@ -78,7 +79,7 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             Full details<span className="visually-hidden"> of Teacher Paid</span>
           </Link>
           <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
-            {signedIn ? "Upgrade" : "Get Teacher Paid"}
+            {signedIn ? "Try it free or upgrade" : "Try Teacher Paid free"}
           </Link>
         </li>
         <li>
@@ -88,6 +89,7 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
           <p className="price">
             £100 <small>a year</small>
           </p>
+          <p className="trial">7-day free trial, no card needed</p>
           <ul>
             <li>
               <b>20 classes</b> across the school, up to <b>30 pupils</b> each
@@ -105,7 +107,7 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             Full details<span className="visually-hidden"> of School Licence</span>
           </Link>
           <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn ghost">
-            {signedIn ? "Buy for your school" : "Get a School Licence"}
+            {signedIn ? "Try it free or buy" : "Try the School Licence free"}
           </Link>
           {invoice && (
             <p className="hint small">
@@ -117,9 +119,13 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
       <section className="panel" aria-labelledby="pricing-faq">
         <h2 id="pricing-faq">If a plan ends</h2>
         <p>
-          You go back to the free plan. Nothing is deleted: every class and every pupil's results are kept, and pupil history shows again
-          when you upgrade. Your first class carries on as normal, with live games; the others are paused (no new pupils, games not
-          recorded) until you upgrade again.
+          You go back to the free plan. Nothing is deleted: every class and every pupil's results are kept, and pupil history shows again when you upgrade. Your first
+          class carries on as normal, with live games; the others are paused (no new pupils, games not recorded) until you upgrade again.
+        </p>
+        <h2>Free trials</h2>
+        <p>
+          Try Teacher Paid or the School Licence free for 7 days, from Your account. No card is needed and there's nothing to cancel: when the trial ends you go back to
+          the free plan, as above, unless you buy the plan. Each teacher can try each plan once.
         </p>
         <p className="hint">
           Prices include any tax due where you live. Payments are taken by our reseller Paddle. See the <Link to="/terms">terms of service</Link>,{" "}

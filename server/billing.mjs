@@ -49,6 +49,11 @@ export function createBilling(db, h, accounts, cfg) {
     insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at) VALUES (?, ?, ?, ?, ?)"),
     setSchool: db.prepare("UPDATE teachers SET school_id = ? WHERE id = ?"),
     clearPending: db.prepare("UPDATE teachers SET pending_school_name = NULL WHERE id = ?"),
+    trialSchool: db.prepare(
+      `SELECT s.* FROM schools s JOIN subscriptions b ON b.school_id = s.id AND b.provider = 'trial'
+       WHERE s.owner_id = ? ORDER BY s.created_at DESC LIMIT 1`,
+    ),
+    renameSchool: db.prepare("UPDATE schools SET name = ? WHERE id = ?"),
     event: db.prepare("SELECT 1 FROM billing_events WHERE id = ?"),
     insertEvent: db.prepare("INSERT INTO billing_events (id, type, received_at, body) VALUES (?, ?, ?, ?)"),
     subsOf: db.prepare(
@@ -103,8 +108,13 @@ export function createBilling(db, h, accounts, cfg) {
       // The name the buyer typed is kept here (pending_school_name), not sent to Paddle.
       const typed = teacher?.pending_school_name || (typeof custom.school_name === "string" ? custom.school_name : "");
       const name = typed.trim().slice(0, 100) || "Your school";
-      schoolId = randomUUID();
-      for (let tries = 0; ; tries++) {
+      // After a free trial the buyer's trial school carries on, with its classes, colleagues and code.
+      const trialSchool = teacher ? q.trialSchool.get(teacher.id) : null;
+      if (trialSchool) {
+        schoolId = trialSchool.id;
+        if (typed.trim()) q.renameSchool.run(name, schoolId);
+      } else schoolId = randomUUID();
+      for (let tries = 0; !trialSchool; tries++) {
         try {
           q.insertSchool.run(schoolId, name, randomCode(6), teacher?.id ?? null, nowIso());
           break;
@@ -135,7 +145,11 @@ export function createBilling(db, h, accounts, cfg) {
       if (plan === "school") {
         const schoolName = typeof body?.schoolName === "string" ? body.schoolName.replace(/\s+/g, " ").trim().slice(0, 100) : "";
         if (!schoolName) return send(res, 400, { error: "Type your school's name." });
-        if (t.row.school_id && accounts.licenceOf(t.row).plan === "school") return send(res, 409, { error: "You're already in a school licence." });
+        const l = accounts.licenceOf(t.row);
+        // The teacher who started a school's free trial can buy the licence for it; anyone else in a licence can't.
+        if (t.row.school_id && l.plan === "school" && !(l.trial && q.trialSchool.get(t.row.id)?.id === t.row.school_id)) {
+          return send(res, 409, { error: "You're already in a school licence." });
+        }
         accounts.setPendingSchoolName(t.row.id, schoolName);
       }
       return send(res, 200, {
