@@ -83,10 +83,10 @@ test("a pupil signs in with DINO and the result is sent with their token", async
   const posts = await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: RESULTS });
   const { token, seen } = await fakeDino(page, ["pupil"]);
 
-  await page.goto("/play?seed=7");
+  await page.goto(`/signin?next=${encodeURIComponent("/play?seed=7")}`);
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
   await expect(page.getByText("Signed in with DINO as Sam.")).toBeVisible();
-  await expect(page).toHaveURL(/\/play\?seed=7$/); // back to the page sign-in started from
+  await expect(page).toHaveURL(/\/play\?seed=7$/); // a pupil goes on to the game
   expect(seen.authorize?.searchParams.get("code_challenge_method")).toBe("S256");
   expect(seen.tokenForm?.get("grant_type")).toBe("authorization_code");
   expect(seen.tokenForm?.get("code")).toBe("code-1");
@@ -104,7 +104,8 @@ test("a pupil signs in with DINO and the result is sent with their token", async
 test("a guest's result stays on the device", async ({ page }) => {
   const posts = await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: RESULTS });
   await page.goto("/play?seed=7");
-  await expect(page.getByRole("button", { name: "Sign in with DINO" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByText(/play as a guest/)).toHaveCount(0); // the top bar's Sign in is the only one
   await playDay(page);
   await expect(page.locator(".sent")).toHaveCount(0);
   expect(posts).toHaveLength(0);
@@ -193,8 +194,9 @@ test("a pupil flags an answer, and a teacher sees and checks it", async ({ page 
 
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("button", { name: "Back to the start" }).click();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign in" }).click();
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
-  await page.getByRole("link", { name: "Teacher page", exact: true }).click();
+  await expect(page).toHaveURL(/\/teacher$/);
   await page.getByRole("button", { name: "Flagged answers" }).click();
   await expect(page.getByText("1 flag waiting to be checked.")).toBeVisible();
   await expect(page.getByText("“I think this should score full marks”")).toBeVisible();
@@ -216,16 +218,16 @@ test("the flag button is hidden when the deployment has no flags service", async
 
 test("sign-in explains a wrong DINO address instead of doing nothing", async ({ page, baseURL }) => {
   await fakeServers(page, { dinoOrigin: baseURL!, dinoClientId: "materials_shop", callbackUrl: "" });
-  await page.goto("/play");
+  await page.goto("/signin");
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
   await expect(page.getByRole("alert")).toContainText("this game's own address");
-  await expect(page).toHaveURL(/\/play$/);
+  await expect(page).toHaveURL(/\/signin$/);
 });
 
 test("sign-in says when DINO can't be reached", async ({ page }) => {
   await fakeServers(page, { dinoOrigin: DINO, dinoClientId: "materials_shop", callbackUrl: "" });
   await page.route(`${DINO}/**`, (r) => r.abort());
-  await page.goto("/play");
+  await page.goto("/signin");
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
   await expect(page.getByRole("alert")).toContainText("Couldn't reach DINO at https://dino.test");
   await expect(page.getByRole("button", { name: "Sign in with DINO" })).toBeEnabled();

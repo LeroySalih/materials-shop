@@ -8,6 +8,8 @@ import { CONTENT } from "../content";
 import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
 import { Scene } from "./Scene";
 
+/** The materials wiki (the canonical materials data, scripts/sync-wiki.ts): "Study the materials" opens it. */
+const MATERIALS_WIKI = "https://materials-wiki.mr-salih.org";
 const LOBBY_POLL_MS = 2000;
 const CLASS_POLL_MS = 5000;
 
@@ -15,7 +17,6 @@ export function Home({
   settings,
   onChange,
   onStart,
-  onStudy,
   best,
   onClear,
   auth,
@@ -34,7 +35,6 @@ export function Home({
   settings: Settings;
   onChange: (s: Settings) => void;
   onStart: () => void;
-  onStudy: () => void;
   best: Record<string, number>;
   onClear: () => void;
   auth: Auth;
@@ -72,13 +72,6 @@ export function Home({
       </div>
       <section className="panel start" aria-labelledby={`${id}-h`}>
         <h1 id={`${id}-h`}>Get ready to open the shop</h1>
-        <p>
-          You run the shop. Customers describe a job. Pick the right material, then say <i>why</i>.
-        </p>
-        <p className="hint">
-          Choose your game below, then open the shop. Based on the Edexcel GCSE Design and Technology specification: timbers, metals, polymers, textiles, papers
-          and boards.
-        </p>
 
         <Account auth={auth} sendsResults={sendsResults} />
         {auth.ready && (
@@ -204,24 +197,19 @@ export function Home({
                 Open the shop
               </button>
             )}
-            <button type="button" className="btn ghost" onClick={onStudy}>
+            <a className="btn ghost" href={MATERIALS_WIKI} target="_blank" rel="noopener">
               Study the materials
-            </button>
+            </a>
           </div>
           {bestHere ? <p className="hint">Your best for this game: £{bestHere}</p> : null}
         </form>
-        <p className="teacherlink">
-          {teacherName ? (
+        {teacherName && (
+          <p className="teacherlink">
             <Link to="/teacher" className="btn ghost">
               Your teacher page
             </Link>
-          ) : (
-            <>
-              <b>Teachers:</b> make classes, follow every pupil's games and run live class games. Free for one class.{" "}
-              <Link to="/signup">Sign up free</Link> or <Link to="/signin">sign in</Link>
-            </>
-          )}
-        </p>
+          </p>
+        )}
         <p className="hint small">
           Progress is saved on this device only.{" "}
           <button type="button" className="linkbtn" onClick={onClear}>
@@ -275,40 +263,29 @@ function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) 
         </p>
       )}
       {auth.groupChoice && <GroupPicker auth={auth} groups={auth.groupChoice} />}
-      {auth.provider && !auth.groupChoice && (
+      {auth.provider && !auth.groupChoice && auth.user && (
         <div className="account">
-          {auth.user ? (
-            <>
-              <p>
-                Signed in with {auth.provider === "ums" ? "your school account" : "DINO"}
-                {auth.user.name ? ` as ${auth.user.name}` : ""}
-                {auth.user.group && auth.groups.length > 1 ? ` (${auth.user.group})` : ""}.
-                {sendsResults ? " Your results go to your teacher." : ""}
-              </p>
-              {auth.groups.length > 1 && (
-                <label className="field">
-                  Group
-                  <select value={auth.user.groupId ?? ""} onChange={(e) => void auth.pickGroup(e.target.value)}>
-                    {auth.groups.map((g) => (
-                      <option key={g.group_id} value={g.group_id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <button type="button" className="btn ghost" onClick={auth.signOut}>
-                Sign out
-              </button>
-            </>
-          ) : (
-            <>
-              <p>Sign in so your teacher sees your results, or just play as a guest.</p>
-              <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
-                {auth.provider === "ums" ? (auth.signingIn ? "Opening sign-in…" : "Sign in") : auth.signingIn ? "Opening DINO…" : "Sign in with DINO"}
-              </button>
-            </>
+          <p>
+            Signed in with {auth.provider === "ums" ? "your school account" : "DINO"}
+            {auth.user.name ? ` as ${auth.user.name}` : ""}
+            {auth.user.group && auth.groups.length > 1 ? ` (${auth.user.group})` : ""}.
+            {sendsResults ? " Your results go to your teacher." : ""}
+          </p>
+          {auth.groups.length > 1 && (
+            <label className="field">
+              Group
+              <select value={auth.user.groupId ?? ""} onChange={(e) => void auth.pickGroup(e.target.value)}>
+                {auth.groups.map((g) => (
+                  <option key={g.group_id} value={g.group_id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
+          <button type="button" className="btn ghost" onClick={auth.signOut}>
+            Sign out
+          </button>
         </div>
       )}
       {!auth.user && auth.startupToken && sendsResults && <p className="hint">You opened this from your teacher's link, so your results will be sent to them.</p>}

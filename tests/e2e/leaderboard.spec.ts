@@ -122,8 +122,10 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
   await page.route("**/api/teacher/me", (r) => json(r, { id: "t", name: "Leroy Salih", email: null, via: "dino", admin: false, createdAt: "2026-12-03T09:00:00.000Z", licence, school: null }));
   await page.route("**/api/classes", (r) => json(r, { classes: [], licence }));
 
-  await page.goto("/play");
+  await page.goto("/signin");
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
+  await expect(page).toHaveURL(/\/teacher$/);
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Play" }).click();
   await page.getByText("Against the clock").click();
   await page.getByRole("link", { name: "Teacher page", exact: true }).click();
   await expect(page.getByText(/Free plan: 1 class/)).toBeVisible();

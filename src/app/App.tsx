@@ -28,7 +28,6 @@ import { Link, matchPath, navigate, usePath } from "./router";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
 import { Play } from "./Play";
-import { Study } from "./Study";
 import { Summary } from "./Summary";
 import { bestKey, clearProgress, load, save, type Saved } from "./storage";
 import { useGame } from "./useGame";
@@ -219,14 +218,12 @@ export function App() {
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
   if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
   if (path === "/reset-password") return withBar(<ResetPassword token={resetToken} onDone={() => navigate("/signin")} />);
-  if (path === "/study") return withBar(<Study onBack={() => navigate(`/play${kept()}`)} misses={saved.misses} />);
   if (path === "/play") {
     return withBar(
       <Home
         settings={settings}
         onChange={(next: Settings) => update({ ...saved, settings: next })}
         onStart={start}
-        onStudy={() => navigate(`/study${kept()}`)}
         best={saved.best}
         onClear={() => {
           if (window.confirm("Reset your best scores and the materials you've missed on this device?")) setSaved(clearProgress(saved));

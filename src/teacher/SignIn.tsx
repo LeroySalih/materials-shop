@@ -250,6 +250,11 @@ function EmailSignIn({ auth, teacher, initial, notTeacher }: { auth: Auth; teach
             </button>
           </p>
         )}
+        {auth.error && (
+          <p className="notice" role="alert">
+            DINO sign-in didn't work: {auth.error}
+          </p>
+        )}
       </section>
     </main>
   );

@@ -60,7 +60,7 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
         <li>
           <h2>Built on the specification</h2>
           <p>Based on the Edexcel GCSE Design and Technology specification, with customers taken from Paper 1D past papers.</p>
-          <p className="hint">Every wrong answer explains why, and the study page shows each material's properties.</p>
+          <p className="hint">Every wrong answer explains why, and the materials wiki shows each material's properties.</p>
         </li>
       </ul>
       <p className="hint price">

@@ -63,16 +63,13 @@ test("category tabs work with the arrow keys", async ({ page }) => {
   await expect(page.getByRole("tab", { selected: true })).toBeFocused();
 });
 
-test("study mode lists materials and properties", async ({ page }) => {
+test("Study the materials opens the materials wiki", async ({ page }) => {
   await page.goto("/play");
-  await page.getByRole("button", { name: "Study the materials" }).click();
-  await expect(page.getByRole("heading", { name: "Study the materials" })).toBeVisible();
-  await noA11yViolations(page);
-  await page.getByRole("tab", { name: "Metals" }).click();
-  await expect(page.getByText("Stainless steel")).toBeVisible();
-  await page.getByRole("button", { name: "By property" }).click();
-  await expect(page.locator("dt", { hasText: "Electrical insulation" })).toBeVisible();
-  await noA11yViolations(page);
+  const link = page.getByRole("link", { name: "Study the materials" });
+  await expect(link).toHaveAttribute("href", "https://materials-wiki.mr-salih.org");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(page.getByText(/Teachers:/)).toHaveCount(0);
+  await expect(page.getByText(/You run the shop/)).toHaveCount(0);
 });
 
 test("settings are remembered on this device", async ({ page }) => {
@@ -100,9 +97,5 @@ test("dark mode has readable contrast", async ({ page }) => {
   await noA11yViolations(page);
   await page.getByRole("button", { name: "Open the shop" }).click();
   await serveOne(page);
-  await noA11yViolations(page);
-  await page.goto("/play");
-  await page.getByRole("button", { name: "Study the materials" }).click();
-  await page.getByRole("button", { name: "By property" }).click();
   await noA11yViolations(page);
 });
