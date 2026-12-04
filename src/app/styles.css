@@ -295,3 +295,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .legal li { margin-bottom: 4px; }
 mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed var(--warn); border-radius: 4px; padding: 0 4px; }
 .notice.draft { background: var(--warn-bg); }
+.plans h2 a { color: inherit; }
+.plan-more { display: inline-flex; align-items: center; min-height: 32px; margin: -4px 0 10px; font-size: 14px; }
+.planpage .price { font-size: 30px; font-weight: 800; margin: 0 0 6px; }
+.planpage .price small { font-size: 15px; font-weight: 600; color: var(--muted); }
+.planpage .lead { font-size: 18px; max-width: 40em; }

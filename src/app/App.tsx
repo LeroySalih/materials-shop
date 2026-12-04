@@ -21,6 +21,7 @@ import { Flags } from "./Flags";
 import { Home } from "./Home";
 import { Landing } from "./Landing";
 import { Privacy, Refunds, Terms } from "./Legal";
+import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
 import { Link, matchPath, navigate, usePath } from "./router";
 import { SiteFooter } from "./SiteFooter";
@@ -186,6 +187,10 @@ export function App() {
   if (path === CALLBACK_PATH) return <Loading />; // DINO's sign-in coming back; useAuth moves on
   if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
   if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} />);
+  if (path === "/pricing/pupils") return withBar(<PupilsPlan />);
+  if (path === "/pricing/teacher-free") return withBar(<TeacherFreePlan signedIn={Boolean(teacherName)} />);
+  if (path === "/pricing/teacher-paid") return withBar(<TeacherPaidPlan signedIn={Boolean(teacherName)} />);
+  if (path === "/pricing/school-licence") return withBar(<SchoolLicencePlan signedIn={Boolean(teacherName)} quoteEmail={auth.config.quoteEmail} />);
   if (path === "/terms") return withBar(<Terms />);
   if (path === "/privacy") return withBar(<Privacy />);
   if (path === "/refunds") return withBar(<Refunds />);

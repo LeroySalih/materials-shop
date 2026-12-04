@@ -11,6 +11,7 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 | `/game` | The game itself, then the end-of-game summary. Opened directly it starts a practice game; a live class game can't be restarted, so it goes back to `/play`. | Pupils, guests |
 | `/study` | Study the materials. | Everyone |
 | `/pricing` | The plans: pupils free; teachers free for 1 class of 30 with live games, no pupil history; teacher plan £20 a year for 5 classes with pupil history; school licence £100 a year for 20 classes across a school, shared results and results by material type (*Email us* to pay by invoice, to `QUOTE_EMAIL`). | Everyone |
+| `/pricing/pupils`, `/pricing/teacher-free`, `/pricing/teacher-paid`, `/pricing/school-licence` | A full description of each plan (`src/app/PlanPages.tsx`), linked from its card on the pricing page. Teacher Paid lists homework. | Everyone |
 | `/terms`, `/privacy`, `/refunds` | Terms of service, privacy notice and refund policy (draft; [LEGAL.md](LEGAL.md)). Linked from the footer of every page except the game, the pricing page, sign-up and the *Subscribe* box. | Everyone |
 | `/signin` | Sign in. Legacy: teacher email and password (and *Sign in with DINO*). UMS: one **Sign in** button for the school account. | Teachers (pupils with DINO/UMS too) |
 | `/signup` | Legacy: make a free teacher account. UMS: accounts come from the school, so the page explains that signing in puts a teacher on the free plan, with the Sign in button. | Teachers |

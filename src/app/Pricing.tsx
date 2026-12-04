@@ -2,6 +2,7 @@
 // history); the teacher plan (5 classes, pupil history); the school licence (20 classes across a
 // school, shared results, results by material type). The limits match PLANS in server/accounts.mjs.
 import { LEGAL } from "./legal";
+import { PLAN_PAGES } from "./PlanPages";
 import { Link } from "./router";
 
 export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn: boolean }) {
@@ -11,11 +12,13 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
     <main className="wrap pricing">
       <section className="panel" aria-labelledby="pricing-h">
         <h1 id="pricing-h">Pricing</h1>
-        <p className="lead">Pupils always play free. Teachers start free, and pay for pupil history and more classes.</p>
+        <p className="lead">Pupils always play free.</p>
       </section>
       <ul className="plans">
         <li>
-          <h2>Pupils</h2>
+          <h2>
+            <Link to={PLAN_PAGES.pupils}>Pupils</Link>
+          </h2>
           <p className="price">Free</p>
           <ul>
             <li>Every game mode, topic and difficulty</li>
@@ -23,12 +26,17 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             <li>No account needed: play as a guest</li>
             <li>Join a class with its code</li>
           </ul>
+          <Link to={PLAN_PAGES.pupils} className="plan-more">
+            Full details<span className="visually-hidden"> of Pupils</span>
+          </Link>
           <Link to="/play" className="btn ghost">
             Play now
           </Link>
         </li>
         <li>
-          <h2>Teacher, free</h2>
+          <h2>
+            <Link to={PLAN_PAGES.free}>Teacher Free</Link>
+          </h2>
           <p className="price">£0</p>
           <ul>
             <li>
@@ -39,12 +47,17 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             <li>No pupil history</li>
             <li>No card, no time limit</li>
           </ul>
+          <Link to={PLAN_PAGES.free} className="plan-more">
+            Full details<span className="visually-hidden"> of Teacher Free</span>
+          </Link>
           <Link to={signedIn ? "/teacher" : "/signup"} className="btn ghost">
             {signedIn ? "Your teacher page" : "Sign up free"}
           </Link>
         </li>
         <li className="featured">
-          <h2>Teacher plan</h2>
+          <h2>
+            <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link>
+          </h2>
           <p className="price">
             £20 <small>a year</small>
           </p>
@@ -56,14 +69,22 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             <li>
               <b>Pupil history</b>: every pupil's games, sales and best day, with a spreadsheet download
             </li>
+            <li>
+              <b>Homework</b> with due dates, and who has done it
+            </li>
             <li>Paid by card through Paddle; renews each year, cancel any time</li>
           </ul>
+          <Link to={PLAN_PAGES.teacher} className="plan-more">
+            Full details<span className="visually-hidden"> of Teacher Paid</span>
+          </Link>
           <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
-            {signedIn ? "Upgrade" : "Get the teacher plan"}
+            {signedIn ? "Upgrade" : "Get Teacher Paid"}
           </Link>
         </li>
         <li>
-          <h2>School licence</h2>
+          <h2>
+            <Link to={PLAN_PAGES.school}>School Licence</Link>
+          </h2>
           <p className="price">
             £100 <small>a year</small>
           </p>
@@ -80,8 +101,11 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
             </li>
             <li>One school code for all your teachers</li>
           </ul>
+          <Link to={PLAN_PAGES.school} className="plan-more">
+            Full details<span className="visually-hidden"> of School Licence</span>
+          </Link>
           <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn ghost">
-            {signedIn ? "Buy for your school" : "Get a school licence"}
+            {signedIn ? "Buy for your school" : "Get a School Licence"}
           </Link>
           {invoice && (
             <p className="hint small">

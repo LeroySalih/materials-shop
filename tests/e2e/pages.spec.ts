@@ -83,12 +83,12 @@ test("the pricing page shows the plans, and schools paying by invoice write by e
   await page.goto("/");
   await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Pricing" }).click();
   await expect(page.getByRole("heading", { name: "Pricing", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Teacher plan" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher Paid" })).toBeVisible();
   await expect(page.getByText("£20")).toBeVisible();
   await expect(page.getByText("£100")).toBeVisible();
   await expect(page.getByText("No pupil history")).toBeVisible();
   await expect(page.getByText(/Results by material type/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Get a school licence" })).toHaveAttribute("href", "/signup?next=%2Fteacher%2Faccount");
+  await expect(page.getByRole("link", { name: "Get a School Licence" })).toHaveAttribute("href", "/signup?next=%2Fteacher%2Faccount");
   await expect(page.getByRole("link", { name: "Email us" })).toHaveAttribute("href", /^mailto:quotes@school\.example\?subject=/);
   await noA11y(page);
   await page.getByRole("link", { name: "Sign up free", exact: true }).last().click();
@@ -118,4 +118,24 @@ test("the terms, privacy and refund pages open from the footer and the pricing p
 
   await page.goto("/signup");
   await expect(page.getByRole("main").getByRole("link", { name: "terms of service" })).toBeVisible();
+});
+
+test("each plan on the pricing page opens a page describing it in full", async ({ page }) => {
+  await page.goto("/pricing");
+  for (const [plan, url, text] of [
+    ["Pupils", /\/pricing\/pupils$/, /Every game mode/],
+    ["Teacher Free", /\/pricing\/teacher-free$/, /What isn't included/],
+    ["Teacher Paid", /\/pricing\/teacher-paid$/, /Homework/],
+    ["School Licence", /\/pricing\/school-licence$/, /Results by material type/],
+  ] as const) {
+    await page.getByRole("link", { name: `Full details of ${plan}` }).click();
+    await expect(page).toHaveURL(url);
+    await expect(page.getByRole("heading", { name: plan, level: 1 })).toBeVisible();
+    await expect(page.getByText(text).first()).toBeVisible();
+    await noA11y(page);
+    await page.getByRole("link", { name: "Compare the plans" }).click();
+    await expect(page).toHaveURL(/\/pricing$/);
+  }
+  await page.getByRole("link", { name: "School Licence", exact: true }).click();
+  await expect(page).toHaveURL(/\/pricing\/school-licence$/);
 });
