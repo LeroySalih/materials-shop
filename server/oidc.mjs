@@ -404,6 +404,67 @@ export function createOidc(db, h, cfg) {
       }
     }
 
+    // The person's own record in UMS, for the profile page: their account (email, username …), their
+    // person in this group, every group with its schools and roles, and their classes. Asked of UMS
+    // (in KSA) from here and passed to the browser; nothing is stored or logged.
+    if (path === "/api/auth/profile" && req.method === "GET") {
+      const s = sessionOf(req);
+      if (!s) return send(res, 401, { error: "Sign in to see your data." });
+      let row;
+      let access;
+      try {
+        ({ row, access } = await locked(s.id_hash, async () => {
+          const cur = q.get.get(s.id_hash);
+          if (!cur) throw fail(401, "Your sign-in has ended.", "gone");
+          const r = { ...cur };
+          if (r.context_token && Date.parse(r.context_expires_at) - nowMs() < RENEW_EARLY_MS) await issueContext(r, r.group_id);
+          return { row: r, access: await keycloakAccess(r) };
+        }));
+      } catch (e) {
+        if (e.status === 401) {
+          endSession(res, s);
+          return send(res, 401, { error: "Your sign-in has ended. Sign in again." });
+        }
+        throw e;
+      }
+      const ctx = row.context_token;
+      const tryUms = (p, token) => (token ? ums(p, token).catch(() => null) : Promise.resolve(null));
+      const [me, groupsReply, person, classesReply] = await Promise.all([
+        tryUms("/v1/me", access),
+        tryUms("/v1/me/groups", access),
+        tryUms("/v1/me/person", ctx),
+        tryUms("/v1/me/classes", ctx),
+      ]);
+      const str = (x) => (x === undefined || x === null ? null : String(x));
+      const groups = Array.isArray(groupsReply?.groups)
+        ? groupsReply.groups.map((g) => ({
+            name: str(g.name) ?? "",
+            kind: str(g.kind),
+            current: g.group_id === row.group_id,
+            schools: (Array.isArray(g.schools) ? g.schools : []).map((x) => str(x?.name)).filter(Boolean),
+            roles: [...new Set((Array.isArray(g.caps) ? g.caps : []).map((c) => str(c?.r)).filter(Boolean))],
+          }))
+        : groupsOf(row).map((g) => ({ name: g.name, kind: null, current: g.group_id === row.group_id, schools: g.schools ?? [], roles: [] }));
+      return send(res, 200, {
+        account: me
+          ? { email: str(me.email), username: str(me.username), displayName: str(me.display_name), locale: str(me.locale), status: str(me.status) }
+          : null,
+        person: person ? { id: str(person.id), givenName: str(person.given_name), familyName: str(person.family_name), group: str(person.group_name) } : null,
+        groups,
+        classes: Array.isArray(classesReply?.classes)
+          ? classesReply.classes.map((c) => ({
+              name: str(c.name),
+              code: str(c.code),
+              subject: str(c.subject),
+              yearGroup: str(c.year_group),
+              academicYear: str(c.academic_year),
+              role: str(c.role),
+              school: str(c.school_name),
+            }))
+          : null,
+      });
+    }
+
     if (path === "/api/auth/logout" && req.method === "POST") {
       if (!sameOrigin(req)) return send(res, 403, { error: "Not from this site." });
       const s = sessionOf(req);

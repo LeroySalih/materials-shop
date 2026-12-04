@@ -344,6 +344,15 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, ent: entVersion, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}` });
     return Response.json({ context_token: token, token_type: "Bearer", expires_in: 900 });
   }
+  if (url.href === `${UMS}/v1/me`) {
+    if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
+    return Response.json({ id: "acct", email: `${kcAccount.given.toLowerCase()}@school.test`, username: kcAccount.given.toLowerCase(), display_name: kcAccount.given, locale: "en", status: "active" });
+  }
+  if (url.href === `${UMS}/v1/me/classes`) {
+    const { sub = "" } = subOf(bearer);
+    if (!sub) return Response.json({ error: "bad_token" }, { status: 401 });
+    return Response.json({ classes: [{ id: "c-7a", code: "7A-DT", name: "7A Design", subject: "D&T", year_group: "7", academic_year: "2026-27", role: sub === "sam-w" ? "pupil" : "teacher", school_name: "Westfield", school_id: "s1" }] });
+  }
   if (url.href === `${UMS}/v1/me/person`) {
     const sub = JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}").sub;
     const acc = Object.values(ACCOUNTS).find((a) => a.groups.some((g) => g.person === sub));
@@ -556,6 +565,62 @@ describe("UMS sign-in flow", () => {
     await signIn("noor");
     const hosts = new Set(log.map((l) => new URL(l.url).host));
     expect([...hosts].sort()).toEqual(["auth.test", "ums.test"]);
+  });
+});
+
+describe("Your profile (/profile)", () => {
+  const json = { "content-type": "application/json" };
+
+  it("shows a pupil their school account: account, groups with schools and roles, and classes, without storing it", async () => {
+    const cookie = await signIn("sam");
+    await session(cookie);
+    const before = log.length;
+    const r = await fetch(`${base}/api/auth/profile`, { headers: { cookie } });
+    expect(r.status).toBe(200);
+    const p = await r.json();
+    expect(p.account).toEqual({ email: "sam@school.test", username: "sam", displayName: "Sam", locale: "en", status: "active" });
+    expect(p.person).toEqual({ id: "sam-w", givenName: "Sam", familyName: "Taylor", group: "Westfield" });
+    expect(p.groups).toEqual([{ name: "Westfield", kind: "school", current: true, schools: ["Westfield"], roles: ["pupil"] }]);
+    expect(p.classes).toEqual([{ name: "7A Design", code: "7A-DT", subject: "D&T", yearGroup: "7", academicYear: "2026-27", role: "pupil", school: "Westfield" }]);
+    // No tokens reach the browser, and only Keycloak and UMS were asked.
+    expect(JSON.stringify(p)).not.toMatch(/kc-|ey[A-Za-z0-9_-]{10,}/);
+    expect(new Set(log.slice(before).map((l) => new URL(l.url).host))).toEqual(new Set(["ums.test"]));
+  });
+
+  it("needs a sign-in", async () => {
+    expect((await fetch(`${base}/api/auth/profile`)).status).toBe(401);
+    expect((await fetch(`${base}/api/me/data`)).status).toBe(401);
+    expect((await api("/api/me/data", "forged")).status).toBe(401);
+  });
+
+  it("lists everything the database holds about the person, and nobody else's", async () => {
+    const t = (await session(await signIn("leroy"))).token;
+    const cls = await (await api("/api/classes", t, { method: "POST", headers: json, body: JSON.stringify({ name: "7A" }) })).json();
+    const samCookie = await signIn("sam");
+    const p = (await session(samCookie)).token;
+    const joined = await (await api(`/api/class/${cls.code}/join`, p, { method: "POST", headers: json, body: "{}" })).json();
+    const game = "11111111-1111-4111-8111-111111111111";
+    const play = await api(`/api/class/${cls.code}/pupils/${joined.pupilId}/plays/${game}`, joined.pupilToken, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ settings: { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false }, money: 75, served: 2, full: 1, finished: false, answers: [{ j: "kettle", m: "steel", c: "metals", o: "full" }, { j: "chair", m: "pine", c: "woods", o: "partial" }] }),
+    });
+    expect(play.status).toBeLessThan(300);
+
+    const mine = await (await api("/api/me/data", p)).json();
+    expect(mine.id).toBe("sam-w");
+    expect(mine.provider).toBe("ums");
+    expect(mine.teacher).toBeNull();
+    expect(mine.signIns).toHaveLength(1);
+    expect(mine.signIns[0]).toEqual({ createdAt: expect.any(String), lastUsedAt: expect.any(String) });
+    expect(mine.classes).toHaveLength(1);
+    expect(mine.classes[0]).toMatchObject({ className: "7A", teacher: "Leroy Salih", nameShown: "Sam T." });
+    expect(mine.classes[0].games[0]).toMatchObject({ money: 75, served: 2, full: 1, finished: false, answers: 2, homework: null, settings: { mode: "day", difficulty: "standard" } });
+    expect(JSON.stringify(mine)).not.toMatch(/token|hash|pupilId/i);
+
+    const teacher = await (await api("/api/me/data", t)).json();
+    expect(teacher.teacher).toMatchObject({ name: "Leroy Salih", classes: [{ name: "7A", code: cls.code, pupils: 1 }] });
+    expect(teacher.classes).toEqual([]);
   });
 });
 

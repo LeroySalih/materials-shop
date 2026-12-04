@@ -27,6 +27,10 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
     title: "School Licence: £100 a year | The Materials Shop",
     description: "20 classes across a school for every teacher, with shared pupil results and an analysis of results by material type, for £100 a year.",
   },
+  "/profile": {
+    title: "Your profile | The Materials Shop",
+    description: "Everything The Materials Shop keeps about you, and where it is kept.",
+  },
   "/terms": {
     title: "Terms of service | The Materials Shop",
     description: "The terms for using the Materials Shop and paying for a plan.",

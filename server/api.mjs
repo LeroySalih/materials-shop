@@ -14,6 +14,7 @@
 //   /api/teacher…, /api/admin…      teacher accounts, licences, codes: see accounts.mjs
 //   /api/billing…                   plans, trials and checkout through UMS: see billing.mjs
 //   /api/classes…, /api/class/…     classes and their pupils: see classes.mjs
+//   GET  /api/me/data               the signed-in person: everything stored about them (profile.mjs)
 //
 // Run: node server/api.mjs   (env: see .env.example and docs/SUBSCRIPTIONS.md)
 import { createServer } from "node:http";
@@ -28,6 +29,7 @@ import { createClasses } from "./classes.mjs";
 import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
 import { createMailer } from "./mailer.mjs";
 import { createOidc } from "./oidc.mjs";
+import { createProfile } from "./profile.mjs";
 import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextToken } from "./ums.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
@@ -199,6 +201,7 @@ export function createApiServer({
   accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts, codeTaken: classes.freeCodeCheck });
+  const profile = createProfile(db);
 
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://x");
@@ -231,6 +234,12 @@ export function createApiServer({
       const { changes } = checkFlag.run(checked ? now().toISOString() : null, m[1]);
       if (!changes) return send(res, 404, { error: "No such flag." });
       return send(res, 200, { id: m[1], checked });
+    }
+
+    if (path === "/api/me/data" && req.method === "GET") {
+      const u = await signedInUser(req);
+      if (!u) return send(res, 401, { error: "Sign in to see your data." });
+      return send(res, 200, { ...profile.dataFor(u.sub), provider: authProvider });
     }
 
     if (path.startsWith("/api/auth/")) {

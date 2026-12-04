@@ -24,6 +24,7 @@ import { Contact, Privacy, Refunds, Terms } from "./Legal";
 import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
 import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
+import { Profile } from "./Profile";
 import { Link, matchPath, navigate, usePath } from "./router";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
@@ -172,9 +173,25 @@ export function App() {
     document.title = PAGE_META[path]?.title ?? DEFAULT_TITLE;
   }, [path]);
 
+  // The top bar's Sign out: every sign-in on this device. Under UMS the teacher's sign-out is the
+  // school account's (it ends the Keycloak session and leaves for Keycloak); under DINO a teacher
+  // signed in with DINO is also signed out of DINO, and an email teacher's token is revoked.
+  const signOutEverywhere = () => {
+    const ums = auth.provider === "ums";
+    if (teacher.me) baseTeacher.signOut();
+    if (auth.user && !(ums && teacher.me)) auth.signOut();
+    if (!ums) navigate("/");
+  };
+
   const withBar = (page: ReactNode) => (
     <>
-      <SiteHeader path={path} teacherName={teacherName} signedIn={Boolean(auth.user)} onSignIn={auth.provider === "ums" ? auth.signIn : undefined} />
+      <SiteHeader
+        path={path}
+        teacherName={teacherName}
+        signedIn={Boolean(auth.user)}
+        onSignIn={auth.provider === "ums" ? auth.signIn : undefined}
+        onSignOut={signOutEverywhere}
+      />
       {page}
       <SiteFooter />
     </>
@@ -215,6 +232,7 @@ export function App() {
   if (path === "/privacy") return withBar(<Privacy />);
   if (path === "/refunds") return withBar(<Refunds />);
   if (path === "/contact") return withBar(<Contact />);
+  if (path === "/profile") return withBar(<Profile auth={auth} teacher={teacher} saved={saved} membership={membership} classroom={classroom} />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
   if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
   if (path === "/reset-password") return withBar(<ResetPassword token={resetToken} onDone={() => navigate("/signin")} />);

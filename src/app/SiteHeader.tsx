@@ -1,5 +1,5 @@
 // The bar across the top of every page except the game itself: the name (back to the landing page),
-// Play, and the teacher's page or the Sign In / Up menu.
+// Play, Pricing, and when signed in the teacher's page, Your profile and Sign out; else the Sign In / Up menu.
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "./router";
 
@@ -66,18 +66,27 @@ function AccountMenu({ path, onSignIn }: { path: string; onSignIn?: () => void }
   );
 }
 
-/** `onSignIn`, when given (school accounts), makes Sign In go straight to the sign-in service instead of the /signin page. */
+/**
+ * `onSignIn`, when given (school accounts), makes Sign In go straight to the sign-in service instead of the /signin page.
+ * `onSignOut` ends every sign-in on this device (the school account's Keycloak session too).
+ */
 export function SiteHeader({
   path,
   teacherName,
   signedIn,
   onSignIn,
+  onSignOut,
 }: {
   path: string;
   teacherName: string | null;
   signedIn: boolean;
   onSignIn?: () => void;
+  onSignOut?: () => void;
 }) {
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!signedIn && !teacherName) setLeaving(false);
+  }, [signedIn, teacherName]);
   const here = (to: string) => (path === to || (to !== "/" && path.startsWith(`${to}/`)) ? "page" : undefined);
   return (
     <header className="sitebar">
@@ -91,14 +100,28 @@ export function SiteHeader({
         <Link to="/pricing" aria-current={here("/pricing")}>
           Pricing
         </Link>
-        {teacherName ? (
+        {teacherName && (
           <Link to="/teacher" aria-current={here("/teacher")}>
             Teacher page
           </Link>
-        ) : signedIn ? (
-          <Link to="/signup" className="cta" aria-current={here("/signup")}>
-            Sign up free
-          </Link>
+        )}
+        {signedIn || teacherName ? (
+          <>
+            <Link to="/profile" aria-current={here("/profile")}>
+              Your profile
+            </Link>
+            <button
+              type="button"
+              className="signout"
+              disabled={leaving}
+              onClick={() => {
+                setLeaving(true);
+                onSignOut?.();
+              }}
+            >
+              {leaving ? "Signing out…" : "Sign out"}
+            </button>
+          </>
         ) : (
           <AccountMenu path={path} onSignIn={onSignIn} />
         )}

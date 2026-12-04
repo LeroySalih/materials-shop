@@ -245,6 +245,9 @@ th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color:
 .sitebar nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .sitebar nav a[aria-current="page"] { background: var(--card); border: 2px solid var(--line); }
 .sitebar nav a.cta { background: var(--brand); color: var(--brand-ink); }
+.sitebar .signout { font: inherit; font-weight: 600; border: 2px solid var(--line); border-radius: 999px; padding: 6px 14px; min-height: 40px; cursor: pointer; background: transparent; color: var(--ink); }
+.sitebar .signout:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.sitebar .signout:disabled { opacity: 0.6; cursor: default; }
 .accountmenu { position: relative; }
 .accountmenu > button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 6px 14px; min-height: 40px; cursor: pointer; background: var(--brand); color: var(--brand-ink); }
 .accountmenu > button:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
@@ -312,3 +315,17 @@ mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed v
 .plan-status.covered, .plan-status .trial-note { color: var(--good); font-weight: 700; }
 .plans .plan-status { margin: 0; }
 .plan-status .notice { display: block; margin-top: 8px; }
+
+/* Your profile (/profile) */
+.profile h2 { margin-bottom: 0; }
+.profile h3 { margin: 18px 0 6px; font-size: 17px; }
+.profile h4 { margin: 12px 0 4px; font-size: 16px; }
+.profile .profile-class { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 6px 0 10px; }
+.facts > div { display: contents; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .facts { grid-template-columns: 1fr; gap: 0; }
+  .facts dd { margin-bottom: 6px; }
+}

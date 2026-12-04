@@ -81,8 +81,95 @@ test("sign-out asks the server, then goes where it says (Keycloak's end_session)
   await page.route("**/api/auth/logout", (r) => json(r, { redirect: "/api/fake-keycloak/logout" }));
   await page.route("**/api/fake-keycloak/logout", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Out</title><h1>Signed out</h1>" }));
   await page.goto("/play");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.locator(".account").getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+});
+
+test("the top bar has Your profile and Sign out when signed in; Sign out ends the school sign-in", async ({ page }) => {
+  await ums(page, signedIn("g-school"));
+  let loggedOut = false;
+  await page.route("**/api/auth/logout", (r) => {
+    loggedOut = true;
+    return json(r, { redirect: "/api/fake-keycloak/logout" });
+  });
+  await page.route("**/api/fake-keycloak/logout", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Out</title><h1>Signed out</h1>" }));
+  await page.goto("/pricing");
+  const bar = page.getByRole("navigation", { name: "Site" });
+  await expect(bar.getByRole("link", { name: "Your profile" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Sign In / Up" })).toHaveCount(0);
+  await noA11y(page);
+  await bar.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+  expect(loggedOut).toBe(true);
+});
+
+const PROFILE = {
+  account: { email: "sam@school.test", username: "sam.t", displayName: "Sam", locale: "en", status: "active" },
+  person: { id: "sam-w", givenName: "Sam", familyName: "Taylor", group: "Westfield School" },
+  groups: [{ name: "Westfield School", kind: "school", current: true, schools: ["Westfield School"], roles: ["pupil"] }],
+  classes: [{ name: "7A Design", code: "7A-DT", subject: "D&T", yearGroup: "7", academicYear: "2026-27", role: "pupil", school: "Westfield School" }],
+};
+const DATA = {
+  id: "sam-w",
+  provider: "ums",
+  teacher: null,
+  signIns: [{ createdAt: "2026-12-04T08:00:00Z", lastUsedAt: "2026-12-04T09:00:00Z" }],
+  classes: [
+    {
+      className: "7A",
+      teacher: "Noor Haddad",
+      nameShown: "Sam T.",
+      joinedAt: "2026-12-01T08:00:00Z",
+      games: [
+        {
+          startedAt: "2026-12-03T08:00:00Z",
+          updatedAt: "2026-12-03T08:10:00Z",
+          settings: { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false },
+          money: 300,
+          served: 8,
+          full: 4,
+          finished: true,
+          completed: true,
+          liveGame: null,
+          homework: "Woods",
+          answers: 8,
+        },
+      ],
+      homework: [{ title: "Woods", games: 2, setAt: "2026-12-01T08:00:00Z", dueAt: "2026-12-08T15:00:00Z", done: 1 }],
+    },
+  ],
+  classGames: [{ code: "K7QM2X", title: "Friday quiz", createdAt: "2026-12-02T08:00:00Z", live: true, nameShown: "Sam T.", joinedAt: "2026-12-02T08:01:00Z", removedByTeacher: false, plays: [] }],
+};
+
+test("Your profile shows the school account, the server's data and this device's", async ({ page }) => {
+  await ums(page, { ...signedIn("g-school"), user: { ...signedIn("g-school").user, sub: "sam-w", name: "Sam Taylor", caps: [{ r: "pupil", school: "s1", classes: ["7A"] }] } });
+  await page.route("**/api/auth/profile", (r) => json(r, PROFILE));
+  let auth = "";
+  await page.route("**/api/me/data", (r) => {
+    auth = r.request().headers().authorization ?? "";
+    return json(r, DATA);
+  });
+  await page.goto("/play");
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Your profile" }).click();
+  await expect(page.getByRole("heading", { name: "Your profile", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your school account" })).toBeVisible();
+  await expect(page.getByText("sam@school.test")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "7A Design" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "On this site's server" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Homework: Woods" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Friday quiz" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "On this device" })).toBeVisible();
+  expect(auth).toBe("Bearer ctx-token");
+  await noA11y(page);
+});
+
+test("Your profile signed out shows only this device", async ({ page }) => {
+  await ums(page, { state: "signed_out" });
+  await page.goto("/profile");
+  await expect(page.getByText(/You're not signed in/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your school account" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "On this device" })).toBeVisible();
+  await noA11y(page);
 });
 
 // Plans, trials and paying come from UMS (server/billing.mjs), through the app's /api/billing.

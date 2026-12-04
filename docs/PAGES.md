@@ -16,6 +16,7 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 | `/signin` | Sign in. Legacy: teacher email and password (and *Sign in with DINO*). UMS: one **Sign in** button for the school account. | Teachers (pupils with DINO/UMS too) |
 | `/signup` | Legacy: make a free teacher account. UMS: accounts come from the school, so the page explains that signing in puts a teacher on the free plan, with the Sign in button. | Teachers |
 | `/reset-password?token=…` | Choose a new password from the reset email (legacy only). Old `/?reset=…` links still work. | Teachers |
+| `/profile` | *Your profile* ([PROFILE.md](PROFILE.md)): everything kept about the person, in three places: their school account (UMS, read live, not stored), this site's database (`GET /api/me/data`) and this device. Signed out, only this device. | Anyone (the top bar links it when signed in) |
 | `/teacher` | The teacher page: licence, classes, make a class (with its own game picker), quick class game, account, flagged answers, admin codes, and this device's callback URL. | Signed-in teachers |
 | `/teacher/classes/:id` | One class: join code and link, pupils, every pupil's games (pupil history), live game in the lesson, homework with due dates and completion lists ([HOMEWORK.md](HOMEWORK.md)), results by material type (school licence). Another teacher's class in the school opens read-only. | |
 | `/teacher/school` | School licence: every class in the school, and results by material type across it. | |

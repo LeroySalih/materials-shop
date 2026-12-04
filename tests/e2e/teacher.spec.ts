@@ -89,7 +89,7 @@ test("a teacher signs up free, makes a class, and sees a pupil who joined and pl
   await page.getByRole("button", { name: "Your account and licence" }).click();
   await expect(page.getByText(/Paid plans are bought with a school account/)).toBeVisible();
   await noA11y(page);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Teacher sign-in" })).toBeVisible();
   await page.getByLabel("Email").fill(email.toUpperCase());
   await page.getByLabel("Password").fill("a good password");
@@ -121,7 +121,7 @@ test("the admin makes a licence code and a teacher uses it", async ({ page }, in
   await noA11y(page);
   await page.getByRole("button", { name: "Back to the teacher area" }).click();
   await page.getByRole("button", { name: "Your account and licence" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
 
   await page.getByRole("button", { name: "New teacher? Sign up free" }).click();
   await page.getByLabel(/Your name/).fill("Lee Park");
@@ -235,7 +235,7 @@ test("a school licence: the school's teachers see every class, each pupil's hist
   expect(schoolCode).toMatch(/^SCH-/);
   await page.getByRole("button", { name: "Back to the teacher area" }).click();
   await page.getByRole("button", { name: "Your account and licence" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
 
   // A teacher joins it with the school code and makes a class; a pupil joins and plays.
   await page.getByRole("button", { name: "New teacher? Sign up free" }).click();
