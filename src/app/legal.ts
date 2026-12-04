@@ -3,18 +3,16 @@
 // carry a "draft" notice until every one is filled in. See docs/LEGAL.md.
 
 export const LEGAL = {
-  /** The seller's legal name: the person or company Paddle verifies (BILLING-DECISIONS B1). */
-  seller: "[SELLER LEGAL NAME]",
-  /** The seller's postal address. */
-  address: "[SELLER POSTAL ADDRESS]",
+  /** Who runs the site and sells the plan: a sole trader, not a company (Leroy, 04-12-2026). */
+  seller: "mr-salih.org",
   /** Where people write about the service, their data or a refund. */
-  email: "[CONTACT EMAIL]",
+  email: "leroy@mr-salih.org",
   /** The law that governs the terms, and its courts, e.g. "the laws of England and Wales". */
-  law: "[GOVERNING LAW AND COURTS]",
+  law: "the laws of the Kingdom of Saudi Arabia, and its courts",
   /** The country the server (the VPS holding the database) is in. */
-  serverCountry: "[SERVER COUNTRY]",
+  serverCountry: "Saudi Arabia",
   /** How long the web server's logs (which hold IP addresses) are kept. */
-  logDays: "[LOG RETENTION, e.g. 14 days]",
+  logDays: "14 days",
   /** When these versions take effect (DD-MM-YYYY). */
   updated: "04-12-2026",
   /** Days after a payment (first or renewal) in which a refund is given in full (BILLING-DECISIONS G3). */

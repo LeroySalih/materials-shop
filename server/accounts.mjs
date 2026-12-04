@@ -34,12 +34,12 @@ const scryptAsync = promisify(scrypt);
 /**
  * What each plan allows. `classes` is per teacher, or across the whole school when `perSchool`.
  * `history`: each pupil's games and totals. `schoolResults`: every class in the school, read-only.
- * `analysis`: results by material type.
+ * `analysis`: results by material type. `homework`: setting homework with a due date and seeing who has done it.
  */
 export const PLANS = {
-  free: { classes: 1, perSchool: false, pupilsPerClass: 30, history: false, schoolResults: false, analysis: false },
-  teacher: { classes: 5, perSchool: false, pupilsPerClass: 30, history: true, schoolResults: false, analysis: false },
-  school: { classes: 20, perSchool: true, pupilsPerClass: 30, history: true, schoolResults: true, analysis: true },
+  free: { classes: 1, perSchool: false, pupilsPerClass: 30, history: false, schoolResults: false, analysis: false, homework: false },
+  teacher: { classes: 5, perSchool: false, pupilsPerClass: 30, history: true, schoolResults: false, analysis: false, homework: true },
+  school: { classes: 20, perSchool: true, pupilsPerClass: 30, history: true, schoolResults: true, analysis: true, homework: true },
 };
 export const TOKEN_DAYS = 60; // a sign-in lasts this long after it was last used
 export const RESET_MINUTES = 60;

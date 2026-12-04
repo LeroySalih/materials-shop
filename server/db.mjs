@@ -229,6 +229,24 @@ const MIGRATIONS = [
   // buying a school licence, so it needn't go to Paddle.
   `ALTER TABLE class_plays ADD COLUMN answers TEXT;
    ALTER TABLE teachers ADD COLUMN pending_school_name TEXT;`,
+
+  // 9: homework (docs/HOMEWORK.md). A teacher sets a class a game (its settings), how many games
+  // to finish and a due date. A class pupil's game played as homework keeps the homework's id, and
+  // `completed` says the game was played to its end (a full day, out of stars, or the clock ran
+  // out), not stopped early.
+  `CREATE TABLE homework (
+     id          TEXT PRIMARY KEY,
+     class_id    TEXT NOT NULL REFERENCES classes (id) ON DELETE CASCADE,
+     title       TEXT NOT NULL DEFAULT '',
+     settings    TEXT NOT NULL,
+     games       INTEGER NOT NULL DEFAULT 1,
+     set_at      TEXT NOT NULL,
+     due_at      TEXT NOT NULL
+   );
+   CREATE INDEX homework_class ON homework (class_id, due_at);
+   ALTER TABLE class_plays ADD COLUMN homework_id TEXT REFERENCES homework (id) ON DELETE SET NULL;
+   ALTER TABLE class_plays ADD COLUMN completed INTEGER NOT NULL DEFAULT 0;
+   CREATE INDEX class_plays_homework ON class_plays (homework_id);`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

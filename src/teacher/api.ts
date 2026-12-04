@@ -26,6 +26,8 @@ export interface Licence {
     schoolResults: boolean;
     /** Results by material type. */
     analysis: boolean;
+    /** Homework with due dates and completion lists. */
+    homework: boolean;
   };
   /** On the free plan after a licence: when it ended. */
   endedAt: string | null;
@@ -128,6 +130,44 @@ export interface PupilGame {
   sessionCode: string | null;
   sessionTitle: string | null;
   sessionLive: boolean | null;
+}
+
+/** Homework set for a class (server/homework.mjs). */
+export interface Homework {
+  id: string;
+  title: string;
+  settings: Settings;
+  /** How many games to play to the end. */
+  games: number;
+  setAt: string;
+  dueAt: string;
+}
+
+/**
+ * A pupil's standing on a homework: done by the due date, done after it, started (not done, not yet
+ * due), not started (not yet due), or late (due date passed and not done).
+ */
+export type HomeworkStatus = "done" | "done-late" | "started" | "not-started" | "late";
+
+export interface HomeworkCounts {
+  done: number;
+  doneLate: number;
+  started: number;
+  notStarted: number;
+  late: number;
+}
+
+export interface HomeworkPupil {
+  id: string;
+  name: string;
+  status: HomeworkStatus;
+  started: boolean;
+  /** Games played for it, and how many of those were played to the end. */
+  games: number;
+  completed: number;
+  /** When the last game it needed ended. */
+  doneAt: string | null;
+  best: { money: number; served: number; full: number; percent: number | null; completed: boolean; at: string } | null;
 }
 
 /** A game in the list of every game a class has played. */
@@ -249,6 +289,15 @@ export const getClassGames = (token: string, classId: string) => api<{ games: Cl
 export const getClassAnalysis = (token: string, classId: string) => api<Analysis>(`/api/classes/${classId}/analysis`, { token });
 export const getSchool = (token: string) => api<{ school: { name: string } | null; limit: number | null; classes: SchoolClass[] }>("/api/school", { token });
 export const getSchoolAnalysis = (token: string) => api<Analysis>("/api/school/analysis", { token });
+export const listHomework = (token: string, classId: string) =>
+  api<{ pupils: number; homework: (Homework & { counts: HomeworkCounts })[] }>(`/api/classes/${classId}/homework`, { token });
+export const setHomework = (token: string, classId: string, hw: { title: string; settings: Settings; games: number; dueAt: string }) =>
+  api<Homework>(`/api/classes/${classId}/homework`, { token, body: hw });
+export const getHomework = (token: string, classId: string, id: string) =>
+  api<{ homework: Homework; pupils: HomeworkPupil[] }>(`/api/classes/${classId}/homework/${id}`, { token });
+export const changeHomework = (token: string, classId: string, id: string, change: { title?: string; dueAt?: string }) =>
+  api<Homework>(`/api/classes/${classId}/homework/${id}`, { token, body: change });
+export const deleteHomework = (token: string, classId: string, id: string) => api<unknown>(`/api/classes/${classId}/homework/${id}`, { token, method: "DELETE" });
 export const renamePupil = (token: string, classId: string, pupilId: string, name: string) => api<{ name: string }>(`/api/classes/${classId}/pupils/${pupilId}`, { token, body: { name } });
 export const removePupil = (token: string, classId: string, pupilId: string) => api<unknown>(`/api/classes/${classId}/pupils/${pupilId}`, { token, method: "DELETE" });
 
@@ -278,7 +327,11 @@ export { fmtDate };
 /** "1 class, up to 30 pupils in each, no pupil history", "up to 20 classes across the school, …" */
 export function describeLimits(l: Licence["limits"]): string {
   const classes = l.classes === null ? "as many classes as you need" : l.classes === 1 ? "1 class" : `up to ${l.classes} classes${l.perSchool ? " across the school" : ""}`;
-  const extras = l.analysis ? ", every class's results and results by material type" : l.history ? ", with each pupil's history" : "";
+  const extras = l.analysis
+    ? ", homework, every class's results and results by material type"
+    : l.history
+      ? `, with each pupil's history${l.homework ? " and homework" : ""}`
+      : "";
   return `${classes}, up to ${l.pupilsPerClass} pupils in each${extras}`;
 }
 

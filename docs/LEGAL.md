@@ -13,14 +13,19 @@ next to the Paddle *Subscribe* button:
 They are a **draft written from what the code does, not legal advice**: have them checked before
 Paddle's website review.
 
-## Filling in the owner's details
+## The owner's details
+
+Filled in 04-12-2026 (Leroy): seller mr-salih.org, a sole trader (no company) in Saudi Arabia, no
+postal address shown, contact leroy@mr-salih.org, Saudi law and courts, server in Saudi Arabia,
+logs kept 14 days.
+
+### Changing them
 
 Every fact only the owner can give is in `src/app/legal.ts` (`LEGAL`). A value still in
 `[square brackets]` is shown highlighted on the pages, and while any is left the pages say
 "Draft". Fill in:
 
 - `seller`: the seller's legal name (the person or business Paddle verifies; BILLING-DECISIONS B1)
-- `address`: their postal address
 - `email`: contact email for the service, data requests and refunds
 - `law`: governing law and courts (e.g. "the laws of England and Wales and the courts of England")
 - `serverCountry`: the country the VPS is in
@@ -38,3 +43,23 @@ what goes to Paddle (`server/billing.mjs`), sign-in (`AUTH_PROVIDER`), the servi
 Points still open that the privacy page words neutrally: data residency outside KSA (Cloudflare,
 the VPS, Paddle; BILLING-DECISIONS B3), and the legal basis wording, which depends on the
 governing law.
+
+## Logs: 14 days
+
+The privacy page says web server logs (which hold IP addresses) are kept 14 days. Docker keeps the
+containers' output with no age limit, so:
+
+- `compose.yml` sets the `json-file` log driver for both containers, at most 5 files of 20 MB each;
+- `scripts/prune-logs.sh` deletes log lines older than 14 days (`KEEP_DAYS`) from both containers'
+  logs. It must run as root. Install the daily run (03:30) once on the server:
+
+  ```bash
+  sudo ./scripts/prune-logs.sh --install-cron   # adds it to root's crontab, only once
+  sudo ./scripts/prune-logs.sh                  # run it now
+  ```
+
+  Its output goes to `/var/log/materials-shop-prune-logs.log`.
+
+Only this project's containers are covered. The `cloudflared` container belongs to the DINO compose
+project: check its logs (`docker logs <cloudflared container>`) for visitors' IP addresses; at its
+default log level it normally logs tunnel connections, not each visitor.

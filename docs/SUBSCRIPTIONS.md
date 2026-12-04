@@ -6,12 +6,12 @@ pricing page is `/pricing` (`src/app/Pricing.tsx`).
 | Plan | Price | Classes | Pupils per class | What else | How a teacher gets it |
 | --- | --- | --- | --- | --- | --- |
 | Free | £0 | 1 | 30 | Live class games with their leaderboards; the class's pupils by name. **No pupil history.** | Every teacher, from their first sign-in, for good. No card. |
-| Teacher plan | £20 a year | up to 5 | 30 | Everything in free, plus **pupil history**: each pupil's games and totals, every game, the spreadsheet download. | Their own yearly subscription through Paddle, or a licence code from the admin. |
+| Teacher plan | £20 a year | up to 5 | 30 | Everything in free, plus **pupil history** (each pupil's games and totals, every game, the spreadsheet download) and **homework** with due dates and completion lists ([HOMEWORK.md](HOMEWORK.md)). | Their own yearly subscription through Paddle, or a licence code from the admin. |
 | School licence | £100 a year | 20 **across the school** | 30 | Everything in the teacher plan, plus **shared results** (every teacher in the licence sees every class, read-only) and **results by material type** (each class and the whole school). | A teacher buys it through Paddle for the school and shares its school code (`SCH-K7QM2X`); or, for a school paying by invoice, the admin makes it and sends the code. Each teacher enters the code in *Your account*. |
 
 Quick class games are in every plan. The limits and features live in `PLANS`
 (`server/accounts.mjs`: `classes`, `perSchool`, `pupilsPerClass`, `history`, `schoolResults`,
-`analysis`); the pricing page says the same.
+`analysis`, `homework`); the pricing page says the same.
 
 - **More classes than the plan allows** can't be made (402, "Your free plan has 1 class…"; on a
   school licence, "covers 20 classes across the school"). On a school licence the school's oldest

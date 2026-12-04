@@ -178,7 +178,9 @@ export function TeacherPaidPlan({ signedIn }: { signedIn: boolean }) {
           <b>Every game in one list</b>, with a <b>spreadsheet download (CSV)</b> for your markbook.
         </li>
         <li>
-          <b>Homework</b>: set a game as homework with a due date, and see who has done it and who hasn't.
+          <b>Homework</b>: set a class a game as homework, with a due date and how many games to play to the end. Pupils see it on their start
+          screen. For each homework, see who has done it, who did it late, who has started, who hasn't, and who is late, with their scores and a
+          spreadsheet download.
         </li>
       </ul>
       <h2>Paying</h2>

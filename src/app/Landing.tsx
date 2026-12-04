@@ -64,7 +64,7 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
         </li>
       </ul>
       <p className="hint price">
-        Pupils always play free. Teachers: free for 1 class with live games, £20 a year for 5 classes with pupil history, and £100 a year for a school licence.{" "}
+        Pupils always play free. Teachers: free for 1 class with live games, £20 a year for 5 classes with pupil history and homework, and £100 a year for a school licence.{" "}
         <Link to="/pricing">See pricing</Link>
       </p>
     </main>

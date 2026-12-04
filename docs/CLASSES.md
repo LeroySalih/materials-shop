@@ -80,8 +80,9 @@ from the content.
 | `GET/POST/DELETE /api/classes/<id>/pupils/<pid>` | its teacher | a pupil's games (pupil history); rename `{name}`; remove |
 | `GET /api/class/<code>` | anyone | name, teacher, settings, whether it takes pupils |
 | `POST /api/class/<code>/join` `{name}` | anyone (DINO token optional) | returns `pupilId`, `pupilToken` |
-| `GET /api/class/<code>/pupils/<pid>` | the pupil | still in the class? |
-| `POST /api/class/<code>/pupils/<pid>/plays/<gameId>` `{settings, money, served, full, finished, session?, answers?}` | the pupil | records a game's progress; `answers` `[{j, m, c, o}]` |
+| `GET /api/class/<code>/pupils/<pid>` | the pupil | still in the class? With the class's open live game and its homework |
+| `POST /api/class/<code>/pupils/<pid>/plays/<gameId>` `{settings, money, served, full, finished, session?, answers?, homework?}` | the pupil | records a game's progress; `answers` `[{j, m, c, o}]`; `homework` the homework it is played for |
+| `…/api/classes/<id>/homework…` | teacher plan and up | homework with due dates and completion lists: [HOMEWORK.md](HOMEWORK.md) |
 
 ## Seeing every game
 
@@ -92,6 +93,12 @@ customers, full sales, when, the settings, and where it was played (on their own
 a live game). **Every pupil's games** lists the whole class's games in one list, and **Download as
 a spreadsheet (CSV)** saves it. Games are recorded for pupils who have joined the class; a game in a
 class game or live game is recorded in the pupil's class too.
+
+## Homework
+
+On the teacher plan and the school licence a teacher sets a class a game as homework with a due
+date; pupils see it on their start screen, and the class page lists who has done it, who is late
+and who hasn't started. See [HOMEWORK.md](HOMEWORK.md).
 
 ## Live games in a lesson
 

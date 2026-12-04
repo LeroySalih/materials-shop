@@ -1,5 +1,5 @@
-// One class: its join code, settings, and (with pupil history, the teacher plan and up) each
-// pupil's games. The teacher can rename or remove pupils, stop new pupils joining, make a new
+// One class: its join code, settings, live games, homework (Homework.tsx), and (with pupil
+// history, the teacher plan and up) each pupil's games. The teacher can rename or remove pupils, stop new pupils joining, make a new
 // code, or delete the class. On a school licence another teacher's class in the school opens here
 // read-only, and the results by material type are shown.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -24,6 +24,7 @@ import {
   type PupilGame,
   type PupilRow,
 } from "./api";
+import { HomeworkSection } from "./Homework";
 import { MaterialResults } from "./MaterialResults";
 import { LicenceBanner } from "./TeacherHome";
 import type { Teacher } from "./useTeacher";
@@ -254,6 +255,19 @@ export function ClassView({
 
             {leaderboardOn && mine && <LiveGames teacher={teacher} cls={cls} active={active} startSettings={cls.settings ?? settings} onBoard={onBoard} />}
 
+            {licence && (
+              <HomeworkSection
+                teacher={teacher}
+                classId={cls.id}
+                className={cls.name}
+                mine={mine}
+                active={active}
+                allowed={Boolean(licence.limits.homework)}
+                startSettings={cls.settings ?? settings}
+                onAccount={onAccount}
+              />
+            )}
+
             <h2>
               Pupils ({pupils.length}
               {licence ? ` of up to ${licence.limits.pupilsPerClass}` : ""})
@@ -265,7 +279,7 @@ export function ClassView({
                   still being recorded, so they'll be here when you upgrade.
                 </p>
                 <button type="button" className="btn" onClick={onAccount}>
-                  Upgrade: pupil history and 5 classes for £20 a year
+                  Upgrade: pupil history, homework and 5 classes for £20 a year
                 </button>
               </div>
             )}

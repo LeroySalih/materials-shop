@@ -10,6 +10,11 @@ services:
     image: materials-shop:latest
     container_name: materials-shop-web
     restart: unless-stopped
+    # Logs hold IP addresses: Docker's json-file logs, capped in size; scripts/prune-logs.sh (daily, root's
+    # cron) deletes lines older than 14 days, as the privacy page says.
+    logging: &logging
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
     environment:
       # Set these in a .env file next to this one (see .env.example).
       AUTH_PROVIDER: ${AUTH_PROVIDER:-legacy}   # "ums": sign in with the school account (docs/UMS-LOGIN.md)
@@ -29,6 +34,7 @@ services:
     image: materials-shop-api:latest
     container_name: materials-shop-api
     restart: unless-stopped
+    logging: *logging
     environment:
       # Sign-in: "legacy" (DINO + email teachers) or "ums" (docs/UMS-LOGIN.md).
       AUTH_PROVIDER: ${AUTH_PROVIDER:-legacy}

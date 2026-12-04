@@ -37,7 +37,7 @@ function LegalPage({ id, title, children }: { id: string; title: string; childre
 
 const Who = () => (
   <>
-    The Materials Shop is run by <Fill k="seller" /> ("we", "us"), <Fill k="address" />. You can reach us at <Fill k="email" />.
+    The Materials Shop is run by <Fill k="seller" /> ("we", "us"), a sole trader in Saudi Arabia. You can reach us at <Fill k="email" />.
   </>
 );
 
@@ -93,14 +93,14 @@ export function Terms() {
           like, with no card. The free plan doesn't show each pupil's games and totals (pupil history).
         </li>
         <li>
-          <b>Teacher plan:</b> up to 5 classes of up to 30 pupils, with pupil history, for the yearly price shown on the{" "}
+          <b>Teacher plan:</b> up to 5 classes of up to 30 pupils, with pupil history and homework, for the yearly price shown on the{" "}
           <Link to="/pricing">pricing page</Link>{" "}
           when you subscribe. It renews each year until you cancel. You can cancel at any time from <i>Your account</i>; you keep the plan until
           the end of the year you have paid for.
         </li>
         <li>
           <b>School licence:</b> 20 classes of up to 30 pupils across the school, for every teacher who joins it with its school code, with pupil
-          history, every class's results shared between those teachers, and results by material type. A teacher buys it for the school for the
+          history and homework, every class's results shared between those teachers, and results by material type. A teacher buys it for the school for the
           yearly price shown on the pricing page, on the same terms as the teacher plan; the teacher who bought it can remove teachers from it.
           A school that pays by invoice gets the licence for the period on its invoice.
         </li>
@@ -177,7 +177,7 @@ export function Terms() {
 
       <h2>Contact</h2>
       <p>
-        <Fill k="seller" />, <Fill k="address" />. Email <Fill k="email" />.
+        <Fill k="seller" />, Saudi Arabia. Email <Fill k="email" />.
       </p>
     </LegalPage>
   );
@@ -316,7 +316,7 @@ export function Privacy() {
       <p>
         You can ask to see, correct or delete your information, or object to how it is used. Pupils and parents should ask the school, which
         can do most of this itself (a teacher can rename or remove a pupil, and deleting a class deletes its games); we will help. Teachers can
-        write to us at <Fill k="email" />. You can also complain to the data protection authority where you live.
+        write to us at <Fill k="email" />. You can also complain to the data protection authority: in Saudi Arabia, the Saudi Data and AI Authority (SDAIA), or the authority where you live.
       </p>
 
       <h2>Changes</h2>

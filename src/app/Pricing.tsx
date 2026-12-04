@@ -70,7 +70,7 @@ export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn
               <b>Pupil history</b>: every pupil's games, sales and best day, with a spreadsheet download
             </li>
             <li>
-              <b>Homework</b> with due dates, and who has done it
+              <b>Homework</b> with due dates, and a list of who has done it, who is late and who hasn't started
             </li>
             <li>Paid by card through Paddle; renews each year, cancel any time</li>
           </ul>

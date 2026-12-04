@@ -14,6 +14,8 @@ const config = (page: Page) =>
   );
 
 async function signUp(page: Page, email: string, name: string) {
+  // The API allows 10 sign-ups an hour from one address; each test's teachers come from their own.
+  await page.setExtraHTTPHeaders({ "cf-connecting-ip": `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
   await page.goto("/");
   await page.getByRole("link", { name: "Teachers: sign up free" }).click();
   await expect(page).toHaveURL(/\/signup$/);
@@ -77,6 +79,9 @@ test("a teacher signs up free, makes a class, and sees a pupil who joined and pl
   await expect(page.getByText(/Each pupil's games and totals come with\s+the teacher plan/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Upgrade: pupil history/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Every pupil's games" })).toHaveCount(0);
+  // Homework comes with the teacher plan too.
+  await expect(page.getByText(/Homework comes with the\s+teacher plan/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set the homework" })).toHaveCount(0);
   await noA11y(page);
 
   // Signing out and back in.
@@ -282,4 +287,75 @@ test("a school licence: the school's teachers see every class, each pupil's hist
   await expect(page.getByText(/2 answers so far/)).toBeVisible();
   await noA11y(page);
   if (process.env.SHOTS && info.project.name === "desktop") await page.screenshot({ path: `${process.env.SHOTS}/school-results.png`, fullPage: true });
+});
+
+test("a teacher sets homework with a due date; a pupil plays it from their start screen and shows as done", async ({ page, browser, request }, info) => {
+  await config(page);
+  const stamp = `${info.project.name}-${Date.now()}`;
+  // The other tests use up the sign-ups allowed from one address an hour, so this one comes from its own.
+  const from = { "cf-connecting-ip": `10.0.0.${info.project.name === "desktop" ? 1 : 2}` };
+  await page.setExtraHTTPHeaders(from);
+  // A licence code from the admin (ADMIN_EMAILS in playwright.config.ts), made through the API.
+  const admin = await request.post("/api/teacher/signup", { headers: from, data: { email: `homework-admin-${info.project.name}@e2e.test`, password: "a good password", name: "Admin" } });
+  expect(admin.status()).toBe(201);
+  const made = await request.post("/api/admin/codes", { data: { count: 1, days: 30 }, headers: { Authorization: `Bearer ${(await admin.json()).token}` } });
+  const code = (await made.json()).codes[0] as string;
+
+  await signUp(page, `hw-${stamp}@e2e.test`, "Kim Lee");
+  await page.getByRole("button", { name: "Your account and licence" }).click();
+  await page.getByLabel("Code", { exact: true }).fill(code);
+  await page.getByRole("button", { name: "Use code" }).click();
+  await expect(page.getByText("Code accepted.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to the teacher area" }).click();
+  await page.getByLabel(/Class name/).fill("10H");
+  await page.getByRole("button", { name: "Make the class" }).click();
+  await expect(page.getByRole("heading", { name: "10H" })).toBeVisible();
+  const classCode = (await page.locator(".bigcode").textContent())!.replace("-", "");
+
+  // Set homework: a day in the shop, due in a week (the default), with a name.
+  await page.getByLabel(/Name \(optional, pupils see it\)/).last().fill("Materials practice");
+  await page.getByRole("button", { name: "Set the homework" }).click();
+  await expect(page.getByText(/Homework set: Materials practice, due/)).toBeVisible();
+  await expect(page.getByText("0 done, 0 started, 0 not started")).toBeVisible();
+  await noA11y(page);
+
+  // The pupil joins, sees the homework, and plays the whole day.
+  const pupilCtx = await browser.newContext();
+  const pupil = await pupilCtx.newPage();
+  await config(pupil);
+  await pupil.goto(`/play?seed=7&join=${classCode}`);
+  await pupil.getByLabel("Your name", { exact: true }).fill("Ana");
+  await pupil.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(pupil.getByText("Your homework", { exact: true })).toBeVisible();
+  await expect(pupil.locator(".pupilhw")).toContainText("To do");
+  await noA11y(pupil);
+  await pupil.getByRole("button", { name: /Do your homework/ }).click();
+  for (let i = 0; i < 8; i++) {
+    await pupil.locator(".mat").first().click();
+    await pupil.waitForTimeout(1600); // the server refuses a game played faster than a customer every 1.5 s
+    const reported = pupil.waitForResponse((r) => /\/plays\//.test(r.url()) && r.request().postDataJSON()?.served === i + 1);
+    await pupil.locator(".reason").first().click();
+    const sent = await reported;
+    expect(sent.request().postDataJSON().homework).toEqual(expect.any(String));
+    const next = pupil.getByRole("button", { name: /Next customer|Close the shop/ });
+    if ((await next.textContent())?.includes("Close")) {
+      await next.click();
+      break;
+    }
+    await next.click();
+  }
+  await expect(pupil.getByText("This game counts towards your homework: Materials practice.")).toBeVisible();
+  await pupil.getByRole("button", { name: "Back to the start" }).click();
+  await expect(pupil.locator(".pupilhw")).toContainText("Done");
+  await expect(pupil.getByRole("button", { name: /Play it again/ })).toBeVisible();
+  await pupilCtx.close();
+
+  // The teacher's completion list.
+  await page.reload();
+  await page.getByRole("button", { name: /Who has done it/ }).click();
+  const row = page.locator(".hwlist").getByRole("row", { name: /Ana/ });
+  await expect(row).toContainText("Done");
+  await expect(row).toContainText("1 of 1 to the end");
+  await expect(page.getByText("1 done, 0 started, 0 not started")).toBeVisible();
+  await noA11y(page);
 });
