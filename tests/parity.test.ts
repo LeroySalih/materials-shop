@@ -17,6 +17,23 @@ function applyKnownChanges(c: any) {
   c.jobs.find((j: any) => j.id === "pp-scissors").customer = "Chef Tara";
   const caseJob = c.jobs.find((j: any) => j.id === "display-case");
   caseJob.needs = caseJob.needs.map((n: string) => (n === "weather-resistance" ? "toughness" : n));
+  // 1.3.0: properties the materials wiki gives that the game lacked.
+  const wikiAdds: Record<string, string[]> = {
+    brass: ["heat-conductor"],
+    copper: ["toughness"],
+    biopol: ["electrical-insulator", "lightweight"],
+    acrylic: ["easy-to-mould", "hygienic"],
+    hips: ["rigidity"],
+    wool: ["durability"],
+    "acrylic-fibre": ["durability", "crease-resistance"],
+    "warp-knit": ["elasticity"],
+    pine: ["durability"],
+    calico: ["durability", "strength"],
+    "tracing-paper": ["strength"],
+    "folding-boxboard": ["low-cost"],
+    mahogany: ["easy-to-work"],
+  };
+  for (const [id, props] of Object.entries(wikiAdds)) c.materials.find((m: any) => m.id === id).props.push(...props);
   return c;
 }
 

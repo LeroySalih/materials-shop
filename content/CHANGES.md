@@ -2,6 +2,7 @@
 
 | Version | Date | Change | Why |
 | --- | --- | --- | --- |
+| 1.3.0 | 2026-12-04 | Properties added to match the materials wiki: brass `heat-conductor`; copper `toughness`; Biopol `electrical-insulator`, `lightweight`; acrylic `easy-to-mould`, `hygienic`; HIPS `rigidity`; wool `durability`; acrylic fibre `durability`, `crease-resistance`; warp-knit `elasticity`; pine `durability`; calico `durability`, `strength`; tracing paper `strength`; folding boxboard `low-cost`; mahogany `easy-to-work` | The wiki (textbook pp. 38–54) lists each of these for the material; nothing was removed |
 | 1.2.0 | 2026-12-02 | Plywood loses `waterproof` | Ordinary plywood is not waterproof (Leroy, 2 Dec) |
 | 1.2.0 | 2026-12-02 | Salad servers no longer need `waterproof` | Keeps plywood (the "thin layered wood") a best answer; flexibility and toughness remain |
 | 1.2.0 | 2026-12-02 | Kitchen-scissors customer "Tailor Tara" renamed "Chef Tara" | Kitchen scissors are a cook's tool |
