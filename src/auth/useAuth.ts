@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_CONFIG, loadConfig, type AppConfig } from "../app/config";
 import { captureStartupToken, flushQueue } from "../results/callback";
 import { flushFlags } from "../results/flags";
+import { navigate, safeNext } from "../app/router";
 import { CALLBACK_PATH, currentAccessToken, fetchUser, finishSignIn, signOut, startSignIn } from "./dino";
 import { chooseGroup, createTokenKeeper, rolesOf, startUmsSignIn, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
 
@@ -44,6 +45,26 @@ export interface Auth {
   /** UMS: the person's groups when they have several (to switch), else []. */
   groups: UmsGroup[];
   pickGroup: (groupId: string) => Promise<void>;
+}
+
+/** The page to come back to after DINO's sign-in page (UMS passes it through the server instead). */
+const RETURN_KEY = "materials-shop:return";
+function rememberReturn(): void {
+  try {
+    sessionStorage.setItem(RETURN_KEY, window.location.pathname + window.location.search);
+  } catch {
+    /* private mode: come back to the landing page */
+  }
+}
+function takeReturn(): string {
+  let back: string | null = null;
+  try {
+    back = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+  } catch {
+    /* nothing kept */
+  }
+  return safeNext(back) ?? "/";
 }
 
 const umsUser = (s: UmsSession): SignedInUser | null =>
@@ -89,11 +110,11 @@ export function useAuth(): Auth {
         } catch (e) {
           setError(e instanceof Error ? e.message : "Sign-in failed.");
         }
-        if (url.pathname === CALLBACK_PATH) window.history.replaceState(null, "", "/");
         const token = await currentAccessToken(cfg.dinoOrigin, cfg.dinoClientId);
         if (token && live) setUser(await fetchUser(cfg.dinoOrigin, token));
+        if (url.pathname === CALLBACK_PATH) navigate(takeReturn(), { replace: true });
       } else if (window.location.pathname === CALLBACK_PATH) {
-        window.history.replaceState(null, "", "/");
+        navigate("/", { replace: true });
       }
       if (live) setReady(true);
       void flushQueue();
@@ -119,6 +140,7 @@ export function useAuth(): Auth {
     setSigningIn(true);
     if (ums) return startUmsSignIn();
     if (!config.dinoOrigin) return setSigningIn(false);
+    rememberReturn();
     startSignIn(config.dinoOrigin, config.dinoClientId).catch((e: unknown) => {
       setError(e instanceof Error ? e.message : "Sign-in couldn't start.");
       setSigningIn(false);

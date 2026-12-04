@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CONTENT } from "../content";
 import { summarise, type Settings } from "../engine/game";
 import type { Misses } from "../engine";
+import { CALLBACK_PATH } from "../auth/dino";
 import { useAuth, type Auth } from "../auth/useAuth";
 import { buildPayload, sendResult, type SendOutcome } from "../results/callback";
 import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership } from "../results/classroom";
@@ -9,13 +10,17 @@ import { createProgressReporter, createReporter, loadMembership, saveMembership,
 import { Account } from "../teacher/Account";
 import { Admin } from "../teacher/Admin";
 import { ClassView } from "../teacher/ClassView";
-import { ResetPassword, TeacherSignIn } from "../teacher/SignIn";
+import { DeviceSettings } from "../teacher/DeviceSettings";
+import { ResetPassword, SignInPage, SignUpPage } from "../teacher/SignIn";
 import { TeacherHome } from "../teacher/TeacherHome";
-import { useTeacher } from "../teacher/useTeacher";
+import { useTeacher, type Teacher } from "../teacher/useTeacher";
 import { Board, ClassGames } from "./ClassGames";
 import { isAllowedCallbackUrl } from "./config";
 import { Flags } from "./Flags";
 import { Home } from "./Home";
+import { Landing } from "./Landing";
+import { Link, matchPath, navigate, usePath } from "./router";
+import { SiteHeader } from "./SiteHeader";
 import { Play } from "./Play";
 import { Study } from "./Study";
 import { Summary } from "./Summary";
@@ -30,40 +35,28 @@ function addMisses(a: Misses, b: Misses): Misses {
   return out;
 }
 
-type Screen =
-  | { name: "home" }
-  | { name: "study" }
-  | { name: "flags" }
-  | { name: "classes" }
-  | { name: "board"; code: string; classId?: string }
-  | { name: "teacher" }
-  | { name: "class"; id: string }
-  | { name: "account" }
-  | { name: "admin" }
-  | { name: "reset"; token: string }
-  | { name: "game"; key: number; seed: number };
-
-/** A class code in the game link, `?join=K7QM2X`, read once and taken out of the address bar. */
-function takeJoinCode(): string {
+/**
+ * Reads the parameters a link can carry, once, before the first page is drawn, and takes them out of
+ * the address bar: a class code (`?join=K7QM2X`, from a class link) and a password-reset token
+ * (`/reset-password?token=…`, or the older `/?reset=…`). Old links to `/` with a class code now
+ * open the Play page, and old reset links the reset page.
+ */
+function takeLinkParams(): { joinCode: string; resetToken: string } {
   const url = new URL(window.location.href);
-  const code = url.searchParams.get("join") ?? "";
-  if (code) {
-    url.searchParams.delete("join");
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-  }
-  return code.slice(0, 12);
+  const joinCode = (url.searchParams.get("join") ?? "").slice(0, 12);
+  const resetToken = (url.searchParams.get("reset") ?? (url.pathname === "/reset-password" ? url.searchParams.get("token") : null) ?? "").slice(0, 200);
+  url.searchParams.delete("join");
+  url.searchParams.delete("reset");
+  if (url.pathname === "/reset-password") url.searchParams.delete("token");
+  if (joinCode && url.pathname === "/") url.pathname = "/play";
+  if (resetToken) url.pathname = "/reset-password";
+  const next = url.pathname + url.search + url.hash;
+  if (next !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(null, "", next);
+  return { joinCode, resetToken };
 }
 
-/** A password-reset link, `?reset=<token>`, read once and taken out of the address bar. */
-function takeResetToken(): string {
-  const url = new URL(window.location.href);
-  const token = url.searchParams.get("reset") ?? "";
-  if (token) {
-    url.searchParams.delete("reset");
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-  }
-  return token.slice(0, 200);
-}
+/** The query kept between the Play page and the game page, so `?seed=` lasts for every game. */
+const kept = () => window.location.search;
 
 /** `?seed=123` makes games repeatable (for tests); otherwise each game is random. */
 function seedFor(gameNo: number): number {
@@ -77,17 +70,50 @@ export function effectiveCallbackUrl(saved: Saved, auth: Auth): string {
   return url && isAllowedCallbackUrl(url) ? url : "";
 }
 
+/** Goes to another page as soon as it is drawn (for pages that need sign-in, or a game). */
+function Redirect({ to }: { to: string }) {
+  useEffect(() => navigate(to, { replace: true }), [to]);
+  return <Loading />;
+}
+
+function Loading() {
+  return (
+    <main className="wrap">
+      <p role="status">Loading…</p>
+    </main>
+  );
+}
+
+function NotFound() {
+  return (
+    <main className="wrap">
+      <section className="panel" aria-labelledby="nf-h">
+        <h1 id="nf-h">There's no page here</h1>
+        <p>
+          Try <Link to="/play">playing the game</Link> or going back to <Link to="/">the front page</Link>.
+        </p>
+      </section>
+    </main>
+  );
+}
+
 export function App() {
+  const [{ joinCode, resetToken }] = useState(takeLinkParams);
+  const path = usePath();
   const auth = useAuth();
-  const teacher = useTeacher(auth);
+  const baseTeacher = useTeacher(auth);
+  // Signing out of the teacher page goes to the sign-in page, not back to a page that needs it.
+  const teacher: Teacher = {
+    ...baseTeacher,
+    signOut: () => {
+      baseTeacher.signOut();
+      navigate("/signin");
+    },
+  };
   const [saved, setSaved] = useState<Saved>(load);
-  const [screen, setScreen] = useState<Screen>(() => {
-    const token = takeResetToken();
-    return token ? { name: "reset", token } : { name: "home" };
-  });
+  const [game, setGame] = useState<{ key: number; seed: number } | null>(null);
   const [membership, setMembership] = useState<Membership | null>(loadMembership);
   const [classroom, setClassroom] = useState<ClassMembership | null>(loadClassMembership);
-  const [joinCode] = useState(takeJoinCode);
   const games = useRef(0);
   const joined = (m: Membership | null) => {
     saveMembership(m);
@@ -99,8 +125,7 @@ export function App() {
   };
   // In a class game everyone plays the teacher's settings; in a class, the class's if it sets them.
   const settings = membership?.settings ?? classroom?.settings ?? saved.settings;
-  const home = () => setScreen({ name: "home" });
-  const teacherArea = () => setScreen({ name: "teacher" });
+  const teacherName = teacher.me ? teacher.me.name || "Teacher" : null;
 
   const update = (next: Saved) => {
     setSaved(next);
@@ -108,114 +133,155 @@ export function App() {
   };
   const start = () => {
     games.current += 1;
-    setScreen({ name: "game", key: games.current, seed: seedFor(games.current) });
+    setGame({ key: games.current, seed: seedFor(games.current) });
+    navigate(`/game${kept()}`);
   };
   /** A live game: everyone gets the teacher's seed, so the same customers. One game each. */
   const startLive = (m: Membership) => {
     if (!m.seed) return;
     joined({ ...m, played: true });
     games.current += 1;
-    setScreen({ name: "game", key: games.current, seed: m.seed });
+    setGame({ key: games.current, seed: m.seed });
+    navigate(`/game${kept()}`);
   };
 
-  if (screen.name === "study") return <Study onBack={() => setScreen({ name: "home" })} misses={saved.misses} />;
-  if (screen.name === "flags") return <Flags auth={auth} onBack={() => setScreen({ name: "home" })} />;
-  if (screen.name === "reset") return <ResetPassword token={screen.token} onDone={teacherArea} />;
-  if (["teacher", "class", "account", "admin", "classes", "board"].includes(screen.name)) {
-    if (teacher.me === undefined) {
-      return (
-        <main className="wrap">
-          <p role="status">Loading…</p>
-        </main>
-      );
+  // A game belongs to the game page: leaving it (Back, or the browser's back button) ends it.
+  useEffect(() => {
+    if (path !== "/game" && game) setGame(null);
+  }, [path, game]);
+
+  const withBar = (page: ReactNode) => (
+    <>
+      <SiteHeader path={path} teacherName={teacherName} signedIn={Boolean(auth.user)} />
+      {page}
+    </>
+  );
+
+  if (path === "/game") {
+    if (!game) {
+      // Opened directly (a reload, a bookmark): a live game can't be restarted, a practice game can.
+      if (membership?.live) return <Redirect to={`/play${kept()}`} />;
+      return <StartOnMount onStart={start} />;
     }
-    if (teacher.me === null) {
-      return <TeacherSignIn auth={auth} onSignedIn={(t, m) => (teacher.signedIn(t, m), teacherArea())} onBack={home} />;
-    }
-  }
-  if (screen.name === "teacher") {
-    return (
-      <TeacherHome
-        teacher={teacher}
-        settings={saved.settings}
-        flags={auth.config.flags}
-        leaderboard={auth.config.leaderboard}
-        onClass={(id) => setScreen({ name: "class", id })}
-        onClassGames={() => setScreen({ name: "classes" })}
-        onFlags={() => setScreen({ name: "flags" })}
-        onAccount={() => setScreen({ name: "account" })}
-        onAdmin={() => setScreen({ name: "admin" })}
-        onBack={home}
-      />
-    );
-  }
-  if (screen.name === "class") {
-    const classId = screen.id;
-    return (
-      <ClassView
-        teacher={teacher}
-        classId={classId}
-        settings={saved.settings}
-        onBack={teacherArea}
-        onAccount={() => setScreen({ name: "account" })}
-        onBoard={(code) => setScreen({ name: "board", code, classId })}
-        leaderboardOn={auth.config.leaderboard}
-      />
-    );
-  }
-  if (screen.name === "account") return <Account teacher={teacher} onBack={teacherArea} />;
-  if (screen.name === "admin") return <Admin teacher={teacher} onBack={teacherArea} />;
-  if (screen.name === "classes") {
-    return <ClassGames token={teacher.token} settings={saved.settings} onBoard={(code) => setScreen({ name: "board", code })} onBack={teacherArea} />;
-  }
-  if (screen.name === "board") {
-    const back = screen.classId;
-    return <Board token={teacher.token} code={screen.code} onBack={() => setScreen(back ? { name: "class", id: back } : { name: "classes" })} />;
-  }
-  if (screen.name === "game") {
     return (
       <Game
-        key={screen.key}
-        seed={screen.seed}
+        key={game.key}
+        seed={game.seed}
         settings={settings}
         membership={membership}
         classroom={classroom}
         saved={saved}
         auth={auth}
         onSave={update}
-        onAgain={membership?.live ? home : start}
-        onHome={() => setScreen({ name: "home" })}
+        onAgain={membership?.live ? () => navigate(`/play${kept()}`) : start}
+        onHome={() => navigate(`/play${kept()}`)}
       />
     );
   }
-  return (
-    <Home
-      settings={settings}
-      onChange={(next: Settings) => update({ ...saved, settings: next })}
-      onStart={start}
-      onStudy={() => setScreen({ name: "study" })}
-      onFlags={() => setScreen({ name: "flags" })}
-      best={saved.best}
-      onClear={() => {
-        if (window.confirm("Reset your best scores and the materials you've missed on this device?")) setSaved(clearProgress(saved));
-      }}
-      auth={auth}
-      callbackUrl={saved.callbackUrl}
-      defaultCallbackUrl={auth.config.callbackUrl}
-      onCallbackUrl={(callbackUrl) => update({ ...saved, callbackUrl })}
-      sendsResults={Boolean(effectiveCallbackUrl(saved, auth) && (auth.startupToken || (auth.provider === "dino" && auth.user)))}
-      membership={membership}
-      joinCode={joinCode}
-      onJoined={joined}
-      onLeave={() => joined(null)}
-      onStartLive={startLive}
-      classroom={classroom}
-      onJoinedClass={joinedClass}
-      onLeaveClass={() => joinedClass(null)}
-      onTeacher={teacherArea}
-      teacherName={teacher.me ? teacher.me.name || "Teacher" : null}
-    />
-  );
+  if (path === CALLBACK_PATH) return <Loading />; // DINO's sign-in coming back; useAuth moves on
+  if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
+  if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
+  if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
+  if (path === "/reset-password") return withBar(<ResetPassword token={resetToken} onDone={() => navigate("/signin")} />);
+  if (path === "/study") return withBar(<Study onBack={() => navigate(`/play${kept()}`)} misses={saved.misses} />);
+  if (path === "/play") {
+    return withBar(
+      <Home
+        settings={settings}
+        onChange={(next: Settings) => update({ ...saved, settings: next })}
+        onStart={start}
+        onStudy={() => navigate(`/study${kept()}`)}
+        best={saved.best}
+        onClear={() => {
+          if (window.confirm("Reset your best scores and the materials you've missed on this device?")) setSaved(clearProgress(saved));
+        }}
+        auth={auth}
+        sendsResults={Boolean(effectiveCallbackUrl(saved, auth) && (auth.startupToken || (auth.provider === "dino" && auth.user)))}
+        membership={membership}
+        joinCode={joinCode}
+        onJoined={joined}
+        onLeave={() => joined(null)}
+        onStartLive={startLive}
+        classroom={classroom}
+        onJoinedClass={joinedClass}
+        onLeaveClass={() => joinedClass(null)}
+        teacherName={teacherName}
+      />,
+    );
+  }
+
+  if (path === "/teacher" || path.startsWith("/teacher/")) {
+    if (!auth.ready || teacher.me === undefined) return withBar(<Loading />);
+    if (teacher.me === null) return <Redirect to={path === "/teacher" ? "/signin" : `/signin?next=${encodeURIComponent(path)}`} />;
+    return withBar(<TeacherPages path={path} teacher={teacher} auth={auth} saved={saved} onSave={update} />);
+  }
+  return withBar(<NotFound />);
+}
+
+/** Starts a practice game when the game page is opened with none running. */
+function StartOnMount({ onStart }: { onStart: () => void }) {
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    onStart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Loading />;
+}
+
+/** The teacher's pages, under /teacher, for a signed-in teacher. */
+function TeacherPages({ path, teacher, auth, saved, onSave }: { path: string; teacher: Teacher; auth: Auth; saved: Saved; onSave: (s: Saved) => void }) {
+  const home = () => navigate("/teacher");
+  const account = () => navigate("/teacher/account");
+  const classPage = (id: string) => navigate(`/teacher/classes/${encodeURIComponent(id)}`);
+  const settings = saved.settings;
+  if (path === "/teacher") {
+    return (
+      <TeacherHome
+        teacher={teacher}
+        settings={settings}
+        flags={auth.config.flags}
+        leaderboard={auth.config.leaderboard}
+        onClass={classPage}
+        onClassGames={() => navigate("/teacher/quick-games")}
+        onFlags={() => navigate("/teacher/flags")}
+        onAccount={account}
+        onAdmin={() => navigate("/teacher/admin")}
+        deviceSettings={<DeviceSettings value={saved.callbackUrl} fallback={auth.config.callbackUrl} onChange={(callbackUrl) => onSave({ ...saved, callbackUrl })} />}
+      />
+    );
+  }
+  if (path === "/teacher/account") return <Account teacher={teacher} onBack={home} />;
+  if (path === "/teacher/admin") return <Admin teacher={teacher} onBack={home} />;
+  if (path === "/teacher/flags") return <Flags auth={auth} onBack={home} />;
+  if (path === "/teacher/quick-games") {
+    return <ClassGames token={teacher.token} settings={settings} onBoard={(code) => navigate(`/teacher/quick-games/${encodeURIComponent(code)}`)} onBack={home} />;
+  }
+  let m = matchPath("/teacher/quick-games/:code", path);
+  if (m) return <Board token={teacher.token} code={m.code!} onBack={() => navigate("/teacher/quick-games")} />;
+  m = matchPath("/teacher/classes/:id/games/:code", path);
+  if (m) {
+    const id = m.id!;
+    return <Board token={teacher.token} code={m.code!} onBack={() => classPage(id)} />;
+  }
+  m = matchPath("/teacher/classes/:id", path);
+  if (m) {
+    const classId = m.id!;
+    return (
+      <ClassView
+        key={classId}
+        teacher={teacher}
+        classId={classId}
+        settings={settings}
+        onBack={home}
+        onAccount={account}
+        onBoard={(code) => navigate(`/teacher/classes/${encodeURIComponent(classId)}/games/${encodeURIComponent(code)}`)}
+        leaderboardOn={auth.config.leaderboard}
+      />
+    );
+  }
+  return <NotFound />;
 }
 
 function Game({

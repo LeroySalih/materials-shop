@@ -134,7 +134,7 @@ export function ClassView({
     }
   };
 
-  const link = cls ? `${window.location.origin}/?join=${cls.code}` : "";
+  const link = cls ? `${window.location.origin}/play?join=${cls.code}` : "";
   const active = Boolean(licence?.active);
   return (
     <main className="wrap">

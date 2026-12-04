@@ -3,34 +3,81 @@
 // replaced by the school account: one Sign in button; Keycloak's page has "Forgot password?".
 import { useEffect, useId, useRef, useState } from "react";
 import type { Auth } from "../auth/useAuth";
-import { forgotPassword, resetPassword, signIn, signUp, type Me } from "./api";
+import { GroupPicker } from "../app/Home";
+import { Link, navigate, safeNext } from "../app/router";
+import { forgotPassword, resetPassword, signIn, signUp } from "./api";
+import type { Teacher } from "./useTeacher";
 
 type Mode = "signin" | "signup" | "forgot";
 
-export function TeacherSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (token: string, me: Me) => void; onBack: () => void }) {
-  if (auth.provider === "ums") return <SchoolAccountSignIn auth={auth} onBack={onBack} />;
-  return <EmailSignIn auth={auth} onSignedIn={onSignedIn} onBack={onBack} />;
+/** Where to go after signing in: `?next=` when it is a page of this site. */
+function nextPage(): string | null {
+  return safeNext(new URLSearchParams(window.location.search).get("next"));
 }
 
-function SchoolAccountSignIn({ auth, onBack }: { auth: Auth; onBack: () => void }) {
+/**
+ * Once someone is signed in, the sign-in and sign-up pages send them on: a teacher to the page they
+ * asked for (or their teacher page), a pupil to the game, unless they were trying to reach a
+ * teacher page, when they are told why they can't.
+ */
+function useSignedInRedirect(auth: Auth, teacher: Teacher): { notTeacher: boolean } {
+  const next = nextPage();
+  const wantsTeacher = Boolean(next?.startsWith("/teacher"));
+  useEffect(() => {
+    if (teacher.me) navigate(next ?? "/teacher", { replace: true });
+    else if (teacher.me === null && auth.user && !auth.groupChoice && !wantsTeacher) navigate(next ?? "/play", { replace: true });
+  }, [teacher.me, auth.user, auth.groupChoice, next, wantsTeacher]);
+  return { notTeacher: teacher.me === null && Boolean(auth.user) && wantsTeacher };
+}
+
+export function SignInPage({ auth, teacher }: { auth: Auth; teacher: Teacher }) {
+  const { notTeacher } = useSignedInRedirect(auth, teacher);
+  if (auth.provider === "ums") return <SchoolAccountSignIn auth={auth} notTeacher={notTeacher} signUp={false} />;
+  return <EmailSignIn auth={auth} teacher={teacher} initial="signin" notTeacher={notTeacher} />;
+}
+
+export function SignUpPage({ auth, teacher }: { auth: Auth; teacher: Teacher }) {
+  const { notTeacher } = useSignedInRedirect(auth, teacher);
+  if (auth.provider === "ums") return <SchoolAccountSignIn auth={auth} notTeacher={notTeacher} signUp />;
+  return <EmailSignIn auth={auth} teacher={teacher} initial="signup" notTeacher={notTeacher} />;
+}
+
+function NotTeacher({ auth }: { auth: Auth }) {
+  return (
+    <p className="notice" role="status">
+      You're signed in{auth.user?.name ? ` as ${auth.user.name}` : ""}
+      {auth.user?.group ? ` at ${auth.user.group}` : ""}, but not as a teacher, so you can't open the teacher page. Ask your school to add
+      you as a teacher{auth.groups.length > 1 ? ", or pick another group on the Play page" : ""}. <Link to="/play">Play the game</Link>
+    </p>
+  );
+}
+
+/** With AUTH_PROVIDER=ums: one Sign in button. Accounts come from the school; Keycloak resets passwords. */
+function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeacher: boolean; signUp: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  const signedInNotTeacher = Boolean(auth.user);
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby="ums-signin-h">
-        <h2 id="ums-signin-h" ref={heading} tabIndex={-1}>
-          Teacher sign-in
-        </h2>
-        {signedInNotTeacher ? (
-          <p className="notice" role="status">
-            You're signed in{auth.user?.group ? ` to ${auth.user.group}` : ""}, but not as a teacher there. Ask your school to add you as a
-            teacher{auth.groups.length > 1 ? ", or pick another group on the start screen" : ""}.
-          </p>
+        <h1 id="ums-signin-h" ref={heading} tabIndex={-1}>
+          {signUp ? "Try it free for 30 days" : "Sign in"}
+        </h1>
+        {auth.groupChoice ? (
+          <GroupPicker auth={auth} groups={auth.groupChoice} />
+        ) : notTeacher ? (
+          <NotTeacher auth={auth} />
+        ) : signUp ? (
+          <>
+            <p>
+              Teacher accounts come from your school account, so there's nothing to fill in here. Sign in with it: your first sign-in as a
+              teacher starts a <b>30-day free trial</b>. Make classes, follow every pupil's games and run live class games.
+            </p>
+            <p className="hint">Not got a school account yet? Ask your school's admin to add you as a teacher. Pupils always play free.</p>
+          </>
         ) : (
           <p className="hint">
-            Sign in with your school account. Forgotten your password? Use "Forgot password?" on the sign-in page. Pupils don't need to
-            sign in: they can play as guests and join your class with its code.
+            Teachers and pupils sign in with their school account. Forgotten your password? Use "Forgot password?" on the sign-in page.
+            Pupils don't have to sign in: they can play as guests and join a class with its code.
           </p>
         )}
         {auth.error && (
@@ -39,22 +86,34 @@ function SchoolAccountSignIn({ auth, onBack }: { auth: Auth; onBack: () => void 
           </p>
         )}
         <div className="row">
-          {!signedInNotTeacher && (
+          {!auth.user && !auth.groupChoice && (
             <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
-              {auth.signingIn ? "Opening sign-in…" : "Sign in"}
+              {auth.signingIn ? "Opening sign-in…" : signUp ? "Sign in with your school account" : "Sign in"}
             </button>
           )}
-          <button type="button" className="btn ghost" onClick={onBack}>
-            Back to the start
-          </button>
+          <Link to="/play" className="btn ghost">
+            Play without signing in
+          </Link>
         </div>
+        <p className="hint">
+          {signUp ? (
+            <>
+              Already using it? <Link to="/signin">Sign in</Link>
+            </>
+          ) : (
+            <>
+              New teacher? <Link to="/signup">Start a free trial</Link>
+            </>
+          )}
+        </p>
       </section>
     </main>
   );
 }
 
-function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (token: string, me: Me) => void; onBack: () => void }) {
-  const [mode, setMode] = useState<Mode>("signin");
+/** Teachers sign in with an email and password (or DINO, for Leroy's school), or make an account. */
+function EmailSignIn({ auth, teacher, initial, notTeacher }: { auth: Auth; teacher: Teacher; initial: "signin" | "signup"; notTeacher: boolean }) {
+  const [mode, setMode] = useState<Mode>(initial);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -64,12 +123,16 @@ function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (to
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
 
+  useEffect(() => setMode(initial), [initial]);
   useEffect(() => heading.current?.focus(), [mode]);
 
   const go = (m: Mode) => {
-    setMode(m);
     setError(null);
     setMessage(null);
+    // Sign-in and sign-up are pages of their own; the password reset stays on the sign-in page.
+    if (m === "forgot" || m === initial) return setMode(m);
+    const next = new URLSearchParams(window.location.search).get("next");
+    navigate(`/${m === "signup" ? "signup" : "signin"}${next ? `?next=${encodeURIComponent(next)}` : ""}`);
   };
 
   const submit = async () => {
@@ -80,7 +143,7 @@ function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (to
       if (mode === "forgot") setMessage((await forgotPassword(email)).message);
       else {
         const r = mode === "signup" ? await signUp(email, password, name) : await signIn(email, password);
-        onSignedIn(r.token, r.me);
+        teacher.signedIn(r.token, r.me); // the page then moves on to the teacher page
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't work.");
@@ -93,16 +156,19 @@ function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (to
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
-        <h2 id={`${id}-h`} ref={heading} tabIndex={-1}>
+        <h1 id={`${id}-h`} ref={heading} tabIndex={-1}>
           {title}
-        </h2>
+        </h1>
+        {notTeacher && <NotTeacher auth={auth} />}
         {mode === "signup" ? (
           <p className="hint">
             Make classes, follow every pupil's games and run live class leaderboards. Free for 30 days, no card needed. Pupils always
             play free.
           </p>
         ) : mode === "signin" ? (
-          <p className="hint">Pupils don't need an account: they play on the start screen and join your class with its code.</p>
+          <p className="hint">
+            Pupils don't need an account: they <Link to="/play">play straight away</Link> and join your class with its code.
+          </p>
         ) : null}
         <form
           onSubmit={(e) => {
@@ -137,9 +203,6 @@ function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (to
             <button type="submit" className="btn" disabled={busy}>
               {busy ? "Please wait…" : mode === "signup" ? "Start my free trial" : mode === "signin" ? "Sign in" : "Email me a reset link"}
             </button>
-            <button type="button" className="btn ghost" onClick={onBack}>
-              Back to the start
-            </button>
           </div>
         </form>
         {error && (
@@ -171,7 +234,7 @@ function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (to
         </p>
         {auth.config.dinoOrigin && !auth.user && (
           <p className="hint">
-            At a school that uses DINO?{" "}
+            At a school that uses DINO? Teachers and pupils can{" "}
             <button type="button" className="linkbtn" onClick={auth.signIn} disabled={auth.signingIn}>
               {auth.signingIn ? "Opening DINO…" : "Sign in with DINO"}
             </button>
@@ -183,6 +246,22 @@ function EmailSignIn({ auth, onSignedIn, onBack }: { auth: Auth; onSignedIn: (to
 }
 
 export function ResetPassword({ token, onDone }: { token: string; onDone: () => void }) {
+  if (!token) {
+    return (
+      <main className="wrap">
+        <section className="panel" aria-labelledby="reset-h">
+          <h1 id="reset-h">Choose a new password</h1>
+          <p className="notice" role="status">
+            This reset link has been used or is incomplete. Ask for a new one from <Link to="/signin">the sign-in page</Link>.
+          </p>
+        </section>
+      </main>
+    );
+  }
+  return <ResetPasswordForm token={token} onDone={onDone} />;
+}
+
+function ResetPasswordForm({ token, onDone }: { token: string; onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,7 +269,7 @@ export function ResetPassword({ token, onDone }: { token: string; onDone: () => 
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby="reset-h">
-        <h2 id="reset-h">Choose a new password</h2>
+        <h1 id="reset-h">Choose a new password</h1>
         {done ? (
           <>
             <p role="status">Your password has been changed. Sign in with it now.</p>

@@ -18,6 +18,9 @@ Pupils always play free. Teachers get a 30-day free trial, then a licence (a cod
 pupil's games and to run class leaderboards ([docs/SUBSCRIPTIONS.md](docs/SUBSCRIPTIONS.md),
 [docs/CLASSES.md](docs/CLASSES.md)).
 
+The site has a landing page (`/`), sign-in (`/signin`), sign-up (`/signup`), the teacher page
+(`/teacher`), the start screen (`/play`) and the game (`/game`): see [docs/PAGES.md](docs/PAGES.md).
+
 ## Layout
 
 | Path | What it is |
@@ -25,11 +28,11 @@ pupil's games and to run class leaderboards ([docs/SUBSCRIPTIONS.md](docs/SUBSCR
 | `content/*.json` | All game content: categories, properties, materials, customer jobs. Edit these to change the game. |
 | `src/content/` | Content schemas (`schema.ts`) and the cross-checks (`validate.ts`). |
 | `src/engine/` | Pure game logic: scoring, reason choices, job picking (`index.ts`) and the game state machine (`game.ts`). No React, no storage. |
-| `src/app/` | The React app: screens, shop scene, device storage, runtime config. |
+| `src/app/` | The React app: pages and router (`router.tsx`, [docs/PAGES.md](docs/PAGES.md)), shop scene, device storage, runtime config. |
 | `src/auth/` | Sign-in in the browser: DINO (OAuth 2 + PKCE) or UMS (`ums.ts`; the server side is `server/oidc.mjs` and `server/ums.mjs`). |
 | `src/results/` | The completion callback, startup token and retry queue. |
 | `server/` | The game's API and its SQLite database: flagged answers, the class leaderboard, teacher accounts, licences, Paddle, classes (Node; nodemailer for reset emails). |
-| `src/teacher/` | The teacher area: sign-in, classes, account and licence, Paddle checkout, admin codes. |
+| `src/teacher/` | The teacher page: sign-in and sign-up pages, classes, account and licence, Paddle checkout, admin codes. |
 | `docs/` | DINO setup, the callback format, flagged answers, the class leaderboard, classes, licences and Paddle, the database. |
 | `tests/e2e/` | Playwright end-to-end and accessibility (axe) tests, desktop and phone. |
 | `tests/parity.test.ts` | Proves the engine and content give the prototype's exact results. |

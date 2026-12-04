@@ -52,7 +52,7 @@ test("a guest joins from the game link, plays the teacher's game and sees their 
     return json(r, { error: "no" }, 404);
   });
 
-  await page.goto("/?seed=7&join=k7q-m2x");
+  await page.goto("/play?seed=7&join=k7q-m2x");
   await expect(page).not.toHaveURL(/join=/);
   await expect(page.getByLabel("Class code")).toHaveValue("k7q-m2x");
   await page.getByLabel("Your name", { exact: true }).fill("Ace");
@@ -122,10 +122,10 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
   await page.route("**/api/teacher/me", (r) => json(r, { id: "t", name: "Leroy Salih", email: null, via: "dino", admin: false, createdAt: "2026-12-03T09:00:00.000Z", licence, school: null }));
   await page.route("**/api/classes", (r) => json(r, { classes: [], licence }));
 
-  await page.goto("/");
+  await page.goto("/play");
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
   await page.getByText("Against the clock").click();
-  await page.getByRole("button", { name: "Classes and class leaderboards" }).click();
+  await page.getByRole("link", { name: "Teacher page", exact: true }).click();
   await expect(page.getByText(/Free trial: \d+ days? left/)).toBeVisible();
   await page.getByRole("button", { name: "Quick class game (no class needed)" }).click();
   await expect(page.getByText("A day in the shop")).toHaveCount(0);
@@ -162,7 +162,7 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
 
 test("class games are hidden when the deployment has no leaderboard", async ({ page }) => {
   await page.route("**/config.json", (r) => json(r, { dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "" }));
-  await page.goto("/?join=K7QM2X");
+  await page.goto("/play?join=K7QM2X");
   await expect(page.getByRole("button", { name: "Open the shop" })).toBeVisible();
   await expect(page.getByLabel("Class code")).toHaveCount(0);
 });

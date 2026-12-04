@@ -1,11 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { isStaff } from "../auth/dino";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
-import { pendingCount } from "../results/callback";
 import { checkClassMembership, getClassPublic, joinClass, type ClassMembership, type LiveGameOffer } from "../results/classroom";
 import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
-import { isAllowedCallbackUrl } from "./config";
+import { Link } from "./router";
 import { CONTENT } from "../content";
 import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
 import { Scene } from "./Scene";
@@ -18,13 +16,9 @@ export function Home({
   onChange,
   onStart,
   onStudy,
-  onFlags,
   best,
   onClear,
   auth,
-  callbackUrl,
-  defaultCallbackUrl,
-  onCallbackUrl,
   sendsResults,
   membership,
   joinCode,
@@ -34,20 +28,15 @@ export function Home({
   classroom,
   onJoinedClass,
   onLeaveClass,
-  onTeacher,
   teacherName,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
   onStart: () => void;
   onStudy: () => void;
-  onFlags: () => void;
   best: Record<string, number>;
   onClear: () => void;
   auth: Auth;
-  callbackUrl: string;
-  defaultCallbackUrl: string;
-  onCallbackUrl: (url: string) => void;
   sendsResults: boolean;
   membership: Membership | null;
   /** A code from the game link (?join=CODE). */
@@ -59,7 +48,6 @@ export function Home({
   classroom: ClassMembership | null;
   onJoinedClass: (m: ClassMembership | null) => void;
   onLeaveClass: () => void;
-  onTeacher: () => void;
   /** The signed-in teacher's name, or null. */
   teacherName: string | null;
 }) {
@@ -80,12 +68,12 @@ export function Home({
         <Scene customer={null} mood="neutral" entering={false} />
       </div>
       <section className="panel start" aria-labelledby={`${id}-h`}>
-        <h1 id={`${id}-h`}>The Materials Shop</h1>
+        <h1 id={`${id}-h`}>Get ready to open the shop</h1>
         <p>
           You run the shop. Customers describe a job. Pick the right material, then say <i>why</i>.
         </p>
         <p className="hint">
-          Based on the Edexcel GCSE Design and Technology specification: timbers, metals, polymers, textiles, papers
+          Choose your game below, then open the shop. Based on the Edexcel GCSE Design and Technology specification: timbers, metals, polymers, textiles, papers
           and boards.
         </p>
 
@@ -199,16 +187,6 @@ export function Home({
             </>
           )}
 
-          {auth.user && isStaff(auth.user.roles) && (
-            <TeacherSettings
-              value={callbackUrl}
-              fallback={defaultCallbackUrl}
-              onChange={onCallbackUrl}
-              onFlags={auth.config.flags ? onFlags : null}
-              onTeacher={onTeacher}
-            />
-          )}
-
           <div className="row center">
             {!membership?.live && (
               <button type="submit" className="btn">
@@ -223,15 +201,13 @@ export function Home({
         </form>
         <p className="teacherlink">
           {teacherName ? (
-            <button type="button" className="btn ghost" onClick={onTeacher}>
-              Teacher area
-            </button>
+            <Link to="/teacher" className="btn ghost">
+              Your teacher page
+            </Link>
           ) : (
             <>
-              <b>Teachers:</b> make classes, follow every pupil's games and run live class leaderboards. Free for 30 days.{" "}
-              <button type="button" className="linkbtn" onClick={onTeacher}>
-                Teacher sign-in
-              </button>
+              <b>Teachers:</b> make classes, follow every pupil's games and run live class games. Free for 30 days.{" "}
+              <Link to="/signup">Start a free trial</Link> or <Link to="/signin">sign in</Link>
             </>
           )}
         </p>
@@ -247,7 +223,7 @@ export function Home({
 }
 
 /** After a school-account sign-in, for people in several groups (schools): which one to use now. */
-function GroupPicker({ auth, groups }: { auth: Auth; groups: UmsGroup[] }) {
+export function GroupPicker({ auth, groups }: { auth: Auth; groups: UmsGroup[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   return (
     <div className="account" role="group" aria-labelledby="group-pick-h">
@@ -326,64 +302,6 @@ function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) 
       )}
       {!auth.user && auth.startupToken && sendsResults && <p className="hint">You opened this from your teacher's link, so your results will be sent to them.</p>}
     </>
-  );
-}
-
-function TeacherSettings({
-  value,
-  fallback,
-  onChange,
-  onFlags,
-  onTeacher,
-}: {
-  value: string;
-  fallback: string;
-  onChange: (url: string) => void;
-  onFlags: (() => void) | null;
-  onTeacher: () => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  const id = useId();
-  const valid = draft === "" || isAllowedCallbackUrl(draft);
-  const pending = pendingCount();
-  return (
-    <fieldset>
-      <legend>Teacher settings (this device)</legend>
-      <label className="field" htmlFor={`${id}-cb`}>
-        Send finished games to (callback URL)
-        <input
-          id={`${id}-cb`}
-          type="url"
-          inputMode="url"
-          placeholder={fallback || "https://results.example.org/materials-shop"}
-          value={draft}
-          aria-invalid={!valid}
-          aria-describedby={`${id}-cb-help`}
-          onChange={(e) => setDraft(e.target.value.trim())}
-          onBlur={() => valid && onChange(draft)}
-        />
-      </label>
-      <p className="hint" id={`${id}-cb-help`}>
-        {!valid
-          ? "Use an https:// address."
-          : draft
-            ? "Games played on this device are sent here, with the game link's token (or, with DINO sign-in, the pupil's DINO token)."
-            : fallback
-              ? `Leave empty to use the school default: ${fallback}`
-              : "Leave empty to send nothing."}
-        {pending > 0 ? ` ${pending} result${pending === 1 ? " is" : "s are"} waiting to be sent.` : ""}
-      </p>
-      <div className="row">
-        <button type="button" className="btn ghost" onClick={onTeacher}>
-          Classes and class leaderboards
-        </button>
-        {onFlags && (
-          <button type="button" className="btn ghost" onClick={onFlags}>
-            Flagged answers
-          </button>
-        )}
-      </div>
-    </fieldset>
   );
 }
 

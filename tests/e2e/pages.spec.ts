@@ -1,0 +1,77 @@
+// The site's pages: landing, sign in, sign up, teacher (needs sign-in), Play (the start screen) and
+// the game, each at its own address, with the browser's back button working between them.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+async function noA11y(page: Page) {
+  const r = await new AxeBuilder({ page: page as never }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(r.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+}
+
+const config = (page: Page) =>
+  page.route("**/config.json", (r) =>
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ dinoOrigin: "", dinoClientId: "materials_shop", callbackUrl: "", leaderboard: true }) }),
+  );
+
+test("the landing page leads to the game, sign-in and sign-up", async ({ page }) => {
+  await config(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
+  await noA11y(page);
+
+  await page.getByRole("link", { name: "Play now" }).click();
+  await expect(page).toHaveURL(/\/play$/);
+  await expect(page.getByRole("heading", { name: "Get ready to open the shop" })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page.getByRole("heading", { name: "Teacher sign-in" })).toBeVisible();
+  await noA11y(page);
+
+  await page.getByRole("button", { name: "New teacher? Start a free trial" }).click();
+  await expect(page).toHaveURL(/\/signup$/);
+  await expect(page.getByRole("heading", { name: "Try it free for 30 days" })).toBeVisible();
+  await noA11y(page);
+});
+
+test("the teacher page needs a sign-in, then opens", async ({ page }, info) => {
+  await config(page);
+  await page.goto("/teacher/account");
+  await expect(page).toHaveURL(/\/signin\?next=%2Fteacher%2Faccount$/);
+  await page.getByRole("button", { name: "New teacher? Start a free trial" }).click();
+  await expect(page).toHaveURL(/\/signup\?next=%2Fteacher%2Faccount$/);
+  await page.getByLabel(/Your name/).fill("Sam Tan");
+  await page.getByLabel("Email").fill(`sam-${info.project.name}-${Date.now()}@e2e.test`);
+  await page.getByLabel(/Password/).fill("a good password");
+  await page.getByRole("button", { name: "Start my free trial" }).click();
+  // Back to the page they asked for.
+  await expect(page).toHaveURL(/\/teacher\/account$/);
+  await page.getByRole("link", { name: "Teacher page", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Teacher page: Sam Tan" })).toBeVisible();
+  await noA11y(page);
+
+  // Signed in: the sign-in page goes straight to the teacher page.
+  await page.goto("/signin");
+  await expect(page).toHaveURL(/\/teacher$/);
+});
+
+test("the game has its own page: back goes to the start screen, and opening it directly starts a game", async ({ page }) => {
+  await config(page);
+  await page.goto("/play?seed=7");
+  await page.getByRole("button", { name: "Open the shop" }).click();
+  await expect(page).toHaveURL(/\/game\?seed=7$/);
+  await expect(page.getByText("Customer 1 of 8")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Get ready to open the shop" })).toBeVisible();
+
+  await page.goto("/game");
+  await expect(page.getByText("Customer 1 of 8")).toBeVisible();
+});
+
+test("an unknown address says so", async ({ page }) => {
+  await config(page);
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("heading", { name: "There's no page here" })).toBeVisible();
+});

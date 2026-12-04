@@ -21,8 +21,8 @@ send at most 30 flags an hour.
 
 ## Seeing them
 
-Sign in with DINO as a teacher. On the start screen, **Teacher settings** has a
-**Flagged answers** button. The list groups the same answer to the same customer, most-flagged
+Sign in with DINO (or the school account) as a teacher. The teacher page has a
+**Flagged answers** button (`/teacher/flags`). The list groups the same answer to the same customer, most-flagged
 first, with the pupils' comments and the job's current best answers and needs. **Mark as checked**
 hides a group once you've dealt with it (tick **Show checked** to see them again).
 

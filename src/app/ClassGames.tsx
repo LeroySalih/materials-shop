@@ -217,7 +217,7 @@ export function Board({ token, code, onBack }: { token: () => Promise<string>; c
           {s?.open !== false ? (
             <>
               <span>
-                Go to <b>{window.location.host}</b> and type the code
+                Go to <b>{window.location.host}/play</b> and type the code
               </span>
               <b className="code big">{formatCode(code)}</b>
             </>

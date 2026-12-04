@@ -130,7 +130,7 @@ describe("teacher accounts", () => {
     expect(unknown.body).toEqual(known.body); // the reply never says whether the address has an account
     await new Promise((r) => setTimeout(r, 50));
     expect(mails).toHaveLength(1);
-    const link = /https:\/\/shop\.test\/\?reset=(\S+)/.exec(mails[0]!.text);
+    const link = /https:\/\/shop\.test\/reset-password\?token=(\S+)/.exec(mails[0]!.text);
     expect(link).toBeTruthy();
     expect((await call("POST", "/api/teacher/reset", { token: link![1], password: "new password 1" })).status).toBe(200);
     expect((await call("POST", "/api/teacher/reset", { token: link![1], password: "new password 2" })).status).toBe(400);

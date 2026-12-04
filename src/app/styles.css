@@ -70,6 +70,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, label.choice:fo
 .btn { border: 0; background: var(--brand); color: var(--brand-ink); padding: 10px 20px; border-radius: 999px; font-weight: 700; min-height: 44px; }
 .btn.ghost { background: transparent; color: var(--ink); border: 2px solid var(--line); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+a { color: var(--brand); }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--brand); text-decoration: underline; font-size: inherit; }
 
 /* Tabs and segmented buttons */
@@ -250,3 +251,24 @@ th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color:
 .liveoffer { margin: 8px 0; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--brand); background: var(--card); }
 .liveoffer p { margin: 0 0 8px; }
 .livegames fieldset, .picker fieldset { min-width: 0; }
+
+/* Site bar and landing page */
+.sitebar { max-width: 880px; margin: 0 auto; padding: 10px 16px 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.sitebar a { color: var(--ink); text-decoration: none; font-weight: 600; border-radius: 999px; padding: 6px 12px; min-height: 40px; display: inline-flex; align-items: center; }
+.sitebar a:hover { text-decoration: underline; }
+.sitebar a:focus-visible, .landing a:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.sitebar .brand { font-weight: 800; font-size: 18px; padding-left: 0; gap: 6px; }
+.sitebar nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.sitebar nav a[aria-current="page"] { background: var(--card); border: 2px solid var(--line); }
+.sitebar nav a.cta { background: var(--brand); color: var(--brand-ink); }
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.landing .hero { text-align: center; padding: 20px 16px; }
+.landing .hero h1 { font-size: 34px; }
+.landing .hero .lead { font-size: 18px; max-width: 34em; margin: 8px auto; }
+.landing .features { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.landing .features li { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.landing .features h2 { font-size: 17px; }
+.landing .features p { margin: 0 0 6px; }
+.landing .price { text-align: center; }
+.devicesettings { margin-top: 16px; }
+.devicesettings summary { cursor: pointer; font-weight: 700; }

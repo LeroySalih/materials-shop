@@ -1,9 +1,10 @@
-// The teacher area: the licence, the teacher's classes, and the way to class games, their account,
+// The teacher page (/teacher): the licence, the teacher's classes, and the way to class games, their account,
 // flagged answers and (for the admin) licence codes.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { describeSettings } from "../results/leaderboard";
 import { formatCode } from "../results/leaderboard";
 import type { Settings } from "../engine/game";
+import { SettingsPicker } from "./SettingsPicker";
 import { createClass, describeLicence, fmtDate, listClasses, type ClassInfo, type Licence } from "./api";
 import type { Teacher } from "./useTeacher";
 
@@ -31,7 +32,7 @@ export function TeacherHome({
   onFlags,
   onAccount,
   onAdmin,
-  onBack,
+  deviceSettings,
 }: {
   teacher: Teacher;
   settings: Settings;
@@ -42,13 +43,15 @@ export function TeacherHome({
   onFlags: () => void;
   onAccount: () => void;
   onAdmin: () => void;
-  onBack: () => void;
+  /** The callback URL for this device, shown at the foot of the page. */
+  deviceSettings: ReactNode;
 }) {
   const me = teacher.me!;
   const [classes, setClasses] = useState<ClassInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [fixed, setFixed] = useState(false);
+  const [game, setGame] = useState<Settings>(settings);
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
@@ -73,7 +76,7 @@ export function TeacherHome({
     setBusy(true);
     setError(null);
     try {
-      const c = await createClass(await teacher.token(), name, fixed ? settings : null);
+      const c = await createClass(await teacher.token(), name, fixed ? game : null);
       onClass(c.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't make the class.");
@@ -85,19 +88,14 @@ export function TeacherHome({
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
-        <div className="row spread">
-          <h2 id={`${id}-h`} ref={heading} tabIndex={-1}>
-            Teacher area{me.name ? `: ${me.name}` : ""}
-          </h2>
-          <button type="button" className="btn ghost" onClick={onBack}>
-            Back to the start
-          </button>
-        </div>
+        <h1 id={`${id}-h`} ref={heading} tabIndex={-1}>
+          Teacher page{me.name ? `: ${me.name}` : ""}
+        </h1>
         <LicenceBanner licence={me.licence} onAccount={onAccount} />
 
         <h2>Your classes</h2>
         <p className="hint">
-          Pupils join a class once with its code, on the start screen. After that every game they play is recorded here for you. Open a
+          Pupils join a class once with its code, on the Play page. After that every game they play is recorded here for you. Open a
           class to start a live game for it in a lesson.
         </p>
         {classes === null && !error && <p role="status">Loading…</p>}
@@ -146,9 +144,10 @@ export function TeacherHome({
                 <input type="radio" name={`${id}-set`} checked={fixed} onChange={() => setFixed(true)} />
                 <span>
                   <b>Everyone plays the same game</b>
-                  <small>{describeSettings(settings)}. These are the settings on the start screen; change them there first.</small>
+                  <small>{fixed ? "Choose the game below." : describeSettings(game)}</small>
                 </span>
               </label>
+              {fixed && <SettingsPicker value={game} onChange={setGame} />}
               <button type="submit" className="btn" disabled={busy || !name.trim()}>
                 {busy ? "Making it…" : "Make the class"}
               </button>
@@ -182,6 +181,7 @@ export function TeacherHome({
             </button>
           )}
         </div>
+        {deviceSettings}
       </section>
     </main>
   );

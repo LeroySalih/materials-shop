@@ -9,7 +9,7 @@ best game, live, ready to put on the classroom screen.
 1. Sign in as a teacher (DINO, or an email account: see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md); a
    free trial or a licence is needed to start one). On the start screen, set up the game you want
    (mode, minutes, topics, difficulty) as if you were going to play it.
-2. In the **Teacher area**, press **Class leaderboard**, give the game a name if you like (pupils
+2. On the **teacher page**, press **Class leaderboard**, give the game a name if you like (pupils
    see it, for example "10D materials") and choose how pupils start:
    - **Live game** (the default): press **Open the lobby**. Pupils who join wait in a lobby, and the
      board shows their names. Press **Start the game for everyone** and every pupil's game starts
@@ -48,7 +48,7 @@ numbers, spaces, at most 20 characters). The game settings are then the teacher'
 start screen. Every customer served updates the board, and the end screen says
 "You're 3rd of 24 on the class leaderboard." **Leave the class game** goes back to normal play.
 
-A teacher can also share a link that fills in the code: `https://<host>/?join=K7QM2X`.
+A teacher can also share a link that fills in the code: `https://<host>/play?join=K7QM2X`.
 
 The place in a class game is kept for the browser tab (like DINO sign-in): closing the tab leaves
 the game. A DINO pupil who joins again, on any device, is the same entry on the board; a guest who

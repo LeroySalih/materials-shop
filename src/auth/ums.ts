@@ -75,7 +75,7 @@ export const chooseGroup = (groupId: string, f?: typeof fetch) => call<UmsSessio
 
 /** Sends the browser to the school sign-in page (via this site's server). */
 export function startUmsSignIn(): void {
-  const back = window.location.pathname === "/" ? "/" : window.location.pathname;
+  const back = window.location.pathname + window.location.search;
   window.location.assign(`/api/auth/login?return=${encodeURIComponent(back)}`);
 }
 

@@ -15,13 +15,13 @@ const config = (page: Page) =>
 
 async function signUp(page: Page, email: string, name: string) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Teacher sign-in" }).click();
-  await page.getByRole("button", { name: "New teacher? Start a free trial" }).click();
+  await page.getByRole("link", { name: "Teachers: start a free trial" }).click();
+  await expect(page).toHaveURL(/\/signup$/);
   await page.getByLabel(/Your name/).fill(name);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel(/Password/).fill("a good password");
   await page.getByRole("button", { name: "Start my free trial" }).click();
-  await expect(page.getByRole("heading", { name: `Teacher area: ${name}` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Teacher page: ${name}` })).toBeVisible();
 }
 
 test("a teacher starts a trial, makes a class, and sees a pupil who joined and played", async ({ page, browser }, info) => {
@@ -42,7 +42,7 @@ test("a teacher starts a trial, makes a class, and sees a pupil who joined and p
   const pupilCtx = await browser.newContext();
   const pupil = await pupilCtx.newPage();
   await config(pupil);
-  await pupil.goto(`/?seed=7&join=${code}`);
+  await pupil.goto(`/?seed=7&join=${code}`); // an older class link, to the front page: it opens the Play page
   await pupil.getByLabel("Your name", { exact: true }).fill("Ana");
   await pupil.getByRole("button", { name: "Join", exact: true }).click();
   await expect(pupil.getByText(/Your class: 10D materials/)).toBeVisible();
@@ -63,7 +63,7 @@ test("a teacher starts a trial, makes a class, and sees a pupil who joined and p
   await pupilCtx.close();
 
   await page.reload(); // still signed in on this device
-  await page.getByRole("button", { name: "Teacher area" }).click();
+  await page.getByRole("link", { name: "Teacher page", exact: true }).click();
   await page.getByRole("button", { name: "Open 10D materials" }).click();
   const row = page.getByRole("row", { name: /Ana/ });
   await expect(row).toContainText("1"); // one game
@@ -85,7 +85,7 @@ test("a teacher starts a trial, makes a class, and sees a pupil who joined and p
   await page.getByLabel("Email").fill(email.toUpperCase());
   await page.getByLabel("Password").fill("a good password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Teacher area: Kim Lee" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "Teacher page: Kim Lee" })).toBeVisible({ timeout: 10_000 });
 });
 
 test("the admin makes a licence code and a teacher uses it", async ({ page }, info) => {
@@ -119,7 +119,7 @@ test("the admin makes a licence code and a teacher uses it", async ({ page }, in
 
 test("pupils see a clear message for a code that isn't a class", async ({ page }) => {
   await config(page);
-  await page.goto("/");
+  await page.goto("/play");
   await page.getByLabel("Class code").fill("ZZZ-ZZZ");
   await page.getByLabel("Your name", { exact: true }).fill("Ana");
   await page.getByRole("button", { name: "Join", exact: true }).click();
@@ -140,7 +140,7 @@ test("a teacher starts a live game from a class page: the class's pupils join fr
     const ctx = await browser.newContext();
     const p = await ctx.newPage();
     await config(p);
-    await p.goto(`/?join=${classCode}`);
+    await p.goto(`/play?join=${classCode}`);
     await p.getByLabel("Your name", { exact: true }).fill(name);
     await p.getByRole("button", { name: "Join", exact: true }).click();
     await expect(p.getByText(/Your class: 9C/)).toBeVisible();
@@ -150,7 +150,7 @@ test("a teacher starts a live game from a class page: the class's pupils join fr
 
   // The teacher sets up the game on the class page and opens the lobby.
   await page.reload();
-  await page.getByRole("button", { name: "Teacher area" }).click();
+  await page.getByRole("link", { name: "Teacher page", exact: true }).click();
   await page.getByRole("button", { name: "Open 9C" }).click();
   await expect(page.getByRole("heading", { name: "Live game in the lesson" })).toBeVisible();
   await page.getByRole("radio", { name: "Against the clock" }).check();

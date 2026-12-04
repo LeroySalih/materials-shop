@@ -33,7 +33,7 @@ test("someone in several groups picks one, then can switch", async ({ page }) =>
     picked = JSON.parse(r.request().postData() ?? "{}").group_id;
     return json(r, signedIn(picked));
   });
-  await page.goto("/");
+  await page.goto("/play");
   await expect(page.getByText("Which school or group are you playing for?")).toBeVisible();
   await noA11y(page);
   await page.getByRole("button", { name: "Westfield School" }).click();
@@ -48,8 +48,8 @@ test("Sign in goes to the server's sign-in, and there is no email or password fo
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/login**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Keycloak</title><h1>Sign in to your school account</h1>" }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Teacher sign-in" }).click();
-  await expect(page.getByRole("heading", { name: "Teacher sign-in" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Password")).toHaveCount(0);
   await expect(page.getByText(/Forgot password\?/)).toBeVisible();
   await noA11y(page);
@@ -69,7 +69,7 @@ test("sign-out asks the server, then goes where it says (Keycloak's end_session)
   await ums(page, signedIn("g-school"));
   await page.route("**/api/auth/logout", (r) => json(r, { redirect: "/api/fake-keycloak/logout" }));
   await page.route("**/api/fake-keycloak/logout", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Out</title><h1>Signed out</h1>" }));
-  await page.goto("/");
+  await page.goto("/play");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
 });

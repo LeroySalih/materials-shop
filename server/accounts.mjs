@@ -276,7 +276,7 @@ export function createAccounts(db, h) {
     const token = randomBytes(32).toString("base64url");
     q.insertReset.run(hashToken(token), row?.id ?? null, address, nowIso(), iso(nowMs() + RESET_MINUTES * 60_000));
     if (!row) return; // unknown address: a row (for the limit), no email
-    const link = `${h.appOrigin}/?reset=${token}`;
+    const link = `${h.appOrigin}/reset-password?token=${token}`;
     try {
       await h.mailer.send({
         to: row.email,

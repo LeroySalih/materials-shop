@@ -7,10 +7,10 @@ device is recorded for the teacher. This is different from a **class game**
 
 ## For the teacher
 
-1. *Teacher sign-in* (or *Classes and class leaderboards* for DINO teachers) on the start screen,
+1. Sign in (`/signin`, or `/signup` for a free trial) to reach the teacher page (`/teacher`),
    then **Make a class**: a name, and either *Pupils choose their own game* or *Everyone plays the
-   same game* (the settings on the start screen).
-2. Show the code, or share `https://<host>/?join=<code>`.
+   same game* (chosen right there).
+2. Show the code, or share `https://<host>/play?join=<code>`.
 3. Open the class to see each pupil: games played, customers served, the share of full sales,
    their best day's takings and when they last played. Press a pupil's name for their games.
 
@@ -82,5 +82,5 @@ lists earlier ones, to show their results again.
 Out of lessons nothing changes: pupils press **Open the shop** and practise on their own, and those
 games are recorded too.
 
-A live game for anyone, not tied to a class, is still in the Teacher area under **Quick class game
+A live game for anyone, not tied to a class, is still on the teacher page under **Quick class game
 (no class needed)**; pupils join that with its code ([LEADERBOARD.md](LEADERBOARD.md)).

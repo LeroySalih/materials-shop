@@ -1,0 +1,31 @@
+# The site's pages
+
+Each page has its own address, so links, bookmarks and the browser's back button work. nginx sends
+every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the router is
+`src/app/router.tsx` (History API, no library).
+
+| Address | Page | Who |
+| --- | --- | --- |
+| `/` | Landing page: what the game is, **Play now**, sign in, free trial for teachers. | Everyone |
+| `/play` | The start screen: pupil sign-in (optional), join a class or class game, choose the game, **Open the shop**. | Pupils, guests |
+| `/game` | The game itself, then the end-of-game summary. Opened directly it starts a practice game; a live class game can't be restarted, so it goes back to `/play`. | Pupils, guests |
+| `/study` | Study the materials. | Everyone |
+| `/signin` | Sign in. Legacy: teacher email and password (and *Sign in with DINO*). UMS: one **Sign in** button for the school account. | Teachers (pupils with DINO/UMS too) |
+| `/signup` | Legacy: make a teacher account, which starts the 30-day free trial. UMS: accounts come from the school, so the page explains that the first teacher sign-in starts the trial, with the Sign in button. | Teachers |
+| `/reset-password?token=…` | Choose a new password from the reset email (legacy only). Old `/?reset=…` links still work. | Teachers |
+| `/teacher` | The teacher page: licence, classes, make a class (with its own game picker), quick class game, account, flagged answers, admin codes, and this device's callback URL. | Signed-in teachers |
+| `/teacher/classes/:id` | One class: join code and link, pupils, every pupil's games, live game in the lesson. | |
+| `/teacher/classes/:id/games/:code` | The leaderboard of a live game started from a class. | |
+| `/teacher/quick-games`, `/teacher/quick-games/:code` | Quick class game (no class needed) and its leaderboard. | |
+| `/teacher/account`, `/teacher/admin`, `/teacher/flags` | Account and licence, licence codes (admin), flagged answers. | |
+
+Any `/teacher` page asked for while signed out goes to `/signin?next=<that page>`, and back there
+after signing in. A signed-in pupil who asks for a teacher page is told they aren't a teacher. On
+`/signin` or `/signup` while already signed in, a teacher goes to `/teacher` and a pupil to `/play`.
+
+Class links are `https://<host>/play?join=<code>`; older `/?join=<code>` links open `/play` too.
+`?seed=<n>` (for tests) is kept between `/play` and `/game`.
+
+Coming back from sign-in: UMS passes the page through the server (`/api/auth/login?return=`);
+DINO keeps it in `sessionStorage` and returns there from `/auth/callback`. A UMS sign-in that fails
+comes back to `/` with the reason shown.

@@ -14,7 +14,7 @@ async function serveOne(page: Page) {
 }
 
 test("a full day in the shop", async ({ page }) => {
-  await page.goto("/?seed=7");
+  await page.goto("/play?seed=7");
   await noA11yViolations(page);
   await page.getByRole("button", { name: "Open the shop" }).click();
   await expect(page.getByText("Customer 1 of 8")).toBeVisible();
@@ -33,12 +33,12 @@ test("a full day in the shop", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /End of the day|closed early/ })).toBeVisible();
   await noA11yViolations(page);
   await page.getByRole("button", { name: "Back to the start" }).click();
-  await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Get ready to open the shop", level: 1 })).toBeVisible();
 });
 
 test("a timed game ends when the clock runs out", async ({ page }) => {
   await page.clock.install();
-  await page.goto("/?seed=7");
+  await page.goto("/play?seed=7");
   await page.getByLabel(/Against the clock/).check();
   await page.getByRole("button", { name: "3" }).click();
   await page.getByRole("button", { name: "Open the shop" }).click();
@@ -53,7 +53,7 @@ test("a timed game ends when the clock runs out", async ({ page }) => {
 });
 
 test("category tabs work with the arrow keys", async ({ page }) => {
-  await page.goto("/?seed=7");
+  await page.goto("/play?seed=7");
   await page.getByRole("button", { name: "Open the shop" }).click();
   const selected = page.getByRole("tab", { selected: true });
   const before = await selected.textContent();
@@ -64,7 +64,7 @@ test("category tabs work with the arrow keys", async ({ page }) => {
 });
 
 test("study mode lists materials and properties", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/play");
   await page.getByRole("button", { name: "Study the materials" }).click();
   await expect(page.getByRole("heading", { name: "Study the materials" })).toBeVisible();
   await noA11yViolations(page);
@@ -76,32 +76,32 @@ test("study mode lists materials and properties", async ({ page }) => {
 });
 
 test("settings are remembered on this device", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/play");
   await page.getByLabel("Expert").check();
   await page.reload();
   await expect(page.getByLabel("Expert")).toBeChecked();
 });
 
 test("the app can be installed and works offline", async ({ page, context }) => {
-  await page.goto("/");
+  await page.goto("/play");
   const manifest = await page.locator('link[rel="manifest"]').getAttribute("href");
   expect(manifest).toBeTruthy();
   await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated");
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
-  await page.goto("/");
+  await page.goto("/play");
   await expect(page.getByRole("button", { name: "Open the shop" })).toBeVisible();
 });
 
 test("dark mode has readable contrast", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/?seed=7");
+  await page.goto("/play?seed=7");
   await noA11yViolations(page);
   await page.getByRole("button", { name: "Open the shop" }).click();
   await serveOne(page);
   await noA11yViolations(page);
-  await page.goto("/");
+  await page.goto("/play");
   await page.getByRole("button", { name: "Study the materials" }).click();
   await page.getByRole("button", { name: "By property" }).click();
   await noA11yViolations(page);
