@@ -429,7 +429,7 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     return Response.json({ error: "signup_required", message: "not signed up", details: { signup_url: `${UMS}/signup?app=material-shop` } }, { status: 403 });
   }
   if (url.href === `${UMS}/v1/me/groups`) {
-    if (refuseGroups) return Response.json({ error: refuseGroups, message: "refused" }, { status: 403 });
+    if (refuseGroups) return Response.json({ error: refuseGroups, message: "refused", ...(refuseGroups === "signup_required" ? { details: { signup_url: `${UMS}/signup?app=material-shop` } } : {}) }, { status: 403 });
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
     return Response.json({ groups: kcAccount.groups.map((g) => ({ group_id: g.group_id, name: g.name, kind: "school", person_id: g.person, schools: [{ name: g.name }], caps: g.caps })) });
   }
@@ -644,6 +644,18 @@ describe("UMS sign-in flow", () => {
     pendingCodes.set("c", { account: "leroy", challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
     const back = await fetch(`${base}/api/auth/callback?code=c&state=${to.searchParams.get("state")}`, { redirect: "manual" });
     expect(back.headers.get("location")).toBe(`/?signin_error=${shown}`);
+  });
+
+  it("a Keycloak login with no UMS account goes to UMS's sign-up, and comes back through sign-in", async () => {
+    refuseGroups = "signup_required";
+    const start = await fetch(`${base}/api/auth/login?return=%2Fprofile`, { redirect: "manual" });
+    const to = new URL(start.headers.get("location")!);
+    pendingCodes.set("c", { account: "leroy", challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
+    const back = await fetch(`${base}/api/auth/callback?code=c&state=${to.searchParams.get("state")}`, { redirect: "manual" });
+    const signup = new URL(back.headers.get("location")!);
+    expect(signup.origin + signup.pathname).toBe(`${UMS}/signup`);
+    expect(signup.searchParams.get("app")).toBe("material-shop");
+    expect(signup.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fprofile");
   });
 
   it("refuses group changes from another site", async () => {

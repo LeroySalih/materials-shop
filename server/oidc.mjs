@@ -415,6 +415,10 @@ export function createOidc(db, h, cfg) {
           const known = { app_access_pending: "app_access_pending", app_access_revoked: "app_access_revoked", account_not_active: "account_not_active" }[e.code];
           return redirect(res, `/?signin_error=${known ?? "context"}`);
         }
+        console.log("[auth] signed in (one group)");
+      } else {
+        // No personal data: only how many groups UMS listed.
+        console.log(groups.length ? `[auth] signed in, ${groups.length} groups to pick from` : "[auth] signed in, but UMS lists no active group for this account");
       }
       return redirect(res, login.return_to || "/");
     }
@@ -439,6 +443,8 @@ export function createOidc(db, h, cfg) {
         );
       } catch (e) {
         if (e.status === 401 || e instanceof TokenError) {
+          // Why (no personal data): e.g. refresh_refused = Keycloak's session ended (idle or max time).
+          console.log(`[auth] a sign-in ended: ${e instanceof TokenError ? `context token not accepted (${e.message})` : (e.code ?? e.message)}`);
           endSession(res, s);
           return send(res, 200, { state: "signed_out", ended: true });
         }

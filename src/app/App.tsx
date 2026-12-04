@@ -18,7 +18,7 @@ import { useTeacher, type Teacher } from "../teacher/useTeacher";
 import { Board, ClassGames } from "./ClassGames";
 import { isAllowedCallbackUrl } from "./config";
 import { Flags } from "./Flags";
-import { Home } from "./Home";
+import { GroupPicker, Home } from "./Home";
 import { Landing } from "./Landing";
 import { Contact, Privacy, Refunds, Terms } from "./Legal";
 import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
@@ -74,6 +74,30 @@ function seedFor(gameNo: number): number {
 export function effectiveCallbackUrl(saved: Saved, auth: Auth): string {
   const url = saved.callbackUrl || auth.config.callbackUrl;
   return url && isAllowedCallbackUrl(url) ? url : "";
+}
+
+/** Pages that already show sign-in problems and the group picker themselves. */
+const OWN_AUTH_NOTICES = new Set(["/", "/play", "/signin", "/signup"]);
+
+/** On every other page: a sign-in that failed or ended says so, and someone in several groups picks one. */
+function AuthNotice({ auth }: { auth: Auth }) {
+  if (!auth.ready || (!auth.error && !auth.groupChoice)) return null;
+  return (
+    <div className="wrap authnotice">
+      {auth.error && (
+        <p className="notice" role="alert">
+          {auth.providerName === "DINO" ? "DINO sign-in didn't work: " : ""}
+          {auth.error}{" "}
+          {!auth.user && auth.provider && (
+            <button type="button" className="linkbtn" onClick={auth.signIn}>
+              Sign in again
+            </button>
+          )}
+        </p>
+      )}
+      {auth.groupChoice && <GroupPicker auth={auth} groups={auth.groupChoice} />}
+    </div>
+  );
 }
 
 /** Goes to another page as soon as it is drawn (for pages that need sign-in, or a game). */
@@ -179,7 +203,7 @@ export function App() {
   const signOutEverywhere = () => {
     const ums = auth.provider === "ums";
     if (teacher.me) baseTeacher.signOut();
-    if (auth.user && !(ums && teacher.me)) auth.signOut();
+    if ((auth.user || auth.session !== "none") && !(ums && teacher.me)) auth.signOut();
     if (!ums) navigate("/");
   };
 
@@ -188,10 +212,11 @@ export function App() {
       <SiteHeader
         path={path}
         teacherName={teacherName}
-        signedIn={Boolean(auth.user)}
+        signedIn={Boolean(auth.user) || auth.session !== "none"}
         onSignIn={auth.provider === "ums" ? auth.signIn : undefined}
         onSignOut={signOutEverywhere}
       />
+      {!OWN_AUTH_NOTICES.has(path) && <AuthNotice auth={auth} />}
       {page}
       <SiteFooter />
     </>
