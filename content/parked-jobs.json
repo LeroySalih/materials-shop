@@ -1,0 +1,467 @@
+{
+  "_about": "Jobs taken out of the game on 4 Dec 2026 when the game moved to the materials wiki's properties: their best answer has no wiki property that fits. Not loaded by the game. Bring one back by fixing its needs once the wiki links the property.",
+  "jobs": [
+    {
+      "reason": "balsa has no wiki property (density is not linked to it)",
+      "job": {
+        "id": "model-plane",
+        "customer": "Tom",
+        "text": "I need wood for a model aeroplane. It has to be light and easy to cut.",
+        "needs": [
+          "lightweight",
+          "easy-to-work"
+        ],
+        "good": [
+          "balsa"
+        ],
+        "ok": [
+          "cedar"
+        ],
+        "bad": [
+          "oak",
+          "cast-iron"
+        ]
+      }
+    },
+    {
+      "reason": "MDF has no wiki property",
+      "job": {
+        "id": "cupboard-doors",
+        "customer": "Dave the decorator",
+        "text": "I need cheap, smooth kitchen cupboard doors that I'm going to paint.",
+        "needs": [
+          "smooth-finish",
+          "low-cost",
+          "stable-flat"
+        ],
+        "good": [
+          "mdf"
+        ],
+        "ok": [
+          "plywood"
+        ],
+        "bad": [
+          "oak",
+          "balsa"
+        ]
+      }
+    },
+    {
+      "reason": "low cost is a wiki tag, not a property; pine/MDF have nothing else that fits",
+      "job": {
+        "id": "cheap-shelf",
+        "customer": "Priya",
+        "text": "I'm a student and need cheap wood for a bookshelf I can cut myself.",
+        "needs": [
+          "low-cost",
+          "easy-to-work"
+        ],
+        "good": [
+          "pine",
+          "mdf"
+        ],
+        "ok": [],
+        "bad": [
+          "mahogany",
+          "oak"
+        ]
+      }
+    },
+    {
+      "reason": "acrylic is not linked to transparency or toughness in the wiki",
+      "job": {
+        "id": "display-case",
+        "customer": "Museum curator Ines",
+        "text": "I need a clear case for a museum display that you can see through.",
+        "needs": [
+          "transparent",
+          "toughness"
+        ],
+        "good": [
+          "acrylic"
+        ],
+        "ok": [],
+        "bad": [
+          "hips",
+          "urea-formaldehyde"
+        ]
+      }
+    },
+    {
+      "reason": "urea formaldehyde is not linked to thermal insulation in the wiki",
+      "job": {
+        "id": "kettle-handle",
+        "customer": "Mrs Jones",
+        "text": "I need a handle for a kettle that won't burn my hand and is hard-wearing.",
+        "needs": [
+          "heat-insulator",
+          "hardness",
+          "durability"
+        ],
+        "good": [
+          "urea-formaldehyde"
+        ],
+        "ok": [
+          "polyester-resin"
+        ],
+        "bad": [
+          "brass",
+          "copper"
+        ]
+      }
+    },
+    {
+      "reason": "acrylic fibre is linked only to durability; warmth, low cost and lightness are not in the wiki",
+      "job": {
+        "id": "blanket",
+        "customer": "Student Sasha",
+        "text": "I need a cheap, light, warm blanket that I can throw in the wash.",
+        "needs": [
+          "heat-insulator",
+          "low-cost",
+          "lightweight"
+        ],
+        "good": [
+          "acrylic-fibre"
+        ],
+        "ok": [
+          "wool"
+        ],
+        "bad": [
+          "denim"
+        ]
+      }
+    },
+    {
+      "reason": "denim has no wiki property",
+      "job": {
+        "id": "workwear",
+        "customer": "Builder Bill",
+        "text": "I need fabric for work trousers that will take years of rough use.",
+        "needs": [
+          "durability",
+          "strength"
+        ],
+        "good": [
+          "denim",
+          "polyester"
+        ],
+        "ok": [
+          "warp-knit"
+        ],
+        "bad": [
+          "bonded-fibres",
+          "calico"
+        ]
+      }
+    },
+    {
+      "reason": "cotton is not linked to absorbency or biodegradability in the wiki",
+      "job": {
+        "id": "towels",
+        "customer": "Hotel manager Hana",
+        "text": "I need soft towels that soak up water and can rot away at the end of their life.",
+        "needs": [
+          "absorbency",
+          "biodegradability"
+        ],
+        "good": [
+          "cotton"
+        ],
+        "ok": [
+          "wool",
+          "felted-wool"
+        ],
+        "bad": [
+          "polyester"
+        ],
+        "why": {
+          "polyester": "Polyester doesn't absorb water well, and it isn't biodegradable."
+        }
+      }
+    },
+    {
+      "reason": "low cost is a wiki tag, not a property",
+      "job": {
+        "id": "toile",
+        "customer": "Fashion student Fran",
+        "text": "I'm testing a dress pattern first. I need a really cheap fabric to make a trial version.",
+        "needs": [
+          "low-cost"
+        ],
+        "good": [
+          "calico"
+        ],
+        "ok": [
+          "cotton"
+        ],
+        "bad": [
+          "wool"
+        ]
+      }
+    },
+    {
+      "reason": "bonded fibres have no wiki property",
+      "job": {
+        "id": "wipes",
+        "customer": "Nurse Nia",
+        "text": "I need light, cheap, disposable wipes for hospital use.",
+        "needs": [
+          "low-cost",
+          "lightweight",
+          "absorbency"
+        ],
+        "good": [
+          "bonded-fibres"
+        ],
+        "ok": [],
+        "bad": [
+          "denim"
+        ]
+      }
+    },
+    {
+      "reason": "felted wool fabric has no wiki property",
+      "job": {
+        "id": "felt-mat",
+        "customer": "Cafe owner Cal",
+        "text": "I need felt coasters and mats that insulate and soak up spills.",
+        "needs": [
+          "heat-insulator",
+          "absorbency"
+        ],
+        "good": [
+          "felted-wool"
+        ],
+        "ok": [
+          "wool"
+        ],
+        "bad": [
+          "polyester"
+        ]
+      }
+    },
+    {
+      "reason": "cartridge paper has no wiki property",
+      "job": {
+        "id": "sketching",
+        "customer": "Artist Ali",
+        "text": "I want paper to sketch on, strong enough to take pencil and watercolour.",
+        "needs": [
+          "absorbency",
+          "strength"
+        ],
+        "good": [
+          "cartridge-paper"
+        ],
+        "ok": [],
+        "bad": [
+          "tracing-paper",
+          "corrugated-board"
+        ]
+      }
+    },
+    {
+      "reason": "tracing paper has no wiki property",
+      "job": {
+        "id": "overlay",
+        "customer": "Architect Amy",
+        "text": "I need paper to trace a plan so I can see the drawing underneath.",
+        "needs": [
+          "transparent"
+        ],
+        "good": [
+          "tracing-paper"
+        ],
+        "ok": [],
+        "bad": [
+          "cartridge-paper",
+          "copier-paper"
+        ]
+      }
+    },
+    {
+      "reason": "no board is linked to biodegradability in the wiki",
+      "job": {
+        "id": "takeaway-box",
+        "customer": "Green Gina",
+        "text": "My takeaway shop wants packaging that will rot away after use, not plastic.",
+        "needs": [
+          "biodegradability"
+        ],
+        "good": [
+          "folding-boxboard",
+          "corrugated-board",
+          "solid-white-board"
+        ],
+        "ok": [],
+        "bad": [
+          "acrylic",
+          "hips"
+        ]
+      }
+    },
+    {
+      "reason": "acrylic is not linked to transparency, water resistance or toughness in the wiki",
+      "job": {
+        "id": "pp-garden-light-lens",
+        "paper": "June 2019",
+        "customer": "Lighting designer Lola",
+        "text": "I'm making the cover for a solar garden light. You must see the light through it, and rain can't harm it.",
+        "needs": [
+          "transparent",
+          "waterproof",
+          "toughness"
+        ],
+        "good": [
+          "acrylic"
+        ],
+        "ok": [],
+        "bad": [
+          "hips",
+          "urea-formaldehyde"
+        ]
+      }
+    },
+    {
+      "reason": "felted wool fabric has no wiki property",
+      "job": {
+        "id": "pp-felt-hat",
+        "paper": "June 2022",
+        "customer": "Milliner Mona",
+        "text": "I'm making a winter hat that's soft, warm and lets the head breathe.",
+        "needs": [
+          "heat-insulator",
+          "softness",
+          "breathable"
+        ],
+        "good": [
+          "felted-wool",
+          "wool"
+        ],
+        "ok": [],
+        "bad": [
+          "denim",
+          "polyester"
+        ]
+      }
+    },
+    {
+      "reason": "cotton is not linked to softness, breathability or absorbency in the wiki",
+      "job": {
+        "id": "pp-tshirt",
+        "paper": "June 2023",
+        "customer": "Kit designer Kai",
+        "text": "I'm making soft, breathable T-shirts that soak up sweat.",
+        "needs": [
+          "softness",
+          "breathable",
+          "absorbency"
+        ],
+        "good": [
+          "cotton"
+        ],
+        "ok": [
+          "wool"
+        ],
+        "bad": [
+          "polyester",
+          "denim"
+        ]
+      }
+    },
+    {
+      "reason": "acrylic is not linked to water resistance, toughness or durability in the wiki",
+      "job": {
+        "id": "pp-soap-tray",
+        "paper": "November 2020",
+        "customer": "Bathroom shop owner Bea",
+        "text": "I'm making a clear, shiny soap tray that is waterproof, tough and long-lasting.",
+        "needs": [
+          "waterproof",
+          "toughness",
+          "durability"
+        ],
+        "good": [
+          "acrylic"
+        ],
+        "ok": [
+          "hips"
+        ],
+        "bad": [
+          "biopol"
+        ]
+      }
+    },
+    {
+      "reason": "the job describes mahogany, which has no wiki property",
+      "job": {
+        "id": "pp-dining-chair",
+        "paper": "November 2021",
+        "customer": "Furniture maker Fay",
+        "text": "I'm making dining chairs from a rich red-brown wood that is hard, tough and lasts.",
+        "needs": [
+          "hardness",
+          "toughness",
+          "durability"
+        ],
+        "good": [
+          "mahogany",
+          "oak",
+          "beech"
+        ],
+        "ok": [],
+        "bad": [
+          "balsa",
+          "pine"
+        ]
+      }
+    },
+    {
+      "reason": "cartridge paper has no wiki property",
+      "job": {
+        "id": "pp-sketch-book",
+        "paper": "November 2021",
+        "customer": "Art teacher Ms Ray",
+        "text": "I need paper for pupil sketch books. It should be opaque and have a slightly rough surface that grips pencil.",
+        "needs": [
+          "opaque",
+          "textured-surface",
+          "absorbency"
+        ],
+        "good": [
+          "cartridge-paper"
+        ],
+        "ok": [],
+        "bad": [
+          "tracing-paper",
+          "corrugated-board"
+        ]
+      }
+    },
+    {
+      "reason": "corrugated board is linked only to strength-to-weight; pp-pizza-box now covers that",
+      "job": {
+        "id": "pp-burger-box",
+        "paper": "June 2025",
+        "customer": "Street food seller Sol",
+        "text": "My takeaway burger boxes must keep food warm, stand up to knocks and be safe for food.",
+        "needs": [
+          "heat-insulator",
+          "toughness",
+          "hygienic"
+        ],
+        "good": [
+          "corrugated-board"
+        ],
+        "ok": [
+          "folding-boxboard"
+        ],
+        "bad": [
+          "tracing-paper",
+          "copier-paper"
+        ]
+      }
+    }
+  ]
+}

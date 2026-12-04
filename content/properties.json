@@ -2,199 +2,211 @@
   {
     "id": "hardness",
     "name": "Hardness",
-    "def": "Resists scratching, denting and wear.",
-    "beyond": false
+    "def": "How well a material stands up to being dented, scratched, drilled or worn away.",
+    "group": "mechanical"
   },
   {
     "id": "toughness",
     "name": "Toughness",
-    "def": "Absorbs shocks and impacts without cracking or snapping.",
-    "beyond": false
-  },
-  {
-    "id": "durability",
-    "name": "Durability",
-    "def": "Lasts a long time and resists wear and decay.",
-    "beyond": false
+    "def": "How well a material copes with being struck without breaking.",
+    "group": "mechanical"
   },
   {
     "id": "ductility",
     "name": "Ductility",
-    "def": "Can be drawn out into a thin wire without breaking.",
-    "beyond": false
+    "def": "How far a material can be stretched, bent or twisted, for example drawn out into wire, before it breaks.",
+    "group": "mechanical"
   },
   {
     "id": "malleability",
     "name": "Malleability",
-    "def": "Can be hammered, pressed or rolled into shape without cracking.",
-    "beyond": false
+    "def": "How easily a material can be reshaped in any direction, for example by hammering copper, without cracking.",
+    "group": "mechanical"
   },
   {
-    "id": "flexibility",
-    "name": "Flexibility",
-    "def": "Bends easily without breaking.",
-    "beyond": false
-  },
-  {
-    "id": "printability",
-    "name": "Printability",
-    "def": "Takes ink well, giving sharp, clear printing.",
-    "beyond": false
-  },
-  {
-    "id": "biodegradability",
-    "name": "Biodegradability",
-    "def": "Breaks down naturally in the environment.",
-    "beyond": false
-  },
-  {
-    "id": "heat-insulator",
-    "name": "Insulator of heat",
-    "def": "Does not let heat pass through easily.",
-    "beyond": false
-  },
-  {
-    "id": "electrical-insulator",
-    "name": "Insulator of electricity",
-    "def": "Does not let electric current pass through.",
-    "beyond": false
+    "id": "brittleness",
+    "name": "Brittleness",
+    "def": "A brittle material snaps or shatters easily when it is hit, because it copes poorly with impact.",
+    "group": "mechanical"
   },
   {
     "id": "elasticity",
     "name": "Elasticity",
-    "def": "Stretches and returns to its original shape.",
-    "beyond": false
+    "def": "How well a material stretches and then goes back to its original shape.",
+    "group": "mechanical"
   },
   {
-    "id": "resilience",
-    "name": "Resilience",
-    "def": "Springs back into shape and resists creasing and crushing.",
-    "beyond": false
+    "id": "tensile-strength",
+    "name": "Tensile strength",
+    "def": "How well a material resists being pulled or stretched.",
+    "group": "mechanical"
+  },
+  {
+    "id": "compressive-strength",
+    "name": "Compressive strength",
+    "def": "How well a material resists being squashed or crushed.",
+    "group": "mechanical"
+  },
+  {
+    "id": "torsional-strength",
+    "name": "Torsional resistance",
+    "def": "How well a material resists twisting, so a part keeps its shape when it is turned.",
+    "group": "mechanical"
+  },
+  {
+    "id": "strength-to-weight",
+    "name": "Strength-to-weight ratio",
+    "def": "How much strength a material gives compared with how heavy it is.",
+    "group": "mechanical"
+  },
+  {
+    "id": "stiffness",
+    "name": "Stiffness / rigidity",
+    "def": "How well a material resists bending.",
+    "group": "mechanical"
+  },
+  {
+    "id": "electrical-conductivity",
+    "name": "Electrical conductivity",
+    "def": "A material with this property allows electricity to pass through it readily.",
+    "group": "physical"
+  },
+  {
+    "id": "thermal-conductivity",
+    "name": "Thermal conductivity",
+    "def": "A material with this property lets heat pass through it readily.",
+    "group": "physical"
+  },
+  {
+    "id": "electrical-insulation",
+    "name": "Electrical insulation",
+    "def": "A material with this property stops an electric current from flowing because its conductivity is very low.",
+    "group": "physical"
+  },
+  {
+    "id": "thermal-insulation",
+    "name": "Insulator of heat (thermal insulation)",
+    "def": "A material with this property slows the movement of heat through it.",
+    "group": "physical"
+  },
+  {
+    "id": "magnetism",
+    "name": "Magnetic properties",
+    "def": "Whether a magnet pulls on the material.",
+    "group": "physical"
   },
   {
     "id": "corrosion-resistance",
     "name": "Corrosion resistance",
-    "def": "Does not rust or corrode.",
-    "beyond": true
+    "def": "How well a metal stands up to attack from oxygen and water.",
+    "group": "physical"
   },
   {
-    "id": "lightweight",
-    "name": "Lightweight",
-    "def": "Low density, so it weighs very little for its size.",
-    "beyond": true
-  },
-  {
-    "id": "strength",
-    "name": "Strength",
-    "def": "Withstands large forces without breaking or deforming.",
-    "beyond": true
-  },
-  {
-    "id": "electrical-conductor",
-    "name": "Conductor of electricity",
-    "def": "Lets electric current pass through easily.",
-    "beyond": true
-  },
-  {
-    "id": "heat-conductor",
-    "name": "Conductor of heat",
-    "def": "Lets heat pass through easily.",
-    "beyond": true
-  },
-  {
-    "id": "low-cost",
-    "name": "Low cost",
-    "def": "Cheap to buy compared with similar materials.",
-    "beyond": true
-  },
-  {
-    "id": "weather-resistance",
-    "name": "Weather resistance",
-    "def": "Withstands rain, sun and frost outdoors.",
-    "beyond": true
-  },
-  {
-    "id": "stable-flat",
-    "name": "Stays flat and stable",
-    "def": "Does not warp, twist or split as it dries or ages.",
-    "beyond": true
-  },
-  {
-    "id": "smooth-finish",
-    "name": "Smooth finish",
-    "def": "Has an even surface that is easy to paint or finish.",
-    "beyond": true
-  },
-  {
-    "id": "transparent",
-    "name": "Transparent",
-    "def": "Light passes through so you can see through it.",
-    "beyond": true
+    "id": "water-resistance",
+    "name": "Water resistance",
+    "def": "The material does not soak up water or break down when it gets wet, so it can be wiped clean or used outside.",
+    "group": "physical"
   },
   {
     "id": "absorbency",
     "name": "Absorbency",
-    "def": "Soaks up water and other liquids.",
-    "beyond": true
+    "def": "How readily a material soaks up liquids such as water, sweat, ink or paint.",
+    "group": "physical"
   },
   {
-    "id": "easy-to-work",
-    "name": "Easy to work",
-    "def": "Cuts, shapes and joins easily with hand or machine tools.",
-    "beyond": true
+    "id": "breathability",
+    "name": "Breathability",
+    "def": "How well a fabric lets water vapour from sweat pass out through it, which keeps the wearer comfortable.",
+    "group": "physical"
   },
   {
-    "id": "easy-to-mould",
-    "name": "Easy to mould",
-    "def": "Softens with heat and can be formed into shapes.",
-    "beyond": true
+    "id": "density",
+    "name": "Density / lightweight",
+    "def": "How much mass a material has for its volume.",
+    "group": "physical"
   },
   {
-    "id": "waterproof",
-    "name": "Waterproof",
-    "def": "Water cannot pass through it, and it is not damaged by water.",
-    "beyond": true
+    "id": "semi-conductor",
+    "name": "Semi-conductor",
+    "def": "A material that conducts electricity only in certain conditions, so it can act as either a conductor or an insulator.",
+    "group": "physical"
   },
   {
-    "id": "rigidity",
-    "name": "Rigid / stiff",
-    "def": "Does not bend or flex easily when a force is applied.",
-    "beyond": true
+    "id": "transparency",
+    "name": "Transparency / opacity",
+    "def": "Whether light can pass through a material (transparent or translucent) or is blocked (opaque).",
+    "group": "physical"
   },
   {
-    "id": "softness",
-    "name": "Soft",
-    "def": "Feels gentle and comfortable against the skin or hands.",
-    "beyond": true
+    "id": "flexibility",
+    "name": "Flexibility",
+    "def": "How much a paper or board bends when a force acts on it; this depends on how thick and heavy it is.",
+    "group": "working"
   },
   {
-    "id": "breathable",
-    "name": "Breathable",
-    "def": "Lets air and moisture pass through so it feels comfortable.",
-    "beyond": true
+    "id": "printability",
+    "name": "Printability",
+    "def": "How well a surface takes a printed image, which depends on its porosity.",
+    "group": "working"
   },
   {
-    "id": "crease-resistance",
-    "name": "Crease resistant",
-    "def": "Keeps its smooth shape and does not crumple or crease.",
-    "beyond": true
+    "id": "durability",
+    "name": "Durability",
+    "def": "How long a material lasts and how well it stands up to wear.",
+    "group": "working"
   },
   {
-    "id": "hygienic",
-    "name": "Hygienic / food safe",
-    "def": "Non-toxic, easy to keep clean and safe to use with food.",
-    "beyond": true
+    "id": "resilience",
+    "name": "Resilience",
+    "def": "How well a material resists being squashed or deformed.",
+    "group": "working"
   },
   {
-    "id": "opaque",
-    "name": "Opaque",
-    "def": "No light passes through it, so you cannot see through it.",
-    "beyond": true
+    "id": "dimensional-stability",
+    "name": "Dimensional stability / heat resistance",
+    "def": "The material keeps its shape and size in heat or damp conditions, and holds the shape it has been formed into.",
+    "group": "working"
   },
   {
-    "id": "textured-surface",
-    "name": "Textured surface",
-    "def": "Has a slightly rough surface that grips pencil, paint or ink.",
-    "beyond": true
+    "id": "thermoforming",
+    "name": "Thermoforming (reshape with heat)",
+    "def": "Thermoforming polymers soften when heated, so they can be reshaped again and recycled.",
+    "group": "working"
+  },
+  {
+    "id": "castability",
+    "name": "Fluidity / casts well",
+    "def": "When melted it runs freely and fills every part of a mould, so fine detail comes out in the finished casting.",
+    "group": "working"
+  },
+  {
+    "id": "biodegradability",
+    "name": "Biodegradability",
+    "def": "Can be broken down naturally by bacteria or other living organisms.",
+    "group": "other"
+  },
+  {
+    "id": "recyclability",
+    "name": "Recyclability",
+    "def": "Can be processed to make new material.",
+    "group": "other"
+  },
+  {
+    "id": "food-safe",
+    "name": "Food safe / non-toxic",
+    "def": "Safe to touch food or skin: hygienic and does not react with what it touches.",
+    "group": "other"
+  },
+  {
+    "id": "smart-response",
+    "name": "Smart response",
+    "def": "Smart materials change one or more physical properties in response to a change around them, for example in light, heat, force, moisture or electric current.",
+    "group": "other"
+  },
+  {
+    "id": "sustainability",
+    "name": "Sustainable sourcing",
+    "def": "The material can be grown or extracted, processed and thrown away without doing unacceptable damage to the environment; fast-growing softwoods and recycled board are examples.",
+    "group": "other"
   }
 ]

@@ -71,7 +71,7 @@ test("study mode lists materials and properties", async ({ page }) => {
   await page.getByRole("tab", { name: "Metals" }).click();
   await expect(page.getByText("Stainless steel")).toBeVisible();
   await page.getByRole("button", { name: "By property" }).click();
-  await expect(page.getByText("Insulator of electricity")).toBeVisible();
+  await expect(page.locator("dt", { hasText: "Electrical insulation" })).toBeVisible();
   await noA11yViolations(page);
 });
 

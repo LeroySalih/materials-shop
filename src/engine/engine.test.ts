@@ -5,7 +5,8 @@ import * as E from ".";
 const job = (id: string) => CONTENT.jobs.find((j) => j.id === id)!;
 
 describe("evaluate", () => {
-  const bench = job("bench"); // needs weather-resistance, durability; good oak, cedar; ok mahogany; bad mdf, balsa
+  const bench = job("bench"); // needs durability; good oak, cedar; bad mdf, balsa
+  const taps = job("taps"); // needs corrosion-resistance, hardness; good brass; ok stainless-steel
 
   it("gives a full sale for a good material with a valid reason", () => {
     const r = E.evaluate(CONTENT, bench, "oak", "durability");
@@ -18,31 +19,31 @@ describe("evaluate", () => {
   });
 
   it("gives a partial sale for an ok material with a valid reason", () => {
-    expect(E.evaluate(CONTENT, bench, "mahogany", "weather-resistance").outcome).toBe("partial");
+    expect(E.evaluate(CONTENT, taps, "stainless-steel", "hardness").outcome).toBe("partial");
   });
 
   it("loses the sale for an ok material with a weak reason", () => {
-    expect(E.evaluate(CONTENT, bench, "mahogany", "hardness").outcome).toBe("lost");
+    expect(E.evaluate(CONTENT, taps, "stainless-steel", "toughness").outcome).toBe("lost");
   });
 
   it("does not accept a needed reason the material lacks", () => {
     const c = structuredClone(CONTENT);
     const oak = c.materials.find((m) => m.id === "oak")!;
-    oak.props = oak.props.filter((p) => p !== "smooth-finish");
-    const r = E.evaluate(c, job("dining-table"), "oak", "smooth-finish");
+    oak.props = oak.props.filter((p) => p !== "hardness");
+    const r = E.evaluate(c, job("dining-table"), "oak", "hardness");
     expect(r.reasonOk).toBe(false);
     expect(r.outcome).toBe("partial");
   });
 
   it("uses misconception feedback when there is some", () => {
-    const r = E.evaluate(CONTENT, bench, "mdf", "low-cost");
+    const r = E.evaluate(CONTENT, bench, "mdf", "durability");
     expect(r.outcome).toBe("lost");
     expect(r.whyText).toBe("MDF swells and breaks down when it gets wet.");
   });
 
   it("explains a lost sale with the job's needs otherwise", () => {
-    expect(E.evaluate(CONTENT, bench, "balsa", "lightweight").whyText).toBe(
-      "Balsa isn't a good match here. This job needs: weather resistance, durability.",
+    expect(E.evaluate(CONTENT, bench, "balsa", "density").whyText).toBe(
+      "Balsa isn't a good match here. This job needs: durability.",
     );
   });
 });
@@ -72,12 +73,12 @@ describe("pickJobs", () => {
   });
 
   it("favours jobs whose best materials were missed", () => {
-    const misses = { "tracing-paper": 5 }; // only "overlay" has tracing paper as its best answer
+    const misses = { "weft-knit": 5 }; // only "socks" has weft-knit as its best answer
     let withMiss = 0;
     let without = 0;
     for (let s = 0; s < 500; s++) {
-      if (E.pickJobs(CONTENT, misses, 8, E.seededRng(s)).some((j) => j.id === "overlay")) withMiss++;
-      if (E.pickJobs(CONTENT, {}, 8, E.seededRng(s)).some((j) => j.id === "overlay")) without++;
+      if (E.pickJobs(CONTENT, misses, 8, E.seededRng(s)).some((j) => j.id === "socks")) withMiss++;
+      if (E.pickJobs(CONTENT, {}, 8, E.seededRng(s)).some((j) => j.id === "socks")) without++;
     }
     expect(withMiss).toBeGreaterThan(without * 2);
   });

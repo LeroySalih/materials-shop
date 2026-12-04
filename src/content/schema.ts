@@ -13,8 +13,8 @@ export const PropertySchema = z.strictObject({
   id: Id,
   name: z.string().min(1),
   def: z.string().min(1),
-  /** True when the property is not named in the specification. */
-  beyond: z.boolean(),
+  /** The materials wiki's group: mechanical, physical, working or other. */
+  group: z.enum(["mechanical", "physical", "working", "other"]),
 });
 
 export const MaterialSchema = z.strictObject({
@@ -23,7 +23,8 @@ export const MaterialSchema = z.strictObject({
   cat: Id,
   sub: z.string().min(1),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
-  props: z.array(Id).min(1),
+  /** Exactly the wiki's property links for the material; may be empty. */
+  props: z.array(Id),
 });
 
 export const JobSchema = z.strictObject({

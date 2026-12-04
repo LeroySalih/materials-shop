@@ -6,12 +6,8 @@
     "sub": "Hardwood",
     "color": "#a67c3d",
     "props": [
-      "hardness",
-      "toughness",
       "durability",
-      "strength",
-      "weather-resistance",
-      "smooth-finish"
+      "hardness"
     ]
   },
   {
@@ -20,14 +16,7 @@
     "cat": "timber",
     "sub": "Hardwood",
     "color": "#7a3b24",
-    "props": [
-      "hardness",
-      "durability",
-      "weather-resistance",
-      "smooth-finish",
-      "toughness",
-      "easy-to-work"
-    ]
+    "props": []
   },
   {
     "id": "beech",
@@ -36,12 +25,8 @@
     "sub": "Hardwood",
     "color": "#d9b27c",
     "props": [
-      "hardness",
       "toughness",
-      "strength",
-      "smooth-finish",
-      "durability",
-      "hygienic"
+      "hardness"
     ]
   },
   {
@@ -50,11 +35,7 @@
     "cat": "timber",
     "sub": "Hardwood",
     "color": "#f0dcae",
-    "props": [
-      "lightweight",
-      "easy-to-work",
-      "softness"
-    ]
+    "props": []
   },
   {
     "id": "pine",
@@ -63,8 +44,6 @@
     "sub": "Softwood",
     "color": "#e2bb77",
     "props": [
-      "low-cost",
-      "easy-to-work",
       "durability"
     ]
   },
@@ -75,11 +54,8 @@
     "sub": "Softwood",
     "color": "#c4793f",
     "props": [
-      "weather-resistance",
       "durability",
-      "lightweight",
-      "easy-to-work",
-      "waterproof"
+      "water-resistance"
     ]
   },
   {
@@ -89,10 +65,8 @@
     "sub": "Manufactured",
     "color": "#d6a95f",
     "props": [
-      "strength",
-      "stable-flat",
-      "toughness",
-      "flexibility"
+      "strength-to-weight",
+      "toughness"
     ]
   },
   {
@@ -101,12 +75,7 @@
     "cat": "timber",
     "sub": "Manufactured",
     "color": "#b08a5e",
-    "props": [
-      "smooth-finish",
-      "stable-flat",
-      "low-cost",
-      "easy-to-work"
-    ]
+    "props": []
   },
   {
     "id": "mild-steel",
@@ -116,10 +85,10 @@
     "color": "#6d7378",
     "props": [
       "toughness",
-      "malleability",
       "ductility",
-      "strength",
-      "low-cost"
+      "malleability",
+      "magnetism",
+      "tensile-strength"
     ]
   },
   {
@@ -131,11 +100,7 @@
     "props": [
       "corrosion-resistance",
       "hardness",
-      "durability",
-      "strength",
-      "toughness",
-      "waterproof",
-      "hygienic"
+      "toughness"
     ]
   },
   {
@@ -146,8 +111,9 @@
     "color": "#3b3f44",
     "props": [
       "hardness",
-      "durability",
-      "heat-conductor"
+      "brittleness",
+      "compressive-strength",
+      "magnetism"
     ]
   },
   {
@@ -157,14 +123,12 @@
     "sub": "Non-ferrous",
     "color": "#d3d8dc",
     "props": [
-      "lightweight",
       "corrosion-resistance",
       "malleability",
       "ductility",
-      "heat-conductor",
-      "electrical-conductor",
-      "waterproof",
-      "hygienic"
+      "electrical-conductivity",
+      "thermal-conductivity",
+      "strength-to-weight"
     ]
   },
   {
@@ -174,14 +138,12 @@
     "sub": "Non-ferrous",
     "color": "#c4733b",
     "props": [
-      "electrical-conductor",
-      "heat-conductor",
+      "corrosion-resistance",
       "malleability",
       "ductility",
-      "corrosion-resistance",
-      "waterproof",
-      "strength",
-      "toughness"
+      "toughness",
+      "electrical-conductivity",
+      "thermal-conductivity"
     ]
   },
   {
@@ -192,11 +154,9 @@
     "color": "#d4af37",
     "props": [
       "corrosion-resistance",
-      "hardness",
-      "durability",
-      "electrical-conductor",
-      "malleability",
-      "heat-conductor"
+      "electrical-conductivity",
+      "thermal-conductivity",
+      "hardness"
     ]
   },
   {
@@ -206,17 +166,9 @@
     "sub": "Thermoforming",
     "color": "#9fd8ee",
     "props": [
-      "transparent",
-      "weather-resistance",
-      "heat-insulator",
-      "electrical-insulator",
+      "thermoforming",
       "hardness",
-      "smooth-finish",
-      "waterproof",
-      "toughness",
-      "durability",
-      "easy-to-mould",
-      "hygienic"
+      "brittleness"
     ]
   },
   {
@@ -227,14 +179,7 @@
     "color": "#f2f2ee",
     "props": [
       "toughness",
-      "easy-to-mould",
-      "low-cost",
-      "lightweight",
-      "electrical-insulator",
-      "heat-insulator",
-      "waterproof",
-      "hygienic",
-      "rigidity"
+      "thermoforming"
     ]
   },
   {
@@ -245,9 +190,7 @@
     "color": "#9ec27a",
     "props": [
       "biodegradability",
-      "easy-to-mould",
-      "electrical-insulator",
-      "lightweight"
+      "electrical-insulation"
     ]
   },
   {
@@ -257,11 +200,10 @@
     "sub": "Thermosetting",
     "color": "#e6c46d",
     "props": [
-      "hardness",
-      "weather-resistance",
-      "electrical-insulator",
-      "heat-insulator",
-      "rigidity"
+      "brittleness",
+      "electrical-insulation",
+      "thermal-insulation",
+      "water-resistance"
     ]
   },
   {
@@ -271,12 +213,9 @@
     "sub": "Thermosetting",
     "color": "#efe6d2",
     "props": [
-      "heat-insulator",
-      "electrical-insulator",
       "hardness",
-      "durability",
-      "rigidity",
-      "hygienic"
+      "brittleness",
+      "electrical-insulation"
     ]
   },
   {
@@ -286,14 +225,8 @@
     "sub": "Natural fibre",
     "color": "#e8dcc4",
     "props": [
-      "heat-insulator",
-      "absorbency",
-      "elasticity",
-      "resilience",
-      "biodegradability",
-      "softness",
-      "breathable",
-      "durability"
+      "durability",
+      "breathability"
     ]
   },
   {
@@ -303,12 +236,7 @@
     "sub": "Natural fibre",
     "color": "#f7f4ec",
     "props": [
-      "absorbency",
-      "biodegradability",
-      "low-cost",
-      "durability",
-      "softness",
-      "breathable"
+      "durability"
     ]
   },
   {
@@ -319,11 +247,7 @@
     "color": "#7aa6d6",
     "props": [
       "durability",
-      "resilience",
-      "strength",
-      "low-cost",
-      "waterproof",
-      "crease-resistance"
+      "water-resistance"
     ]
   },
   {
@@ -333,12 +257,7 @@
     "sub": "Synthetic fibre",
     "color": "#e58fa8",
     "props": [
-      "heat-insulator",
-      "lightweight",
-      "low-cost",
-      "resilience",
-      "durability",
-      "crease-resistance"
+      "durability"
     ]
   },
   {
@@ -347,13 +266,7 @@
     "cat": "textile",
     "sub": "Woven (plain)",
     "color": "#e9dfc7",
-    "props": [
-      "low-cost",
-      "absorbency",
-      "biodegradability",
-      "durability",
-      "strength"
-    ]
+    "props": []
   },
   {
     "id": "denim",
@@ -361,10 +274,7 @@
     "cat": "textile",
     "sub": "Woven (twill)",
     "color": "#3d5a8a",
-    "props": [
-      "durability",
-      "strength"
-    ]
+    "props": []
   },
   {
     "id": "felted-wool",
@@ -372,13 +282,7 @@
     "cat": "textile",
     "sub": "Non-woven",
     "color": "#b9a487",
-    "props": [
-      "heat-insulator",
-      "absorbency",
-      "biodegradability",
-      "softness",
-      "breathable"
-    ]
+    "props": []
   },
   {
     "id": "bonded-fibres",
@@ -386,11 +290,7 @@
     "cat": "textile",
     "sub": "Non-woven",
     "color": "#f4f4f4",
-    "props": [
-      "low-cost",
-      "lightweight",
-      "absorbency"
-    ]
+    "props": []
   },
   {
     "id": "weft-knit",
@@ -399,8 +299,7 @@
     "sub": "Knitted",
     "color": "#d98c5f",
     "props": [
-      "elasticity",
-      "flexibility"
+      "elasticity"
     ]
   },
   {
@@ -410,8 +309,6 @@
     "sub": "Knitted",
     "color": "#8fb8a0",
     "props": [
-      "durability",
-      "resilience",
       "elasticity"
     ]
   },
@@ -422,11 +319,7 @@
     "sub": "Paper",
     "color": "#ffffff",
     "props": [
-      "printability",
-      "low-cost",
-      "flexibility",
-      "smooth-finish",
-      "biodegradability"
+      "printability"
     ]
   },
   {
@@ -435,14 +328,7 @@
     "cat": "paper",
     "sub": "Paper",
     "color": "#f6efd8",
-    "props": [
-      "absorbency",
-      "strength",
-      "flexibility",
-      "biodegradability",
-      "opaque",
-      "textured-surface"
-    ]
+    "props": []
   },
   {
     "id": "tracing-paper",
@@ -450,13 +336,7 @@
     "cat": "paper",
     "sub": "Paper",
     "color": "#e5ebef",
-    "props": [
-      "transparent",
-      "flexibility",
-      "biodegradability",
-      "smooth-finish",
-      "strength"
-    ]
+    "props": []
   },
   {
     "id": "folding-boxboard",
@@ -466,13 +346,7 @@
     "color": "#ece2c8",
     "props": [
       "printability",
-      "smooth-finish",
-      "lightweight",
-      "flexibility",
-      "biodegradability",
-      "rigidity",
-      "hygienic",
-      "low-cost"
+      "flexibility"
     ]
   },
   {
@@ -482,12 +356,7 @@
     "sub": "Board",
     "color": "#c9a06a",
     "props": [
-      "strength",
-      "lightweight",
-      "toughness",
-      "heat-insulator",
-      "biodegradability",
-      "hygienic"
+      "strength-to-weight"
     ]
   },
   {
@@ -497,12 +366,7 @@
     "sub": "Board",
     "color": "#fbfbfb",
     "props": [
-      "printability",
-      "smooth-finish",
-      "strength",
-      "biodegradability",
-      "rigidity",
-      "hygienic"
+      "printability"
     ]
   }
 ]

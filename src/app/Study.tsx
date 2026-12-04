@@ -3,6 +3,7 @@ import { CONTENT } from "../content";
 import { Tabs } from "./Tabs";
 
 const prop = (id: string) => CONTENT.properties.find((p) => p.id === id)!;
+const GROUPS = ["mechanical", "physical", "working", "other"];
 
 type View = "materials" | "properties";
 
@@ -70,8 +71,8 @@ export function Study({ onBack, misses }: { onBack: () => void; misses: Record<s
                 </select>
               </label>
               <p className="hint">
-                Spec section {CONTENT.categories.find((c) => c.id === cat)?.spec}. Properties marked * are not named in
-                the specification but are accepted in mark schemes or useful in context.
+                Spec section {CONTENT.categories.find((c) => c.id === cat)?.spec}. Properties are the ones the materials
+                wiki links to each material.
               </p>
               {mats.length === 0 && <p>No {CONTENT.categories.find((c) => c.id === cat)?.name.toLowerCase()} have that property.</p>}
               <ul className="cards">
@@ -84,11 +85,11 @@ export function Study({ onBack, misses }: { onBack: () => void; misses: Record<s
                         <div className="sb">{m.sub}</div>
                       </div>
                     </div>
+                    {m.props.length === 0 && <p className="hint">No properties linked in the wiki yet.</p>}
                     <ul className="props">
                       {m.props.map((p) => (
                         <li key={p} title={prop(p).def}>
                           {prop(p).name}
-                          {prop(p).beyond ? "*" : ""}
                         </li>
                       ))}
                     </ul>
@@ -100,11 +101,11 @@ export function Study({ onBack, misses }: { onBack: () => void; misses: Record<s
         ) : (
           <dl className="glossary">
             {[...CONTENT.properties]
-              .sort((a, b) => Number(a.beyond) - Number(b.beyond) || a.name.localeCompare(b.name))
+              .sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || a.name.localeCompare(b.name))
               .map((p) => (
                 <div key={p.id}>
                   <dt>
-                    {p.name} {p.beyond ? <small className="badge">not named in spec</small> : <small className="badge spec">in spec</small>}
+                    {p.name} <small className="badge">{p.group}</small>
                   </dt>
                   <dd>
                     {p.def}

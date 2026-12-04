@@ -11,11 +11,10 @@ for (const i of [...errors, ...warnings]) {
   console.log(`${i.level === "error" ? "ERROR" : "warn "}  ${i.where}: ${i.message}`);
 }
 if (content) {
-  const beyond = content.properties.filter((p) => p.beyond).length;
   const pp = content.jobs.filter((j) => j.paper).length;
   console.log(
     `\nContent ${content.meta.contentVersion}: ${content.categories.length} categories, ` +
-      `${content.properties.length} properties (${beyond} beyond the spec), ${content.materials.length} materials, ` +
+      `${content.properties.length} properties, ${content.materials.length} materials, ` +
       `${content.jobs.length} jobs (${pp} from past papers).`,
   );
 }
