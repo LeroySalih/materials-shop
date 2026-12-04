@@ -50,8 +50,7 @@ PIN); nothing here is different for them.
 
 ## Creating an account
 
-*Create a teacher account* (on `/signup`, and the signed-out buttons of the Teacher Paid and School
-Licence pages) sends the browser to `/api/auth/login?signup=teacher&return=<page>`, which opens
+*Create a teacher account* (on `/signup`, and the signed-out button of the Teacher Paid page) sends the browser to `/api/auth/login?signup=teacher&return=<page>`, which opens
 Keycloak's **registration page** (`prompt=create`) instead of sign-in. When Keycloak returns:
 
 1. `GET /v1/me/groups`. A new account isn't in UMS yet (`no_account`): that counts as no groups.
@@ -73,6 +72,10 @@ Logged as `[auth] UMS refused /v1/signup/teacher: <status> <code>`.
 **Needed outside this app**: in Keycloak, realm `mrsalih` → Realm settings → Login: *User
 registration* and *Verify email* on (and the realm's SMTP set, sending from KSA). In UMS, the
 `/v1/signup/teacher` endpoint (designed in dino-ums `docs/design/03-api.md`).
+
+**Schools** don't sign up (Leroy, 4 Dec 2026): self sign-up is Teacher Free and Teacher Paid only.
+The School Licence page asks a signed-out visitor to sign in; a signed-in teacher starts its trial
+or buys it for their group as before.
 
 **Pupils** don't make accounts here: they play as guests and join their class with its code, or
 sign in with the school account their school made. Pupil self sign-up (`/v1/signup/pupil`, with

@@ -157,8 +157,19 @@ export function PlanActions({
   const cls = primary ? "btn" : "btn ghost";
   if (!teacher?.me) {
     return (
-      <Link to={umsBilling ? `/signup?next=${encodeURIComponent(plan === "school" ? "/pricing/school-licence" : "/pricing/teacher-paid")}` : "/signup?next=%2Fteacher%2Faccount"} className={cls}>
-        {plan === "school" ? "Try the School Licence free" : "Try Teacher Paid free"}
+      // Self sign-up is for teachers only (Leroy, 4 Dec 2026): no school sign-up, so under UMS the
+      // School Licence asks a teacher to sign in, then start its trial or buy it for their school.
+      <Link
+        to={
+          umsBilling
+            ? plan === "school"
+              ? `/signin?next=${encodeURIComponent("/pricing/school-licence")}`
+              : `/signup?next=${encodeURIComponent("/pricing/teacher-paid")}`
+            : "/signup?next=%2Fteacher%2Faccount"
+        }
+        className={cls}
+      >
+        {plan === "school" ? (umsBilling ? "Sign in to try the School Licence" : "Try the School Licence free") : "Try Teacher Paid free"}
       </Link>
     );
   }
