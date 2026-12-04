@@ -11,19 +11,38 @@ import { Link } from "./router";
 /** What the pricing page says about tax, paying, trials and refunds (Leroy, 04-12-2026). */
 export const PRICE_TERMS = `Prices exclude tax, which is added at checkout. Payments are handled by Paddle, our merchant of record. 7-day free trial, no card needed. ${LEGAL.refundDays}-day full refund.`;
 
+type Card = "pupils" | "free" | "teacher" | "school";
+
+/** The pill on the card of the plan the visitor is on now: a trial says so. */
+function CurrentPill({ card, current }: { card: Card; current: { card: Card; trial: boolean } | null }) {
+  if (current?.card !== card) return null;
+  return <p className="current-plan">{current.trial ? "Your plan: free trial" : "Your plan"}</p>;
+}
+
 export function Pricing({
   quoteEmail,
   signedIn,
+  pupilSignedIn = false,
   teacher = null,
   umsBilling = false,
 }: {
   quoteEmail: string;
   signedIn: boolean;
+  /** Signed in, but not as a teacher: the Pupils card is theirs. */
+  pupilSignedIn?: boolean;
   teacher?: Teacher | null;
   /** Plans are bought through UMS (AUTH_PROVIDER=ums). */
   umsBilling?: boolean;
 }) {
   const { status, setStatus, checking } = useBilling(teacher, umsBilling);
+  // UMS's answer when there is one (it is fresher after a trial or checkout), else the teacher's own.
+  const licence = status?.enabled ? status.licence : signedIn ? teacher?.me?.licence : null;
+  const current: { card: Card; trial: boolean } | null = licence
+    ? { card: licence.active ? licence.plan : "free", trial: licence.active && licence.trial }
+    : pupilSignedIn
+      ? { card: "pupils", trial: false }
+      : null;
+  const cls = (card: Card, base = "") => [base, current?.card === card ? "current" : ""].filter(Boolean).join(" ") || undefined;
   // Schools that pay by invoice write to this address; the admin makes their licence.
   const invoice = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence by invoice")}` : "";
   return (
@@ -39,10 +58,11 @@ export function Pricing({
         )}
       </section>
       <ul className="plans">
-        <li>
+        <li className={cls("pupils")}>
           <h2>
             <Link to={PLAN_PAGES.pupils}>Pupils</Link>
           </h2>
+          <CurrentPill card="pupils" current={current} />
           <p className="price">Free</p>
           <ul>
             <li>Every game mode, topic and difficulty</li>
@@ -57,10 +77,11 @@ export function Pricing({
             Play now
           </Link>
         </li>
-        <li>
+        <li className={cls("free")}>
           <h2>
             <Link to={PLAN_PAGES.free}>Teacher Free</Link>
           </h2>
+          <CurrentPill card="free" current={current} />
           <p className="price">Free</p>
           <ul>
             <li>
@@ -78,10 +99,11 @@ export function Pricing({
             {signedIn ? "Your teacher page" : "Sign up free"}
           </Link>
         </li>
-        <li className="featured">
+        <li className={cls("teacher", "featured")}>
           <h2>
             <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link>
           </h2>
+          <CurrentPill card="teacher" current={current} />
           <p className="price">
             £20 <small>a year + tax</small>
           </p>
@@ -104,10 +126,11 @@ export function Pricing({
           </Link>
           <PlanActions plan="teacher" teacher={signedIn ? teacher : null} status={status} onStatus={setStatus} umsBilling={umsBilling} primary />
         </li>
-        <li>
+        <li className={cls("school")}>
           <h2>
             <Link to={PLAN_PAGES.school}>School Licence</Link>
           </h2>
+          <CurrentPill card="school" current={current} />
           <p className="price">
             £100 <small>a year + tax</small>
           </p>

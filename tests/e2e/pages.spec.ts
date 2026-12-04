@@ -110,6 +110,7 @@ test("the pricing page shows the plans, and schools paying by invoice write by e
   await expect(page.getByText("No pupil history")).toBeVisible();
   await expect(page.getByText(/Results by material type/)).toBeVisible();
   await expect(page.getByText("7-day free trial, no card needed", { exact: true })).toHaveCount(2);
+  await expect(page.locator(".current-plan")).toHaveCount(0); // signed out: no plan is theirs
   await expect(page.getByText(/Prices exclude tax, which is added at checkout/).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Try the School Licence free" })).toHaveAttribute("href", "/signup?next=%2Fteacher%2Faccount");
   await expect(page.getByRole("link", { name: "Email us" })).toHaveAttribute("href", /^mailto:quotes@school\.example\?subject=/);

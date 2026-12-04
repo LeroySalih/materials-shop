@@ -271,6 +271,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .plans { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .plans > li { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; }
 .plans > li.featured { border-color: var(--brand); }
+.plans > li.current { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }
+.current-plan { display: inline-block; align-self: flex-start; background: var(--brand); color: var(--brand-ink); font-weight: 700; font-size: 14px; border-radius: 999px; padding: 2px 10px; margin: 0 0 8px; }
 .plans h2 { font-size: 17px; margin: 0; }
 .plans .price { font-size: 30px; font-weight: 800; margin: 6px 0; }
 .plans .price small { font-size: 15px; font-weight: 600; color: var(--muted); }

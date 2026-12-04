@@ -205,7 +205,7 @@ export function App() {
   if (path === CALLBACK_PATH) return <Loading />; // DINO's sign-in coming back; useAuth moves on
   if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
   const umsBilling = auth.config.authProvider === "ums";
-  if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} teacher={teacher} umsBilling={umsBilling} />);
+  if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} pupilSignedIn={Boolean(auth.user) && teacher.me === null} teacher={teacher} umsBilling={umsBilling} />);
   if (path === "/pricing/pupils") return withBar(<PupilsPlan />);
   if (path === "/pricing/teacher-free") return withBar(<TeacherFreePlan signedIn={Boolean(teacherName)} />);
   if (path === "/pricing/teacher-paid") return withBar(<TeacherPaidPlan signedIn={Boolean(teacherName)} teacher={teacher} umsBilling={umsBilling} />);
