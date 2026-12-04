@@ -293,15 +293,28 @@ test("a guest's start screen offers Join your class and the pupil card; the menu
   await expect(page.getByRole("heading", { name: "Pupil card" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("pin")).toBe("1");
   await page.goto("/play");
-  await page.getByRole("button", { name: "Join your class", exact: true }).click();
+  await page.getByRole("link", { name: "Join your class", exact: true }).click();
+  await expect(page).toHaveURL(/\/join$/);
+  await expect(page.getByRole("heading", { name: "Join your class" })).toBeVisible();
+  await noA11y(page);
+  await page.getByLabel("Join code").fill("jn5-abc");
+  await expect(page.getByLabel("Join code")).toHaveValue("JN5ABC");
+  await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Join a class" })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/api/auth/join");
-  expect(new URL(page.url()).searchParams.get("return")).toBe("/play");
+  const to = new URL(page.url());
+  expect(to.pathname).toBe("/api/auth/join");
+  expect(to.searchParams.get("code")).toBe("JN5ABC");
+  expect(to.searchParams.get("return")).toBe("/play");
 
   await page.goto("/pricing");
   await page.getByRole("button", { name: "Sign In / Up" }).click();
   await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Create Pupil Account" }).click();
-  await expect(page.getByRole("heading", { name: "Join a class" })).toBeVisible();
+  await expect(page).toHaveURL(/\/join$/);
+  await page.goto("/signin");
+  await page.getByRole("link", { name: "Join your class" }).click();
+  await expect(page).toHaveURL(/\/join$/);
+  await page.goto("/join?code=xy7q2p");
+  await expect(page.getByLabel("Join code")).toHaveValue("XY7Q2P");
 });
 
 test("Create a teacher account goes to UMS's sign-up page, and back to the page asked for", async ({ page }) => {

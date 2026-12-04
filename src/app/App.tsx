@@ -25,6 +25,7 @@ import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
 import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
 import { Profile } from "./Profile";
+import { JoinPage } from "./JoinPage";
 import { Link, matchPath, navigate, usePath } from "./router";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
@@ -77,7 +78,7 @@ export function effectiveCallbackUrl(saved: Saved, auth: Auth): string {
 }
 
 /** Pages that already show sign-in problems and the group picker themselves. */
-const OWN_AUTH_NOTICES = new Set(["/", "/play", "/signin", "/signup"]);
+const OWN_AUTH_NOTICES = new Set(["/", "/play", "/signin", "/signup", "/join"]);
 
 /** On every other page: a sign-in that failed or ended says so, and someone in several groups picks one. */
 function AuthNotice({ auth }: { auth: Auth }) {
@@ -259,6 +260,7 @@ export function App() {
   if (path === "/contact") return withBar(<Contact />);
   if (path === "/profile") return withBar(<Profile auth={auth} teacher={teacher} saved={saved} membership={membership} classroom={classroom} />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
+  if (path === "/join") return withBar(<JoinPage auth={auth} />);
   if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
   if (path === "/reset-password") return withBar(<ResetPassword token={resetToken} onDone={() => navigate("/signin")} />);
   if (path === "/play") {

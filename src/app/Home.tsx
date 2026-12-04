@@ -330,9 +330,7 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
     return none ? (
       <p className="hint">
         Not in a class here yet. Joined with your teacher's code? They need to let you in: once they have, it shows here.{" "}
-        <button type="button" className="linkbtn" onClick={() => auth.joinClassUms("/play")}>
-          Join a class with a code
-        </button>
+        <Link to="/join">Join a class with a code</Link>
       </p>
     ) : null;
   }
@@ -343,9 +341,9 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
         your teacher wherever you sign in. You can always play as a guest instead.
       </p>
       <div className="row">
-        <button type="button" className="btn" onClick={() => auth.joinClassUms("/play")} disabled={auth.signingIn}>
+        <Link to="/join" className="btn">
           Join your class
-        </button>
+        </Link>
         <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
           Sign in with a pupil card
         </button>

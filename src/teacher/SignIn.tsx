@@ -123,6 +123,9 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
               <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
                 Sign in with a pupil card
               </button>
+              <Link to="/join" className="btn ghost">
+                Join your class
+              </Link>
             </>
           )}
           <Link to="/play" className="btn ghost">
