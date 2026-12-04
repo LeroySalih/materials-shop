@@ -13,7 +13,8 @@ stronger than both on where data lives (one school identity service, data kept i
 emails stored, no ads) and on how little a pupil has to give. It is weaker on the things schools buy
 Kahoot and Quizlet for at scale: rostering from the school's systems, homework with due dates,
 a school admin view across teachers, written retention and deletion rules, and the legal pages
-(privacy notice, terms, a data processing agreement) a school asks for before it signs up.
+(finished terms and privacy notice, now in draft, and a data processing agreement) a school asks for
+before it signs up.
 
 ## Side by side
 
@@ -49,11 +50,12 @@ a school admin view across teachers, written retention and deletion rules, and t
 
 ## Gaps worth closing
 
-1. **Privacy notice, terms and a data processing agreement.** Schools will not sign up without
-   them, and Paddle's approval needs them (`BILLING-DECISIONS.md` K). Being drafted in another
-   thread. The privacy notice should say what is stored, for how long (see 2), where (KSA, plus
-   Cloudflare and Paddle), and who to ask for deletion. A one-page DPA template for school
-   licences is what Kahoot offers on EDU plans.
+1. **Finish the legal pages and add a data processing agreement.** Draft terms, privacy notice and
+   refund policy went in on 04-12-2026 (`docs/LEGAL.md`, `src/app/Legal.tsx`); the owner's details in
+   `src/app/legal.ts` are still placeholders. Schools will not sign up without them, and Paddle's
+   approval needs them. Missing: a one-page data processing agreement for school licences, which is
+   what Kahoot offers on its EDU plans. The privacy notice says classes are kept until the teacher
+   deletes them and teacher accounts are deleted on request; update it when 2 and 3 are built.
 2. **A written retention rule for class data.** Class games go after 30 days, but classes and every
    pupil's games are kept for ever. Suggest: a class's games are deleted 12 months after its last
    game (or at the end of the school year), with a notice to the teacher first; a paused class
@@ -80,7 +82,7 @@ a school admin view across teachers, written retention and deletion rules, and t
 
 In this order:
 
-1. **Now:** privacy notice, terms and a short DPA (1), with the retention rule (2) decided and
+1. **Now:** fill in the legal pages' owner details and add a short DPA (1), with the retention rule (2) decided and
    built at the same time, because the notice has to state it. Add account and pupil deletion (3).
    These are small, and schools and Paddle both need them.
 2. **Next:** classes from UMS (4). It is the biggest step up for pupils and teachers in Leroy's
