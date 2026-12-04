@@ -4,14 +4,30 @@
 // teacher uses their DINO token instead, and under UMS every teacher uses their UMS context token.
 import type { Settings } from "../engine/game";
 
+export type Plan = "free" | "teacher" | "school";
+
 export interface Licence {
+  /** A licence (code, subscription or school) is live; false on the free plan. */
   active: boolean;
-  source: "trial" | "code" | "teacher" | "school";
-  until: string;
+  plan: Plan;
+  source: "free" | "code" | "teacher" | "school";
+  /** When the licence ends; null on the free plan. */
+  until: string | null;
   renews: boolean;
-  trialEndsAt: string;
-  viewUntil: string;
+  /** What the plan allows. `classes: null` is no limit. */
+  limits: { classes: number | null; pupilsPerClass: number };
+  /** On the free plan after a licence: when it ended. */
+  endedAt: string | null;
   school: { name: string } | null;
+}
+
+export interface AdminSchool {
+  id: string;
+  name: string;
+  code: string;
+  until: string;
+  teachers: number;
+  createdAt: string;
 }
 
 export interface Me {
@@ -182,14 +198,17 @@ export const renamePupil = (token: string, classId: string, pupilId: string, nam
 export const removePupil = (token: string, classId: string, pupilId: string) => api<unknown>(`/api/classes/${classId}/pupils/${pupilId}`, { token, method: "DELETE" });
 
 export const billingConfig = () => api<BillingConfig>("/api/billing/config");
-export const startCheckout = (token: string, plan: "teacher" | "school", schoolName?: string) =>
-  api<{ priceId: string; email: string | null; customData: Record<string, string> }>("/api/billing/checkout", { token, body: { plan, schoolName } });
+export const startCheckout = (token: string, plan: "teacher") =>
+  api<{ priceId: string; email: string | null; customData: Record<string, string> }>("/api/billing/checkout", { token, body: { plan } });
 export const portalLink = (token: string) => api<{ url: string }>("/api/billing/portal", { token, method: "POST" });
 
 export const adminCodes = (token: string) => api<{ codes: AdminCode[] }>("/api/admin/codes", { token });
 export const makeCodes = (token: string, opts: { count: number; days: number; uses: number; note: string; redeemBy: string | null }) =>
   api<{ codes: string[] }>("/api/admin/codes", { token, body: opts });
 export const revokeCode = (token: string, id: string) => api<unknown>(`/api/admin/codes/${id}/revoke`, { token, method: "POST" });
+export const adminSchools = (token: string) => api<{ schools: AdminSchool[] }>("/api/admin/schools", { token });
+export const makeSchool = (token: string, name: string, until: string) => api<{ code: string }>("/api/admin/schools", { token, body: { name, until } });
+export const renewSchool = (token: string, id: string, until: string) => api<unknown>("/api/admin/schools", { token, body: { id, until } });
 export const adminTeachers = (token: string) => api<{ teachers: AdminTeacher[] }>("/api/admin/teachers", { token });
 
 const fmtDate = (iso: string) => {
@@ -198,15 +217,20 @@ const fmtDate = (iso: string) => {
 };
 export { fmtDate };
 
-/** "Free trial: 12 days left", "Licensed by your school until 03-12-2027", … */
-export function describeLicence(l: Licence, nowMs = Date.now()): string {
-  const daysLeft = Math.max(0, Math.ceil((Date.parse(l.until) - nowMs) / 86_400_000));
-  if (l.active) {
-    if (l.source === "trial") return `Free trial: ${daysLeft} day${daysLeft === 1 ? "" : "s"} left (ends ${fmtDate(l.until)}).`;
-    if (l.source === "code") return `Licensed with a code until ${fmtDate(l.until)}.`;
-    if (l.source === "school") return `Licensed by ${l.school?.name ?? "your school"} until ${fmtDate(l.until)}${l.renews ? ", renewing each year" : ""}.`;
-    return `Subscribed until ${fmtDate(l.until)}${l.renews ? ", renewing each year" : ", not renewing"}.`;
+/** "1 class of up to 30 pupils", "up to 5 classes of up to 30 pupils", … */
+export function describeLimits(l: Licence["limits"]): string {
+  const classes = l.classes === null ? "as many classes as you need" : l.classes === 1 ? "1 class" : `up to ${l.classes} classes`;
+  return `${classes}, up to ${l.pupilsPerClass} pupils in each`;
+}
+
+/** "Free plan: 1 class, …", "Licensed by your school until 03-12-2027", … */
+export function describeLicence(l: Licence): string {
+  const limits = describeLimits(l.limits);
+  if (l.plan === "free") {
+    return `Free plan: ${limits}.${l.endedAt ? ` Your licence ended on ${fmtDate(l.endedAt)}; your other classes and results are still here to see.` : ""}`;
   }
-  const ended = l.source === "trial" ? "Your free trial ended" : "Your licence ended";
-  return `${ended} on ${fmtDate(l.until)}. You can still see your classes and results until ${fmtDate(l.viewUntil)}, but not start class games or record pupils' games.`;
+  const until = l.until ? fmtDate(l.until) : "";
+  if (l.source === "code") return `Teacher plan with a code until ${until}: ${limits}.`;
+  if (l.source === "school") return `Licensed by ${l.school?.name ?? "your school"} until ${until}${l.renews ? ", renewing each year" : ""}: ${limits}.`;
+  return `Teacher plan until ${until}${l.renews ? ", renewing each year" : ", not renewing"}: ${limits}.`;
 }

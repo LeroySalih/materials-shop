@@ -2,7 +2,7 @@
 // pupils join with it, signed in with DINO or as guests with a nickname, and every game they play
 // in the session reports its takings as it goes. The teacher's board ranks each pupil's best game.
 //
-//   POST /api/sessions                                  teacher with a live licence: start a session {settings, title, live, classId?}
+//   POST /api/sessions                                  a teacher: start a session {settings, title, live, classId?} (a class within their plan)
 //   GET  /api/sessions                                  teacher: their sessions from the last 30 days
 //   GET  /api/sessions/<code>                           anyone: title, settings, whether it is open
 //   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO (or, under UMS, context) Bearer token;
@@ -259,7 +259,6 @@ export function createLeaderboard(db, h) {
         return send(res, 200, { sessions: q.sessionsOf.all(t.row.id, since).map((s) => ({ ...publicSession(s), players: s.players })) });
       }
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
-      h.accounts.requireLicence(t, "start class leaderboards");
       const body = await readBody(req);
       const parsed = parseSettings(body?.settings);
       if (parsed.error) return send(res, 400, { error: parsed.error });
@@ -269,6 +268,7 @@ export function createLeaderboard(db, h) {
       if (body?.classId !== undefined && body?.classId !== null) {
         const c = typeof body.classId === "string" && UUID.test(body.classId) ? q.classOf.get(body.classId) : null;
         if (!c || c.teacher_id !== t.row.id) return send(res, 404, { error: "No such class." });
+        h.accounts.requireActiveClass(t, c.id, "start live games");
         classId = c.id;
       }
       const createdAt = nowIso();
@@ -395,7 +395,7 @@ export function createLeaderboard(db, h) {
       if (!t) return send(res, 401, { error: "Only the teacher who started this class game can change it." });
       const body = await readBody(req);
       if (typeof body?.open !== "boolean") return send(res, 400, { error: "Expected {open: true|false}." });
-      if (body.open) h.accounts.requireLicence(t, "reopen class games");
+      if (body.open && s.class_id) h.accounts.requireActiveClass(t, s.class_id, "reopen class games");
       if (body.open) q.setOpen.run({ id: s.id, closedAt: null, closesAt: minutesAfter(nowIso(), OPEN_HOURS * 60) });
       else if (isOpen(s)) q.setOpen.run({ id: s.id, closedAt: nowIso(), closesAt: s.closes_at });
       return send(res, 200, publicSession(q.sessionByCode.get(s.code)));
@@ -405,7 +405,7 @@ export function createLeaderboard(db, h) {
       const t = await owner(req, s);
       if (!t) return send(res, 401, { error: "Only the teacher who started this class game can start it." });
       if (!s.live) return send(res, 400, { error: "This class game isn't a live game: pupils start when they're ready." });
-      h.accounts.requireLicence(t, "start live games");
+      if (s.class_id) h.accounts.requireActiveClass(t, s.class_id, "start live games");
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Start a new one." });
       q.setStarted.run(nowIso(), s.id);
       return send(res, 200, publicSession(q.sessionByCode.get(s.code)));

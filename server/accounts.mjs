@@ -3,10 +3,14 @@
 // A teacher is either a DINO teacher (signed in with DINO; a row is made on first sight) or has an
 // email and password here. With AUTH_PROVIDER=ums every teacher signs in with their school account
 // instead (a UMS teacher capacity; the row is found by person id in dino_sub, made on first sight),
-// and the email sign-in, sign-up and password reset below are switched off: Keycloak resets passwords. Every teacher gets a free trial from their first sign-in. After it they
-// are licensed by a code Leroy issues, their own yearly subscription, or their school's. When the
-// licence ends they can still see their data for VIEW_DAYS, but cannot start class games or track
-// pupils; after that their classes are deleted.
+// and the email sign-in, sign-up and password reset below are switched off: Keycloak resets passwords.
+//
+// Plans (PLANS, docs/SUBSCRIPTIONS.md): every teacher is on the free plan (1 class of up to 30
+// pupils) for good. A licence code Leroy issues or their own yearly subscription puts them on the
+// teacher plan (up to 5 classes of 30); a school licence (sold by quote, made by the admin) has no
+// limit on classes. When a licence ends the teacher drops back to the free plan: they keep all
+// their classes and results, but only their first (oldest) classes, as many as the plan allows,
+// take pupils and record games.
 //
 //   POST /api/teacher/signup      {email, password, name}      -> {token, me}
 //   POST /api/teacher/signin      {email, password}            -> {token, me}
@@ -20,12 +24,17 @@
 //   GET  /api/admin/codes, POST /api/admin/codes {count, days, uses, note, redeemBy}
 //   POST /api/admin/codes/<id>/revoke
 //   GET  /api/admin/teachers                                  every teacher and their licence
+//   GET  /api/admin/schools, POST /api/admin/schools {name, until}  school licences sold by quote
 import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
 const scryptAsync = promisify(scrypt);
-export const TRIAL_DAYS = 30;
-export const VIEW_DAYS = 365; // data stays visible this long after a licence ends
+/** What each plan allows. `classes: null` is no limit. */
+export const PLANS = {
+  free: { classes: 1, pupilsPerClass: 30 },
+  teacher: { classes: 5, pupilsPerClass: 30 },
+  school: { classes: null, pupilsPerClass: 30 },
+};
 export const TOKEN_DAYS = 60; // a sign-in lasts this long after it was last used
 export const RESET_MINUTES = 60;
 export const GRACE_DAYS = 3; // a subscription stays active this long past its period, while the renewal comes through
@@ -92,10 +101,10 @@ export function subscriptionUntil(sub) {
 
 /**
  * A teacher's licence from its sources. `subs` are the teacher's own subscriptions and their
- * school's; `codeEnd` is the latest end of a code they redeemed.
+ * school's; `codeEnd` is the latest end of a code they redeemed. With none live, the free plan.
  */
-export function computeLicence({ trialEndsAt, codeEnd, subs, school }, nowMs) {
-  const sources = [{ source: "trial", until: trialEndsAt }];
+export function computeLicence({ codeEnd, subs, school }, nowMs) {
+  const sources = [];
   if (codeEnd) sources.push({ source: "code", until: codeEnd });
   for (const s of subs) {
     const until = subscriptionUntil(s);
@@ -105,25 +114,26 @@ export function computeLicence({ trialEndsAt, codeEnd, subs, school }, nowMs) {
   }
   const now = iso(nowMs);
   const live = sources.filter((s) => (s.activeUntil ?? s.until) > now);
-  // A paid licence is shown before a code, and a code before the trial, when several are live.
-  const order = { teacher: 3, school: 3, code: 2, trial: 1 };
-  const pick = live.length
-    ? live.sort((a, b) => order[b.source] - order[a.source] || b.until.localeCompare(a.until))[0]
-    : sources.sort((a, b) => b.until.localeCompare(a.until))[0];
-  const until = live.length ? later(...live.map((s) => s.until)) : pick.until;
+  // A school licence is shown before a paid one, and a paid one before a code, when several are live.
+  const order = { school: 3, teacher: 2, code: 1 };
+  const pick = live.sort((a, b) => order[b.source] - order[a.source] || b.until.localeCompare(a.until))[0];
+  const plan = !pick ? "free" : pick.source === "school" ? "school" : "teacher";
+  const lastEnded = sources.filter((s) => !live.includes(s)).sort((a, b) => b.until.localeCompare(a.until))[0];
   return {
-    active: live.length > 0,
-    source: pick.source,
-    until,
-    renews: Boolean(pick.renews),
-    trialEndsAt,
+    /** A licence (code, subscription or school) is live; false on the free plan. */
+    active: Boolean(pick),
+    plan,
+    source: pick ? pick.source : "free",
+    until: pick ? later(...live.filter((s) => (s.source === "school") === (plan === "school")).map((s) => s.until)) : null,
+    renews: Boolean(pick?.renews),
+    limits: PLANS[plan],
+    /** On the free plan after a licence: when it ended. */
+    endedAt: !pick && lastEnded ? lastEnded.until : null,
     school: school ? { name: school.name } : null,
-    /** After the licence ends, data can still be seen until this date. */
-    viewUntil: iso(Date.parse(until) + VIEW_DAYS * DAY),
   };
 }
 
-/** `h`: send, readBody, dinoUser, limited, now, address, mailer, appOrigin, adminEmails, trialDays. */
+/** `h`: send, readBody, dinoUser, limited, now, address, mailer, appOrigin, adminEmails. */
 export function createAccounts(db, h) {
   const q = {
     byId: db.prepare("SELECT * FROM teachers WHERE id = ?"),
@@ -168,11 +178,23 @@ export function createAccounts(db, h) {
     ),
     revoke: db.prepare("UPDATE codes SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"),
     allTeachers: db.prepare("SELECT * FROM teachers ORDER BY created_at DESC LIMIT 2000"),
+    classIds: db.prepare("SELECT id FROM classes WHERE teacher_id = ? ORDER BY created_at, rowid"),
+    insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at) VALUES (?, ?, ?, NULL, ?)"),
+    insertQuoted: db.prepare(
+      `INSERT INTO subscriptions (id, provider, plan, teacher_id, school_id, customer_id, status, paid_until, cancel_at, event_at, created_at, updated_at)
+       VALUES (?, 'quote', 'school', NULL, ?, NULL, 'quoted', ?, NULL, ?, ?, ?)`,
+    ),
+    quotedSchools: db.prepare(
+      `SELECT s.id, s.name, s.join_code, s.created_at, max(b.paid_until) AS until,
+              (SELECT count(*) FROM teachers t WHERE t.school_id = s.id) AS teachers
+       FROM schools s JOIN subscriptions b ON b.school_id = s.id AND b.provider = 'quote'
+       GROUP BY s.id ORDER BY s.created_at DESC LIMIT 500`,
+    ),
+    extendQuoted: db.prepare("UPDATE subscriptions SET paid_until = ?, updated_at = ? WHERE school_id = ? AND provider = 'quote'"),
   };
 
   const nowMs = () => h.now().getTime();
   const nowIso = () => h.now().toISOString();
-  const trialDays = h.trialDays ?? TRIAL_DAYS;
   const adminEmails = new Set((h.adminEmails ?? []).map((e) => e.toLowerCase()));
   const umsOnly = h.provider === "ums";
   const EMAIL_PATHS = new Set(["/api/teacher/signup", "/api/teacher/signin", "/api/teacher/forgot", "/api/teacher/reset"]);
@@ -180,12 +202,13 @@ export function createAccounts(db, h) {
   function licenceOf(t) {
     const school = t.school_id ? q.school.get(t.school_id) : null;
     const subs = [...q.subsOf.all(t.id), ...(school ? q.schoolSubs.all(school.id) : [])];
-    return computeLicence({ trialEndsAt: t.trial_ends_at, codeEnd: q.codeEnd.get(t.id).e, subs, school }, nowMs());
+    return computeLicence({ codeEnd: q.codeEnd.get(t.id).e, subs, school }, nowMs());
   }
 
   function newTeacher({ email = null, passwordHash = null, dinoSub = null, name = "" }) {
     const createdAt = nowIso();
-    const row = { id: randomUUID(), email, passwordHash, dinoSub, name, createdAt, trialEndsAt: iso(nowMs() + trialDays * DAY) };
+    // trial_ends_at is from the old 30-day trial; the free plan replaced it.
+    const row = { id: randomUUID(), email, passwordHash, dinoSub, name, createdAt, trialEndsAt: createdAt };
     q.insert.run(row);
     return q.byId.get(row.id);
   }
@@ -198,7 +221,7 @@ export function createAccounts(db, h) {
 
   /**
    * The teacher behind a request: a Material-Shop token ("ms_…"), or a DINO teacher's token (their
-   * row is made on first sight, which starts their trial). Returns { row, admin, via } or null.
+   * row is made on first sight, on the free plan). Returns { row, admin, via } or null.
    */
   async function teacher(req) {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
@@ -257,19 +280,25 @@ export function createAccounts(db, h) {
     return t;
   }
 
-  /** Throws a 402 unless the teacher's licence is live (trial, code or paid). */
-  function requireLicence(t, doing = "do that") {
-    const licence = licenceOf(t.row);
-    if (!licence.active) {
-      const what = licence.source === "trial" ? "Your free trial has ended" : "Your licence has ended";
-      throw Object.assign(new Error(`${what}, so you can't ${doing}. Subscribe, or enter a licence code, in Your account.`), { status: 402 });
-    }
-    return licence;
+  /**
+   * The ids of the teacher's classes that take pupils and record games: their oldest classes, as
+   * many as their plan allows. Classes past the limit (after a licence ends) can still be seen.
+   */
+  function activeClassIds(row) {
+    const ids = q.classIds.all(row.id).map((r) => r.id);
+    const max = licenceOf(row).limits.classes;
+    return new Set(max === null ? ids : ids.slice(0, max));
   }
 
-  /** True while a teacher's data may still be seen: a live licence, or one that ended less than VIEW_DAYS ago. */
-  function canView(row) {
-    return Date.parse(licenceOf(row).viewUntil) > nowMs();
+  /** Throws a 402 unless the class is one the teacher's plan covers. */
+  function requireActiveClass(t, classId, doing = "do that") {
+    if (activeClassIds(t.row).has(classId)) return;
+    const l = licenceOf(t.row);
+    const n = l.limits.classes;
+    throw Object.assign(
+      new Error(`Your ${l.plan === "free" ? "free plan" : "plan"} covers ${n} class${n === 1 ? "" : "es"}, so you can't ${doing} in this one. Upgrade in Your account, or delete a class you no longer use.`),
+      { status: 402 },
+    );
   }
 
   async function sendReset(row, address) {
@@ -374,8 +403,8 @@ export function createAccounts(db, h) {
       if (c.redeem_by && c.redeem_by < nowIso()) return send(res, 410, { error: "That code has expired." });
       if (q.redeemed.get(c.id, t.row.id)) return send(res, 409, { error: "You've already used that code." });
       if (q.uses.get(c.id).n >= c.max_uses) return send(res, 410, { error: "That code has already been used." });
-      // A code adds its days after the trial or an earlier code, so nothing is lost by redeeming early.
-      const from = later(nowIso(), t.row.trial_ends_at, q.codeEnd.get(t.row.id).e);
+      // A code adds its days after an earlier code, so nothing is lost by redeeming early.
+      const from = later(nowIso(), q.codeEnd.get(t.row.id).e);
       q.redeem.run(c.id, t.row.id, nowIso(), iso(Date.parse(from) + c.days * DAY));
       return send(res, 200, me(t));
     }
@@ -477,6 +506,38 @@ export function createAccounts(db, h) {
           })),
         });
       }
+      if (path === "/api/admin/schools" && req.method === "GET") {
+        return send(res, 200, {
+          schools: q.quotedSchools.all().map((r) => ({ id: r.id, name: r.name, code: `SCH-${r.join_code}`, until: r.until, teachers: r.teachers, createdAt: r.created_at })),
+        });
+      }
+      if (path === "/api/admin/schools" && req.method === "POST") {
+        const body = await readBody(req);
+        const d = Date.parse(String(body?.until ?? ""));
+        if (!Number.isFinite(d) || d <= nowMs() || d > nowMs() + 3660 * DAY) return send(res, 400, { error: "Give an end date in the next ten years." });
+        const until = iso(d + DAY - 1); // the end of that day
+        if (typeof body?.id === "string") {
+          // Renewing a quoted school licence: a new end date, same school code.
+          if (!q.extendQuoted.run(until, nowIso(), body.id).changes) return send(res, 404, { error: "No such school licence." });
+          return send(res, 200, { ok: true });
+        }
+        const name = typeof body?.name === "string" ? body.name.replace(/\s+/g, " ").trim().slice(0, 100) : "";
+        if (!name) return send(res, 400, { error: "Type the school's name." });
+        const id = randomUUID();
+        for (let tries = 0; ; tries++) {
+          const code = randomCode(6);
+          try {
+            db.exec("BEGIN");
+            q.insertSchool.run(id, name, code, nowIso());
+            q.insertQuoted.run(randomUUID(), id, until, nowIso(), nowIso(), nowIso());
+            db.exec("COMMIT");
+            return send(res, 201, { id, name, code: `SCH-${code}`, until });
+          } catch (e) {
+            db.exec("ROLLBACK");
+            if (!/UNIQUE/.test(String(e)) || tries > 10) throw e;
+          }
+        }
+      }
       return send(res, 404, { error: "Not found." });
     }
 
@@ -489,7 +550,7 @@ export function createAccounts(db, h) {
     q.oldResets.run(iso(nowMs() - 7 * DAY));
   }
 
-  return { handle, teacher, requireTeacher, requireLicence, licenceOf, canView, me, purge };
+  return { handle, teacher, requireTeacher, requireActiveClass, activeClassIds, licenceOf, me, purge };
 }
 
 export { ID as TEACHER_ID };

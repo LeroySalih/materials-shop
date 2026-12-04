@@ -4,18 +4,19 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { describeSettings } from "../results/leaderboard";
 import { formatCode } from "../results/leaderboard";
 import type { Settings } from "../engine/game";
+import { Link } from "../app/router";
 import { SettingsPicker } from "./SettingsPicker";
 import { createClass, describeLicence, fmtDate, listClasses, type ClassInfo, type Licence } from "./api";
 import type { Teacher } from "./useTeacher";
 
 export function LicenceBanner({ licence, onAccount }: { licence: Licence; onAccount?: () => void }) {
-  const soon = licence.active && Date.parse(licence.until) - Date.now() < 7 * 86_400_000 && !licence.renews;
+  const soon = licence.active && licence.until !== null && Date.parse(licence.until) - Date.now() < 14 * 86_400_000 && !licence.renews;
   return (
-    <div className={`licence ${licence.active ? (soon ? "soon" : "ok") : "ended"}`} role="status">
+    <div className={`licence ${soon ? "soon" : "ok"}`} role="status">
       <p>{describeLicence(licence)}</p>
-      {onAccount && (!licence.active || soon || licence.source === "trial") && (
+      {onAccount && (licence.plan === "free" || soon) && (
         <button type="button" className="btn" onClick={onAccount}>
-          {licence.active ? "Subscribe or enter a code" : "Subscribe or enter a code to carry on"}
+          {licence.plan === "free" ? "Upgrade: up to 5 classes for £20 a year" : "Renew or enter a code"}
         </button>
       )}
     </div>
@@ -84,7 +85,8 @@ export function TeacherHome({
     }
   };
 
-  const active = me.licence.active;
+  const max = me.licence.limits.classes;
+  const roomForAnother = classes !== null && (max === null || classes.length < max);
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -110,7 +112,7 @@ export function TeacherHome({
                   <small>
                     {c.pupils} pupil{c.pupils === 1 ? "" : "s"}
                     {c.lastPlayed ? ` · last game ${fmtDate(c.lastPlayed)}` : ""}
-                    {!c.joining ? " · not taking new pupils" : ""}
+                    {!c.tracking ? " · paused: over your plan's classes" : !c.joining ? " · not taking new pupils" : ""}
                   </small>
                 </span>
                 <button type="button" className="btn ghost" onClick={() => onClass(c.id)}>
@@ -120,7 +122,15 @@ export function TeacherHome({
             ))}
           </ul>
         )}
-        {active && (
+        {classes !== null && !roomForAnother && (
+          <p className="hint">
+            {me.licence.plan === "free"
+              ? "Your free plan has 1 class. Upgrade to the teacher plan for up to 5, or delete a class to make a new one."
+              : `Your plan has ${max} classes. Delete one to make another, or ask about a school licence.`}{" "}
+            <Link to="/pricing">See the plans</Link>
+          </p>
+        )}
+        {roomForAnother && (
           <form
             onSubmit={(e) => {
               e.preventDefault();

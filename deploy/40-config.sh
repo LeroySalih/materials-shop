@@ -9,6 +9,7 @@ cat > /usr/share/nginx/html/config.json <<JSON
   "dinoOrigin": "$(json_escape "${DINO_ORIGIN:-}")",
   "dinoClientId": "$(json_escape "${DINO_CLIENT_ID:-materials_shop}")",
   "callbackUrl": "$(json_escape "${CALLBACK_URL:-}")",
+  "quoteEmail": "$(json_escape "${QUOTE_EMAIL:-}")",
   "flags": $([ "${FLAGS:-on}" = "off" ] && echo false || echo true),
   "leaderboard": $([ "${LEADERBOARD:-on}" = "off" ] && echo false || echo true)
 }

@@ -272,3 +272,14 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .landing .price { text-align: center; }
 .devicesettings { margin-top: 16px; }
 .devicesettings summary { cursor: pointer; font-weight: 700; }
+
+/* Pricing */
+.pricing .lead { font-size: 18px; margin: 0; }
+.plans { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.plans > li { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; }
+.plans > li.featured { border-color: var(--brand); }
+.plans h2 { font-size: 17px; margin: 0; }
+.plans .price { font-size: 30px; font-weight: 800; margin: 6px 0; }
+.plans .price small { font-size: 15px; font-weight: 600; color: var(--muted); }
+.plans ul { padding-left: 18px; margin: 0 0 12px; flex: 1; }
+.plans ul li { margin-bottom: 4px; }

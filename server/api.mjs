@@ -55,8 +55,9 @@ export function billingConfigFromEnv(env = process.env) {
     clientToken: env.PADDLE_CLIENT_TOKEN ?? "",
     apiKey: env.PADDLE_API_KEY ?? "",
     webhookSecret: env.PADDLE_WEBHOOK_SECRET ?? "",
-    prices: { teacher: env.PADDLE_PRICE_TEACHER ?? "", school: env.PADDLE_PRICE_SCHOOL ?? "" },
-    labels: { teacher: env.PRICE_TEACHER_LABEL || "£10 a year", school: env.PRICE_SCHOOL_LABEL || "£30 a year" },
+    // School licences are sold by quote (made by the admin), so only the teacher plan is on sale.
+    prices: { teacher: env.PADDLE_PRICE_TEACHER ?? "", school: "" },
+    labels: { teacher: env.PRICE_TEACHER_LABEL || "£20 a year", school: "" },
   };
 }
 
@@ -78,7 +79,6 @@ export function createApiServer({
   mailer = createMailer({}),
   appOrigin = "",
   adminEmails = [],
-  trialDays,
   authProvider = "legacy",
   ums: umsCfg = null,
   umsJwks = null,
@@ -205,7 +205,7 @@ export function createApiServer({
   };
 
   const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
-  const helpers = { send, readBody, readRaw, dinoUser: signedInUser, provider: authProvider, limited, now, address, fetchImpl, mailer, appOrigin, adminEmails, trialDays };
+  const helpers = { send, readBody, readRaw, dinoUser: signedInUser, provider: authProvider, limited, now, address, fetchImpl, mailer, appOrigin, adminEmails };
   const accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
   const billing = createBilling(db, helpers, accounts, billingCfg);
@@ -276,11 +276,10 @@ export function createApiServer({
       send(res, e.status ?? 500, { error: e.status ? e.message : "Server error." });
     });
   });
-  /** Daily tidy-up: expired sign-ins, and classes of teachers whose licence ended over 12 months ago. */
+  /** Daily tidy-up: expired sign-ins. */
   server.purge = () => {
     accounts.purge();
     oidc?.purge();
-    return classes.purge();
   };
   return server;
 }
@@ -296,12 +295,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const mailer = createMailer();
   const appOrigin = (process.env.APP_ORIGIN ?? "").replace(/\/+$/, "");
   const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const trialDays = Number(process.env.TRIAL_DAYS) > 0 ? Math.round(Number(process.env.TRIAL_DAYS)) : undefined;
   const authProvider = authProviderFromEnv();
   const ums = authProvider === "ums" ? umsConfigFromEnv() : null;
   if (ums && !ums.clientSecret) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but MATERIAL_SHOP_OIDC_SECRET is empty: nobody can sign in");
   if (ums && !ums.appOrigin) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but APP_ORIGIN is empty: the redirect URI can't be built");
-  const server = createApiServer({ db, dinoOrigin, billing, mailer, appOrigin, adminEmails, trialDays, authProvider, ums });
+  const server = createApiServer({ db, dinoOrigin, billing, mailer, appOrigin, adminEmails, authProvider, ums });
   const tidy = () => {
     purgeOldSessions(db);
     server.purge();

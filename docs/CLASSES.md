@@ -7,7 +7,7 @@ device is recorded for the teacher. This is different from a **class game**
 
 ## For the teacher
 
-1. Sign in (`/signin`, or `/signup` for a free trial) to reach the teacher page (`/teacher`),
+1. Sign in (`/signin`, or `/signup` to sign up free) to reach the teacher page (`/teacher`),
    then **Make a class**: a name, and either *Pupils choose their own game* or *Everyone plays the
    same game* (chosen right there).
 2. Show the code, or share `https://<host>/play?join=<code>`.
@@ -30,11 +30,13 @@ game is recorded in the class too.
 The place in a class is kept in the browser's storage on that device (it survives closing the
 tab). A DINO pupil who joins again on another device is the same pupil in the class.
 
-## When the teacher's licence ends
+## How many classes, and when a licence ends
 
-The class stays visible to the teacher for 12 months, read-only. No one new can join, and pupils'
-games aren't recorded (pupils see "Your class isn't recording games at the moment"). After 12
-months the teacher's classes are deleted.
+The free plan has 1 class, the teacher plan 5, a school licence any number; every class takes up
+to 30 pupils (see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)). When a licence ends, the teacher's oldest
+classes, as many as the free plan allows, carry on and the rest are *paused*: still visible, but no
+one new can join and pupils' games aren't recorded (pupils see "Your class isn't recording games at
+the moment"). Nothing is deleted.
 
 ## What is stored
 

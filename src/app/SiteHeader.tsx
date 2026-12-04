@@ -13,6 +13,9 @@ export function SiteHeader({ path, teacherName, signedIn }: { path: string; teac
         <Link to="/play" aria-current={here("/play")}>
           Play
         </Link>
+        <Link to="/pricing" aria-current={here("/pricing")}>
+          Pricing
+        </Link>
         {teacherName ? (
           <Link to="/teacher" aria-current={here("/teacher")}>
             Teacher page
@@ -25,7 +28,7 @@ export function SiteHeader({ path, teacherName, signedIn }: { path: string; teac
               </Link>
             )}
             <Link to="/signup" className="cta" aria-current={here("/signup")}>
-              Teachers: free trial
+              Sign up free
             </Link>
           </>
         )}

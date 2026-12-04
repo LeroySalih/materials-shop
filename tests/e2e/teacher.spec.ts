@@ -15,20 +15,20 @@ const config = (page: Page) =>
 
 async function signUp(page: Page, email: string, name: string) {
   await page.goto("/");
-  await page.getByRole("link", { name: "Teachers: start a free trial" }).click();
+  await page.getByRole("link", { name: "Teachers: sign up free" }).click();
   await expect(page).toHaveURL(/\/signup$/);
   await page.getByLabel(/Your name/).fill(name);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel(/Password/).fill("a good password");
-  await page.getByRole("button", { name: "Start my free trial" }).click();
+  await page.getByRole("button", { name: "Make my free account" }).click();
   await expect(page.getByRole("heading", { name: `Teacher page: ${name}` })).toBeVisible();
 }
 
-test("a teacher starts a trial, makes a class, and sees a pupil who joined and played", async ({ page, browser }, info) => {
+test("a teacher signs up free, makes a class, and sees a pupil who joined and played", async ({ page, browser }, info) => {
   await config(page);
   const email = `kim-${info.project.name}-${Date.now()}@e2e.test`;
   await signUp(page, email, "Kim Lee");
-  await expect(page.getByText(/Free trial: 30 days left/)).toBeVisible();
+  await expect(page.getByText(/Free plan: 1 class, up to 30 pupils/)).toBeVisible();
   await noA11y(page);
 
   await page.getByLabel(/Class name/).fill("10D materials");
@@ -104,17 +104,17 @@ test("the admin makes a licence code and a teacher uses it", async ({ page }, in
   await page.getByRole("button", { name: "Your account and licence" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
 
-  await page.getByRole("button", { name: "New teacher? Start a free trial" }).click();
+  await page.getByRole("button", { name: "New teacher? Sign up free" }).click();
   await page.getByLabel(/Your name/).fill("Lee Park");
   await page.getByLabel("Email").fill(`lee-${stamp}@e2e.test`);
   await page.getByLabel(/Password/).fill("a good password");
-  await page.getByRole("button", { name: "Start my free trial" }).click();
+  await page.getByRole("button", { name: "Make my free account" }).click();
   await expect(page.getByRole("button", { name: "Licence codes (admin)" })).toHaveCount(0);
   await page.getByRole("button", { name: "Your account and licence" }).click();
   await page.getByLabel("Code", { exact: true }).fill(code.toLowerCase());
   await page.getByRole("button", { name: "Use code" }).click();
   await expect(page.getByText("Code accepted.")).toBeVisible();
-  await expect(page.getByText(/Licensed with a code until/)).toBeVisible();
+  await expect(page.getByText(/Teacher plan with a code until/)).toBeVisible();
 });
 
 test("pupils see a clear message for a code that isn't a class", async ({ page }) => {

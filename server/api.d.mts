@@ -20,9 +20,8 @@ export function createApiServer(opts: {
   mailer?: { configured: boolean; send: (m: { to: string; subject: string; text: string }) => Promise<void> };
   appOrigin?: string;
   adminEmails?: string[];
-  trialDays?: number;
   authProvider?: "legacy" | "ums";
   ums?: UmsConfig | null;
   umsJwks?: { get(kid?: string): Promise<unknown> } | null;
-}): Server & { purge: () => number };
+}): Server & { purge: () => void };
 export function authProviderFromEnv(env?: Record<string, string | undefined>): "legacy" | "ums";

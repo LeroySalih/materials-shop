@@ -30,9 +30,9 @@ test("the landing page leads to the game, sign-in and sign-up", async ({ page })
   await expect(page.getByRole("heading", { name: "Teacher sign-in" })).toBeVisible();
   await noA11y(page);
 
-  await page.getByRole("button", { name: "New teacher? Start a free trial" }).click();
+  await page.getByRole("button", { name: "New teacher? Sign up free" }).click();
   await expect(page).toHaveURL(/\/signup$/);
-  await expect(page.getByRole("heading", { name: "Try it free for 30 days" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign up free" })).toBeVisible();
   await noA11y(page);
 });
 
@@ -40,12 +40,12 @@ test("the teacher page needs a sign-in, then opens", async ({ page }, info) => {
   await config(page);
   await page.goto("/teacher/account");
   await expect(page).toHaveURL(/\/signin\?next=%2Fteacher%2Faccount$/);
-  await page.getByRole("button", { name: "New teacher? Start a free trial" }).click();
+  await page.getByRole("button", { name: "New teacher? Sign up free" }).click();
   await expect(page).toHaveURL(/\/signup\?next=%2Fteacher%2Faccount$/);
   await page.getByLabel(/Your name/).fill("Sam Tan");
   await page.getByLabel("Email").fill(`sam-${info.project.name}-${Date.now()}@e2e.test`);
   await page.getByLabel(/Password/).fill("a good password");
-  await page.getByRole("button", { name: "Start my free trial" }).click();
+  await page.getByRole("button", { name: "Make my free account" }).click();
   // Back to the page they asked for.
   await expect(page).toHaveURL(/\/teacher\/account$/);
   await page.getByRole("link", { name: "Teacher page", exact: true }).click();
@@ -74,4 +74,19 @@ test("an unknown address says so", async ({ page }) => {
   await config(page);
   await page.goto("/no-such-page");
   await expect(page.getByRole("heading", { name: "There's no page here" })).toBeVisible();
+});
+
+test("the pricing page shows the plans, and the school quote goes by email", async ({ page }) => {
+  await page.route("**/config.json", (r) =>
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ dinoOrigin: "", callbackUrl: "", quoteEmail: "quotes@school.example", leaderboard: true }) }),
+  );
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Pricing" }).click();
+  await expect(page.getByRole("heading", { name: "Pricing", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher plan" })).toBeVisible();
+  await expect(page.getByText("£20")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ask for a quote" })).toHaveAttribute("href", /^mailto:quotes@school\.example\?subject=/);
+  await noA11y(page);
+  await page.getByRole("link", { name: "Sign up free", exact: true }).last().click();
+  await expect(page).toHaveURL(/\/signup$/);
 });

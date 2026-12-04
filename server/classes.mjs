@@ -1,18 +1,19 @@
-// Classes (docs/CLASSES.md): a licensed teacher makes a class and gets its join code. Pupils join
+// Classes (docs/CLASSES.md): a teacher makes a class (as many as their plan allows: PLANS in
+// accounts.mjs) and gets its join code. Pupils join
 // once (signed in with DINO, or as a guest with a name; the place is kept on their device) and every
 // game they play after that is recorded, so the teacher can track each pupil. A class can fix the
 // game settings, or leave pupils to choose.
 //
 // Teacher (Bearer teacher token):
 //   GET    /api/classes                       their classes
-//   POST   /api/classes                       {name, settings|null}            needs a live licence
+//   POST   /api/classes                       {name, settings|null}            within the plan's number of classes
 //   GET    /api/classes/<id>                  the class, its pupils and their totals
-//   POST   /api/classes/<id>                  {name?, settings?, joining?}     needs a live licence
-//   POST   /api/classes/<id>/code             a new join code                  needs a live licence
+//   POST   /api/classes/<id>                  {name?, settings?, joining?}     the class must be within the plan
+//   POST   /api/classes/<id>/code             a new join code                  the class must be within the plan
 //   DELETE /api/classes/<id>                  deletes the class and everything in it
 //   GET    /api/classes/<id>/games             every game every pupil has played, newest first
 //   GET    /api/classes/<id>/pupils/<pid>     one pupil's games
-//   POST   /api/classes/<id>/pupils/<pid>     {name}                           needs a live licence
+//   POST   /api/classes/<id>/pupils/<pid>     {name}                           the class must be within the plan
 //   DELETE /api/classes/<id>/pupils/<pid>     removes the pupil and their games
 // Pupils:
 //   GET    /api/class/<code>                  the class's name, teacher, settings, whether it takes pupils
@@ -24,8 +25,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { cleanNickname, newCode, normaliseCode, parseProgress, parseSettings, percentOf, shortName } from "./leaderboard.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MAX_CLASSES = 60;
-const MAX_PUPILS = 60;
+const MAX_CLASSES = 60; // even with no plan limit (a school licence)
 const MAX_PLAYS = 2000; // games per pupil
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -90,8 +90,6 @@ export function createClasses(db, h, accounts) {
        VALUES (:pupilId, :gameId, :settings, :at, :at, :money, :served, :full, :finished, :sessionCode)`,
     ),
     updatePlay: db.prepare("UPDATE class_plays SET updated_at = :at, money = :money, served = :served, full = :full, finished = :finished WHERE pupil_id = :pupilId AND game_id = :gameId"),
-    owners: db.prepare("SELECT DISTINCT t.* FROM teachers t JOIN classes c ON c.teacher_id = t.id"),
-    removeAllOf: db.prepare("DELETE FROM classes WHERE teacher_id = ?"),
   };
   const nowIso = () => h.now().toISOString();
   const gameView = (g) => ({
@@ -103,15 +101,15 @@ export function createClasses(db, h, accounts) {
     sessionLive: g.sessionLive === null || g.sessionLive === undefined ? null : Boolean(g.sessionLive),
   });
 
-  function teacherView(c, licenceActive) {
+  function teacherView(c, tracking) {
     return {
       id: c.id,
       name: c.name,
       code: c.code,
       settings: c.settings ? JSON.parse(c.settings) : null,
       joining: Boolean(c.joining),
-      /** Pupils can join and their games are recorded. */
-      tracking: licenceActive,
+      /** Within the teacher's plan: pupils can join and their games are recorded. */
+      tracking,
       createdAt: c.created_at,
       pupils: c.pupils,
       lastPlayed: c.last_played ?? null,
@@ -119,7 +117,7 @@ export function createClasses(db, h, accounts) {
   }
 
   function pupilView(c, teacherRow) {
-    const tracking = accounts.licenceOf(teacherRow).active;
+    const tracking = accounts.activeClassIds(teacherRow).has(c.id);
     return {
       code: c.code,
       name: c.name,
@@ -156,7 +154,6 @@ export function createClasses(db, h, accounts) {
     const t = await accounts.requireTeacher(req);
     const c = UUID.test(id) ? q.byId.get(id) : null;
     if (!c || c.teacher_id !== t.row.id) throw Object.assign(new Error("No such class."), { status: 404 });
-    if (!accounts.canView(t.row)) throw Object.assign(new Error("Your licence ended more than 12 months ago, so your classes have gone."), { status: 410 });
     return { t, c };
   }
 
@@ -167,17 +164,23 @@ export function createClasses(db, h, accounts) {
       const t = await accounts.requireTeacher(req);
       const licence = accounts.licenceOf(t.row);
       if (req.method === "GET") {
-        const list = accounts.canView(t.row) ? q.of.all(t.row.id).map((c) => teacherView(c, licence.active)) : [];
-        return send(res, 200, { classes: list, licence });
+        const active = accounts.activeClassIds(t.row);
+        return send(res, 200, { classes: q.of.all(t.row.id).map((c) => teacherView(c, active.has(c.id))), licence });
       }
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
-      accounts.requireLicence(t, "make classes");
+      const n = q.count.get(t.row.id).n;
+      const max = licence.limits.classes;
+      if (max !== null && n >= max) {
+        return send(res, 402, {
+          error: `Your ${licence.plan === "free" ? "free plan" : "plan"} has ${max} class${max === 1 ? "" : "es"}. ${licence.plan === "free" ? "Upgrade to the teacher plan for up to 5 classes" : "Ask about a school licence for more"}, or delete a class you no longer use.`,
+        });
+      }
       const body = await readBody(req);
       const name = cleanClassName(body?.name);
       if (!name) return send(res, 400, { error: "Give the class a name." });
       const parsed = parseClassSettings(body?.settings);
       if (parsed.error) return send(res, 400, { error: parsed.error });
-      if (q.count.get(t.row.id).n >= MAX_CLASSES) return send(res, 409, { error: `You can have up to ${MAX_CLASSES} classes. Delete an old one first.` });
+      if (n >= MAX_CLASSES) return send(res, 409, { error: `You can have up to ${MAX_CLASSES} classes. Delete an old one first.` });
       const c = { id: randomUUID(), teacherId: t.row.id, name, code: freeCode(), settings: parsed.settings ? JSON.stringify(parsed.settings) : null, createdAt: nowIso() };
       q.insert.run(c);
       return send(res, 201, teacherView({ ...q.byId.get(c.id), pupils: 0 }, true));
@@ -191,10 +194,10 @@ export function createClasses(db, h, accounts) {
 
       if (rest === "" && req.method === "GET") {
         const counted = { ...c, pupils: q.pupilCount.get(c.id).n };
-        return send(res, 200, { class: teacherView(counted, licence.active), pupils: q.pupils.all(c.id).map((p) => ({ ...p, dino: Boolean(p.dino) })), licence });
+        return send(res, 200, { class: teacherView(counted, accounts.activeClassIds(t.row).has(c.id)), pupils: q.pupils.all(c.id).map((p) => ({ ...p, dino: Boolean(p.dino) })), licence });
       }
       if (rest === "" && req.method === "POST") {
-        accounts.requireLicence(t, "change classes");
+        accounts.requireActiveClass(t, c.id, "change things");
         const body = await readBody(req);
         const name = body?.name === undefined ? c.name : cleanClassName(body.name);
         if (!name) return send(res, 400, { error: "Give the class a name." });
@@ -213,7 +216,7 @@ export function createClasses(db, h, accounts) {
         return send(res, 204);
       }
       if (rest === "/code" && req.method === "POST") {
-        accounts.requireLicence(t, "change classes");
+        accounts.requireActiveClass(t, c.id, "change the code");
         q.setCode.run(freeCode(), c.id);
         return send(res, 200, teacherView({ ...q.byId.get(c.id), pupils: q.pupilCount.get(c.id).n }, true));
       }
@@ -231,7 +234,7 @@ export function createClasses(db, h, accounts) {
           });
         }
         if (req.method === "POST") {
-          accounts.requireLicence(t, "manage pupils");
+          accounts.requireActiveClass(t, c.id, "rename pupils");
           const body = await readBody(req);
           const name = cleanNickname(body?.name);
           if (!name) return send(res, 400, { error: "Type a name: letters, numbers and spaces." });
@@ -279,7 +282,8 @@ export function createClasses(db, h, accounts) {
         if (!name) return send(res, 400, { error: "Type your name." });
       }
       if (!c.joining) return send(res, 410, { error: "This class isn't taking new pupils. Ask your teacher." });
-      if (q.pupilCount.get(c.id).n >= MAX_PUPILS) return send(res, 409, { error: "This class is full. Ask your teacher." });
+      const full = accounts.licenceOf(owner).limits.pupilsPerClass;
+      if (q.pupilCount.get(c.id).n >= full) return send(res, 409, { error: `This class is full (${full} pupils). Ask your teacher.` });
       const p = { id: randomUUID(), classId: c.id, tokenHash: hash(token), dinoSub: sub, name: uniqueName(c.id, name), joinedAt: nowIso() };
       q.insertPupil.run(p);
       return send(res, 201, { pupilId: p.id, pupilToken: token, name: p.name, class: view });
@@ -331,12 +335,5 @@ export function createClasses(db, h, accounts) {
     return send(res, 404, { error: "Not found." });
   }
 
-  /** Deletes the classes of teachers whose licence ended more than 12 months ago. */
-  function purge() {
-    let n = 0;
-    for (const t of q.owners.all()) if (!accounts.canView(t)) n += q.removeAllOf.run(t.id).changes;
-    return n;
-  }
-
-  return { handle, purge, freeCodeCheck: (code) => Boolean(q.byCode.get(code)) };
+  return { handle, freeCodeCheck: (code) => Boolean(q.byCode.get(code)) };
 }

@@ -135,7 +135,8 @@ export function ClassView({
   };
 
   const link = cls ? `${window.location.origin}/play?join=${cls.code}` : "";
-  const active = Boolean(licence?.active);
+  // A class past the plan's number of classes (after a licence ends) can be seen, not used.
+  const active = Boolean(cls?.tracking);
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -147,7 +148,15 @@ export function ClassView({
             Back to your classes
           </button>
         </div>
-        {licence && !licence.active && <LicenceBanner licence={licence} onAccount={onAccount} />}
+        {licence && cls && !cls.tracking && (
+          <>
+            <p className="notice" role="status">
+              This class is paused: your plan covers {licence.limits.classes === 1 ? "1 class" : `${licence.limits.classes} classes`}, and this isn't one of them. Its
+              pupils and results are still here, but new pupils can't join and games aren't recorded.
+            </p>
+            <LicenceBanner licence={licence} onAccount={onAccount} />
+          </>
+        )}
         {error && (
           <p className="notice" role="alert">
             {error}
@@ -195,7 +204,10 @@ export function ClassView({
 
             {leaderboardOn && <LiveGames teacher={teacher} cls={cls} active={active} startSettings={cls.settings ?? settings} onBoard={onBoard} />}
 
-            <h2>Pupils ({pupils.length})</h2>
+            <h2>
+              Pupils ({pupils.length}
+              {licence ? ` of up to ${licence.limits.pupilsPerClass}` : ""})
+            </h2>
             {pupils.length === 0 ? (
               <p>No pupils yet. Put the code on the board.</p>
             ) : (
@@ -478,7 +490,7 @@ function LiveGames({
           </fieldset>
         </form>
       ) : (
-        <p className="hint">Live games need a free trial or a licence.</p>
+        <p className="hint">This class is paused, so it can't have live games. Upgrade in Your account to use it again.</p>
       )}
       {error && (
         <p className="notice" role="alert">

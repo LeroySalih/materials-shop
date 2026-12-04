@@ -1,7 +1,16 @@
 export function computeLicence(
-  input: { trialEndsAt: string; codeEnd: string | null; subs: { plan: string; status: string; paid_until: string | null; cancel_at: string | null }[]; school: { name: string } | null },
+  input: { codeEnd: string | null; subs: { plan: string; status: string; paid_until: string | null; cancel_at: string | null }[]; school: { name: string } | null },
   nowMs: number,
-): { active: boolean; source: string; until: string; renews: boolean; trialEndsAt: string; school: { name: string } | null; viewUntil: string };
+): {
+  active: boolean;
+  plan: "free" | "teacher" | "school";
+  source: string;
+  until: string | null;
+  renews: boolean;
+  limits: { classes: number | null; pupilsPerClass: number };
+  endedAt: string | null;
+  school: { name: string } | null;
+};
 export function normaliseLicenceCode(raw: unknown): string | null;
 export function normaliseSchoolCode(raw: unknown): string | null;
 export function hashPassword(p: string): Promise<string>;

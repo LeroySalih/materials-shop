@@ -6,12 +6,13 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 
 | Address | Page | Who |
 | --- | --- | --- |
-| `/` | Landing page: what the game is, **Play now**, sign in, free trial for teachers. | Everyone |
+| `/` | Landing page: what the game is, **Play now**, sign in, sign up free, a link to pricing. | Everyone |
 | `/play` | The start screen: pupil sign-in (optional), join a class or class game, choose the game, **Open the shop**. | Pupils, guests |
 | `/game` | The game itself, then the end-of-game summary. Opened directly it starts a practice game; a live class game can't be restarted, so it goes back to `/play`. | Pupils, guests |
 | `/study` | Study the materials. | Everyone |
+| `/pricing` | The plans: pupils free; teachers free for 1 class of 30; teacher plan £20 a year for 5 classes; school licences quoted (*Ask for a quote* emails `QUOTE_EMAIL`). | Everyone |
 | `/signin` | Sign in. Legacy: teacher email and password (and *Sign in with DINO*). UMS: one **Sign in** button for the school account. | Teachers (pupils with DINO/UMS too) |
-| `/signup` | Legacy: make a teacher account, which starts the 30-day free trial. UMS: accounts come from the school, so the page explains that the first teacher sign-in starts the trial, with the Sign in button. | Teachers |
+| `/signup` | Legacy: make a free teacher account. UMS: accounts come from the school, so the page explains that signing in puts a teacher on the free plan, with the Sign in button. | Teachers |
 | `/reset-password?token=…` | Choose a new password from the reset email (legacy only). Old `/?reset=…` links still work. | Teachers |
 | `/teacher` | The teacher page: licence, classes, make a class (with its own game picker), quick class game, account, flagged answers, admin codes, and this device's callback URL. | Signed-in teachers |
 | `/teacher/classes/:id` | One class: join code and link, pupils, every pupil's games, live game in the lesson. | |

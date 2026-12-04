@@ -3,14 +3,19 @@ import { DEFAULT_CONFIG, isAllowedCallbackUrl, parseConfig } from "./config";
 
 describe("parseConfig", () => {
   it("trims values and the origin's trailing slash", () => {
-    expect(parseConfig({ dinoOrigin: " https://dino.example.org/ ", callbackUrl: "https://r.example.org/x", flags: true, leaderboard: true })).toEqual({
+    expect(parseConfig({ dinoOrigin: " https://dino.example.org/ ", callbackUrl: "https://r.example.org/x", quoteEmail: " sales@school.example ", flags: true, leaderboard: true })).toEqual({
       authProvider: "legacy",
       dinoOrigin: "https://dino.example.org",
       dinoClientId: "materials_shop",
       callbackUrl: "https://r.example.org/x",
+      quoteEmail: "sales@school.example",
       flags: true,
       leaderboard: true,
     });
+  });
+
+  it("ignores a quote address that isn't an email address", () => {
+    expect(parseConfig({ quoteEmail: "javascript:alert(1)" }).quoteEmail).toBe("");
   });
 
   it("falls back to defaults for missing or wrong types", () => {

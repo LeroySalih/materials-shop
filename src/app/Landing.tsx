@@ -1,5 +1,5 @@
 // The front page: what the game is, and the way in for pupils (play now, no account) and teachers
-// (sign in, or start a free trial).
+// (sign in, or sign up free), and the plans.
 import type { Auth } from "../auth/useAuth";
 import { CONTENT } from "../content";
 import { Link } from "./router";
@@ -33,7 +33,7 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
             </Link>
           ) : (
             <Link to="/signup" className="btn ghost">
-              Teachers: start a free trial
+              Teachers: sign up free
             </Link>
           )}
         </div>
@@ -55,7 +55,7 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
         <li>
           <h2>For teachers</h2>
           <p>Make classes, follow every pupil's games, and run live class games with a leaderboard on the board.</p>
-          <p className="hint">Free for 30 days, no card needed.</p>
+          <p className="hint">Free for one class of up to 30 pupils, no card needed.</p>
         </li>
         <li>
           <h2>Built on the specification</h2>
@@ -63,7 +63,10 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
           <p className="hint">Every wrong answer explains why, and the study page shows each material's properties.</p>
         </li>
       </ul>
-      <p className="hint price">Pupils always play free. After the trial: £10 a year for a teacher, or £30 a year for a whole school.</p>
+      <p className="hint price">
+        Pupils always play free. Teachers: free for 1 class, £20 a year for up to 5 classes, and school licences by quote.{" "}
+        <Link to="/pricing">See pricing</Link>
+      </p>
     </main>
   );
 }

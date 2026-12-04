@@ -1,0 +1,86 @@
+// The pricing page (/pricing): pupils free; teachers free for one class; the teacher plan; school
+// licences by quote. The limits match PLANS in server/accounts.mjs.
+import { Link } from "./router";
+
+export function Pricing({ quoteEmail, signedIn }: { quoteEmail: string; signedIn: boolean }) {
+  const quote = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence quote")}` : "";
+  return (
+    <main className="wrap pricing">
+      <section className="panel" aria-labelledby="pricing-h">
+        <h1 id="pricing-h">Pricing</h1>
+        <p className="lead">Pupils always play free. Teachers start free, and pay only for more classes.</p>
+      </section>
+      <ul className="plans">
+        <li>
+          <h2>Pupils</h2>
+          <p className="price">Free</p>
+          <ul>
+            <li>Every game mode, topic and difficulty</li>
+            <li>Study the materials</li>
+            <li>No account needed: play as a guest</li>
+            <li>Join a class with its code</li>
+          </ul>
+          <Link to="/play" className="btn ghost">
+            Play now
+          </Link>
+        </li>
+        <li>
+          <h2>Teacher, free</h2>
+          <p className="price">£0</p>
+          <ul>
+            <li>
+              <b>1 class</b> of up to <b>30 pupils</b>
+            </li>
+            <li>Every pupil's games, sales and best day</li>
+            <li>Live class games with a leaderboard</li>
+            <li>No card, no time limit</li>
+          </ul>
+          <Link to={signedIn ? "/teacher" : "/signup"} className="btn ghost">
+            {signedIn ? "Your teacher page" : "Sign up free"}
+          </Link>
+        </li>
+        <li className="featured">
+          <h2>Teacher plan</h2>
+          <p className="price">
+            £20 <small>a year</small>
+          </p>
+          <ul>
+            <li>
+              Up to <b>5 classes</b> of up to <b>30 pupils</b>
+            </li>
+            <li>Everything in the free plan</li>
+            <li>Paid by card through Paddle, with a receipt</li>
+            <li>Renews each year; cancel any time</li>
+          </ul>
+          <Link to={signedIn ? "/teacher/account" : "/signup?next=%2Fteacher%2Faccount"} className="btn">
+            {signedIn ? "Upgrade" : "Get the teacher plan"}
+          </Link>
+        </li>
+        <li>
+          <h2>School licence</h2>
+          <p className="price">Quoted</p>
+          <ul>
+            <li>Every teacher at your school</li>
+            <li>As many classes as you need, up to 30 pupils each</li>
+            <li>One school code for all your teachers</li>
+            <li>Paid by invoice</li>
+          </ul>
+          {quote ? (
+            <a href={quote} className="btn ghost">
+              Ask for a quote
+            </a>
+          ) : (
+            <p className="hint">Ask us for a quote.</p>
+          )}
+        </li>
+      </ul>
+      <section className="panel" aria-labelledby="pricing-faq">
+        <h2 id="pricing-faq">If a plan ends</h2>
+        <p>
+          You go back to the free plan. Nothing is deleted: you can still see every class and every pupil's results. Your first class carries
+          on as normal; the others are paused (no new pupils, games not recorded) until you upgrade again.
+        </p>
+      </section>
+    </main>
+  );
+}

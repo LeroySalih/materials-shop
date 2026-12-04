@@ -4,7 +4,7 @@
 // calls the webhook here for every change to the subscription, and that is what grants the licence.
 //
 //   GET  /api/billing/config                       anyone: whether paying is on, Paddle's client token, prices
-//   POST /api/billing/checkout {plan, schoolName}  a teacher: what Paddle.js needs to open the checkout
+//   POST /api/billing/checkout {plan: "teacher"}    a teacher: what Paddle.js needs to open the checkout (school licences are quoted)
 //   POST /api/billing/portal                       a teacher: a link to Paddle's page to manage or cancel
 //   POST /api/billing/paddle                       Paddle's webhook (signed with PADDLE_WEBHOOK_SECRET)
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -65,7 +65,7 @@ export function createBilling(db, h, accounts, cfg) {
       clientToken: enabled ? cfg.clientToken : "",
       plans: {
         teacher: enabled ? { label: cfg.labels.teacher } : null,
-        school: enabled && cfg.prices.school ? { label: cfg.labels.school } : null,
+        school: null, // quoted: see the pricing page
       },
     };
   }
@@ -124,16 +124,16 @@ export function createBilling(db, h, accounts, cfg) {
       const t = await accounts.requireTeacher(req);
       if (!enabled) return send(res, 503, { error: "Paying online isn't set up yet." });
       const body = await readBody(req);
-      const plan = body?.plan === "school" ? "school" : "teacher";
-      const priceId = cfg.prices[plan];
+      // Only the teacher plan is sold online; school licences are quoted and made by the admin.
+      if (body?.plan === "school") return send(res, 400, { error: "School licences are quoted, not sold online. Ask for a quote on the pricing page." });
+      const plan = "teacher";
+      const priceId = cfg.prices.teacher;
       if (!priceId) return send(res, 400, { error: "That licence isn't on sale." });
-      const schoolName = typeof body?.schoolName === "string" ? body.schoolName.replace(/\s+/g, " ").trim().slice(0, 100) : "";
-      if (plan === "school" && !schoolName) return send(res, 400, { error: "Type your school's name." });
       return send(res, 200, {
         priceId,
         // Under UMS no user data from here goes to Paddle (outside KSA): the payer types it into Paddle themselves.
         email: h.provider === "ums" ? null : (t.row.email ?? null),
-        customData: { teacher_id: t.row.id, plan, ...(plan === "school" ? { school_name: schoolName } : {}) },
+        customData: { teacher_id: t.row.id, plan },
       });
     }
 

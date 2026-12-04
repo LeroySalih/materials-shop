@@ -206,8 +206,8 @@ export function Home({
             </Link>
           ) : (
             <>
-              <b>Teachers:</b> make classes, follow every pupil's games and run live class games. Free for 30 days.{" "}
-              <Link to="/signup">Start a free trial</Link> or <Link to="/signin">sign in</Link>
+              <b>Teachers:</b> make classes, follow every pupil's games and run live class games. Free for one class.{" "}
+              <Link to="/signup">Sign up free</Link> or <Link to="/signin">sign in</Link>
             </>
           )}
         </p>

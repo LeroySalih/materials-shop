@@ -1,5 +1,4 @@
-// Teachers sign in with an email and password (or DINO, for Leroy's school), make an account with
-// a 30-day free trial, or reset a forgotten password by email. With AUTH_PROVIDER=ums all of that is
+// Teachers sign in with an email and password (or DINO, for Leroy's school), make a free account, or reset a forgotten password by email. With AUTH_PROVIDER=ums all of that is
 // replaced by the school account: one Sign in button; Keycloak's page has "Forgot password?".
 import { useEffect, useId, useRef, useState } from "react";
 import type { Auth } from "../auth/useAuth";
@@ -60,7 +59,7 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
     <main className="wrap">
       <section className="panel" aria-labelledby="ums-signin-h">
         <h1 id="ums-signin-h" ref={heading} tabIndex={-1}>
-          {signUp ? "Try it free for 30 days" : "Sign in"}
+          {signUp ? "Sign up free" : "Sign in"}
         </h1>
         {auth.groupChoice ? (
           <GroupPicker auth={auth} groups={auth.groupChoice} />
@@ -69,8 +68,8 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
         ) : signUp ? (
           <>
             <p>
-              Teacher accounts come from your school account, so there's nothing to fill in here. Sign in with it: your first sign-in as a
-              teacher starts a <b>30-day free trial</b>. Make classes, follow every pupil's games and run live class games.
+              Teacher accounts come from your school account, so there's nothing to fill in here. Sign in with it to start on the{" "}
+              <b>free plan</b>: one class of up to 30 pupils, with every pupil's games and live class games. <Link to="/pricing">More classes</Link>
             </p>
             <p className="hint">Not got a school account yet? Ask your school's admin to add you as a teacher. Pupils always play free.</p>
           </>
@@ -102,7 +101,7 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
             </>
           ) : (
             <>
-              New teacher? <Link to="/signup">Start a free trial</Link>
+              New teacher? <Link to="/signup">Sign up free</Link>
             </>
           )}
         </p>
@@ -152,7 +151,7 @@ function EmailSignIn({ auth, teacher, initial, notTeacher }: { auth: Auth; teach
     }
   };
 
-  const title = { signin: "Teacher sign-in", signup: "Try it free for 30 days", forgot: "Reset your password" }[mode];
+  const title = { signin: "Teacher sign-in", signup: "Sign up free", forgot: "Reset your password" }[mode];
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
@@ -162,8 +161,8 @@ function EmailSignIn({ auth, teacher, initial, notTeacher }: { auth: Auth; teach
         {notTeacher && <NotTeacher auth={auth} />}
         {mode === "signup" ? (
           <p className="hint">
-            Make classes, follow every pupil's games and run live class leaderboards. Free for 30 days, no card needed. Pupils always
-            play free.
+            Free for one class of up to 30 pupils, with every pupil's games and live class leaderboards. No card needed. Pupils always
+            play free. <Link to="/pricing">See the plans</Link>
           </p>
         ) : mode === "signin" ? (
           <p className="hint">
@@ -201,7 +200,7 @@ function EmailSignIn({ auth, teacher, initial, notTeacher }: { auth: Auth; teach
           )}
           <div className="row">
             <button type="submit" className="btn" disabled={busy}>
-              {busy ? "Please wait…" : mode === "signup" ? "Start my free trial" : mode === "signin" ? "Sign in" : "Email me a reset link"}
+              {busy ? "Please wait…" : mode === "signup" ? "Make my free account" : mode === "signin" ? "Sign in" : "Email me a reset link"}
             </button>
           </div>
         </form>
@@ -223,7 +222,7 @@ function EmailSignIn({ auth, teacher, initial, notTeacher }: { auth: Auth; teach
           )}
           {mode !== "signup" && (
             <button type="button" className="linkbtn" onClick={() => go("signup")}>
-              New teacher? Start a free trial
+              New teacher? Sign up free
             </button>
           )}
           {mode === "signin" && (

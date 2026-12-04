@@ -118,7 +118,7 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
     return json(r, { error: "no" }, 404);
   });
 
-  const licence = { active: true, source: "trial", until: "2027-01-02T09:00:00.000Z", renews: false, trialEndsAt: "2027-01-02T09:00:00.000Z", viewUntil: "2028-01-02T09:00:00.000Z", school: null };
+  const licence = { active: false, plan: "free", source: "free", until: null, renews: false, limits: { classes: 1, pupilsPerClass: 30 }, endedAt: null, school: null };
   await page.route("**/api/teacher/me", (r) => json(r, { id: "t", name: "Leroy Salih", email: null, via: "dino", admin: false, createdAt: "2026-12-03T09:00:00.000Z", licence, school: null }));
   await page.route("**/api/classes", (r) => json(r, { classes: [], licence }));
 
@@ -126,7 +126,7 @@ test("a teacher starts a class game and shows the leaderboard", async ({ page })
   await page.getByRole("button", { name: "Sign in with DINO" }).click();
   await page.getByText("Against the clock").click();
   await page.getByRole("link", { name: "Teacher page", exact: true }).click();
-  await expect(page.getByText(/Free trial: \d+ days? left/)).toBeVisible();
+  await expect(page.getByText(/Free plan: 1 class/)).toBeVisible();
   await page.getByRole("button", { name: "Quick class game (no class needed)" }).click();
   await expect(page.getByText("A day in the shop")).toHaveCount(0);
   await expect(page.getByText(/Everyone plays: Against the clock, 5 minutes/)).toBeVisible();

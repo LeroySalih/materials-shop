@@ -143,7 +143,7 @@ not matched by id: email matches (check them), *AMBIGUOUS* (several UMS people s
 the email matches (`dino_sub` = person id, `ums_mapped_at`), in one transaction. Take a backup first
 (`./scripts/deploy.sh` does, or `docker compose exec api node backup.mjs`).
 
-A teacher not matched gets a new teacher row (and a new free trial) the first time they sign in
+A teacher not matched gets a new teacher row (on the free plan) the first time they sign in
 with UMS; their old classes stay on the old row.
 
 ## Data residency

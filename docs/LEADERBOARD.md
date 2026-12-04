@@ -6,8 +6,8 @@ best game, live, ready to put on the classroom screen.
 
 ## For the teacher
 
-1. Sign in as a teacher (DINO, or an email account: see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md); a
-   free trial or a licence is needed to start one). On the start screen, set up the game you want
+1. Sign in as a teacher (DINO, or an email account: see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md);
+   every plan can start one, and a live game for a class needs a class the plan covers). On the start screen, set up the game you want
    (mode, minutes, topics, difficulty) as if you were going to play it.
 2. On the **teacher page**, press **Class leaderboard**, give the game a name if you like (pupils
    see it, for example "10D materials") and choose how pupils start:
@@ -65,7 +65,7 @@ No full names, emails or answers. Everything is deleted 30 days after the class 
 
 - Starting a class game, the board and its buttons need a teacher: an email account's token, or a
   DINO teacher or admin token checked with DINO's `/oauth/userinfo`. Starting or reopening one
-  needs a live licence; after a licence ends the teacher can still see their boards. The board is
+  for a class needs a class the teacher's plan covers; the teacher can always see their boards. The board is
   only for the teacher who started it.
 - Joining gives the pupil a random player token; only that token can report that player's games.
 - The server checks every report against the game's rules: £50 a full sale, £25 a smaller one,

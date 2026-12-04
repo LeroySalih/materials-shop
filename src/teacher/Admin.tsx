@@ -1,7 +1,7 @@
-// The admin's page (Leroy): make licence codes to give to teachers, revoke them, and see every
-// teacher and their licence.
+// The admin's page (Leroy): make licence codes to give to teachers, revoke them, make the school
+// licences schools buy by quote, and see every teacher and their licence.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { adminCodes, adminTeachers, describeLicence, fmtDate, makeCodes, revokeCode, type AdminCode, type AdminTeacher } from "./api";
+import { adminCodes, adminSchools, adminTeachers, describeLicence, fmtDate, makeCodes, makeSchool, renewSchool, revokeCode, type AdminCode, type AdminSchool, type AdminTeacher } from "./api";
 import type { Teacher } from "./useTeacher";
 
 export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => void }) {
@@ -15,7 +15,7 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
   const [made, setMade] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "teachers">("codes");
+  const [tab, setTab] = useState<"codes" | "schools" | "teachers">("codes");
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
 
@@ -64,6 +64,9 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
           <button type="button" role="tab" className="tab" aria-selected={tab === "codes"} onClick={() => setTab("codes")}>
             Codes
           </button>
+          <button type="button" role="tab" className="tab" aria-selected={tab === "schools"} onClick={() => setTab("schools")}>
+            School licences
+          </button>
           <button type="button" role="tab" className="tab" aria-selected={tab === "teachers"} onClick={() => setTab("teachers")}>
             Teachers{teachers ? ` (${teachers.length})` : ""}
           </button>
@@ -73,6 +76,8 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
             {error}
           </p>
         )}
+
+        {tab === "schools" && <SchoolLicences teacher={teacher} />}
 
         {tab === "codes" && (
           <>
@@ -84,7 +89,7 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
             >
               <fieldset>
                 <legend>Make codes</legend>
-                <p className="hint">A teacher enters a code in Your account. It gives them a licence for the number of days you choose, added after any trial or earlier code.</p>
+                <p className="hint">A teacher enters a code in Your account. It gives them a licence for the number of days you choose, added after any earlier code: the teacher plan, up to 5 classes.</p>
                 <div className="formgrid">
                   <label className="field">
                     How many codes
@@ -206,5 +211,114 @@ export function Admin({ teacher, onBack }: { teacher: Teacher; onBack: () => voi
         )}
       </section>
     </main>
+  );
+}
+
+/** School licences, sold by quote: the admin makes one when the school has paid, and gives its code. */
+function SchoolLicences({ teacher }: { teacher: Teacher }) {
+  const [schools, setSchools] = useState<AdminSchool[] | null>(null);
+  const [name, setName] = useState("");
+  const [until, setUntil] = useState(() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [made, setMade] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setSchools((await adminSchools(await teacher.token())).schools);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load.");
+    }
+  }, [teacher.token]);
+  useEffect(() => void load(), [load]);
+
+  const act = async (fn: (token: string) => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn(await teacher.token());
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(async (t) => {
+            setMade((await makeSchool(t, name, until)).code);
+            setName("");
+          });
+        }}
+      >
+        <fieldset>
+          <legend>Make a school licence</legend>
+          <p className="hint">
+            For a school that has agreed a quote and paid. Every teacher who enters its school code (in Your account) gets as many classes as
+            they need, up to 30 pupils in each, until the end date.
+          </p>
+          <label className="field">
+            School name
+            <input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} required />
+          </label>
+          <label className="field">
+            Licence ends on
+            <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} required />
+          </label>
+          <button type="submit" className="btn" disabled={busy || !name.trim() || !until}>
+            {busy ? "Making it…" : "Make the school licence"}
+          </button>
+        </fieldset>
+      </form>
+      {made && (
+        <p className="sent" role="status">
+          School code to send to the school: <b className="code">{made}</b>
+        </p>
+      )}
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+      {schools === null ? (
+        <p role="status">Loading…</p>
+      ) : schools.length === 0 ? (
+        <p>No school licences yet.</p>
+      ) : (
+        <ul className="sessions">
+          {schools.map((sc) => (
+            <li key={sc.id}>
+              <span>
+                <b>{sc.name}</b> <span className="code">{sc.code}</span>
+                <br />
+                <small>
+                  {Date.parse(sc.until) > Date.now() ? "until" : "ended"} {fmtDate(sc.until)} · {sc.teachers} teacher{sc.teachers === 1 ? "" : "s"}
+                </small>
+              </span>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={busy}
+                onClick={() => {
+                  const next = window.prompt(`New end date for ${sc.name} (YYYY-MM-DD)`, until);
+                  if (next) void act((t) => renewSchool(t, sc.id, next));
+                }}
+              >
+                Change end date<span className="visually-hidden"> for {sc.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
