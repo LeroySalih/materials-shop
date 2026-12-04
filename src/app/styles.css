@@ -250,8 +250,10 @@ th[aria-sort="ascending"] .sortbtn, th[aria-sort="descending"] .sortbtn { color:
 .accountmenu > button:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
 .accountmenu ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; list-style: none; margin: 0; padding: 6px; min-width: 250px; background: var(--card); border: 2px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.15); }
 .accountmenu ul[hidden] { display: none; }
-.accountmenu li a { display: flex; width: 100%; border-radius: 8px; }
-.accountmenu li a:hover { background: var(--bg); text-decoration: none; }
+.accountmenu li a, .accountmenu li button { display: flex; width: 100%; border-radius: 8px; }
+.accountmenu li button { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 6px 12px; min-height: 40px; align-items: center; cursor: pointer; text-align: left; }
+.accountmenu li button:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.accountmenu li a:hover, .accountmenu li button:hover { background: var(--bg); text-decoration: none; }
 a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .landing .hero { text-align: center; padding: 20px 16px; }
 .landing .hero h1 { font-size: 34px; }

@@ -44,12 +44,22 @@ test("someone in several groups picks one, then can switch", async ({ page }) =>
   await noA11y(page);
 });
 
+test("the top bar's Sign In goes straight to the server's sign-in", async ({ page }) => {
+  await ums(page, { state: "signed_out" });
+  await page.route("**/api/auth/login**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Keycloak</title><h1>Sign in to your school account</h1>" }));
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: "Sign In / Up" }).click();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("button", { name: "Sign In", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign in to your school account" })).toBeVisible();
+  const url = new URL(page.url());
+  expect(url.pathname).toBe("/api/auth/login");
+  expect(url.searchParams.get("return")).toBe("/pricing");
+});
+
 test("Sign in goes to the server's sign-in, and there is no email or password form", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/login**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Keycloak</title><h1>Sign in to your school account</h1>" }));
-  await page.goto("/");
-  await page.getByRole("button", { name: "Sign In / Up" }).click();
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Sign In", exact: true }).click();
+  await page.goto("/signin");
   await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Password")).toHaveCount(0);
   await expect(page.getByText(/Forgot password\?/)).toBeVisible();

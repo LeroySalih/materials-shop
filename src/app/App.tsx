@@ -174,7 +174,7 @@ export function App() {
 
   const withBar = (page: ReactNode) => (
     <>
-      <SiteHeader path={path} teacherName={teacherName} signedIn={Boolean(auth.user)} />
+      <SiteHeader path={path} teacherName={teacherName} signedIn={Boolean(auth.user)} onSignIn={auth.provider === "ums" ? auth.signIn : undefined} />
       {page}
       <SiteFooter />
     </>

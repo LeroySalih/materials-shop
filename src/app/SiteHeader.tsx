@@ -13,7 +13,7 @@ const ACCOUNT_LINKS = [
 ];
 
 /** A disclosure button with a list of links: Escape, a click outside or picking a link closes it. */
-function AccountMenu({ path }: { path: string }) {
+function AccountMenu({ path, onSignIn }: { path: string; onSignIn?: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -44,9 +44,21 @@ function AccountMenu({ path }: { path: string }) {
       <ul id={`${id}-menu`} hidden={!open}>
         {ACCOUNT_LINKS.map((l) => (
           <li key={l.to}>
-            <Link to={l.to} aria-current={path === l.to ? "page" : undefined} onClick={() => setOpen(false)}>
-              {l.label}
-            </Link>
+            {onSignIn && l.to === "/signin" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onSignIn();
+                }}
+              >
+                {l.label}
+              </button>
+            ) : (
+              <Link to={l.to} aria-current={path === l.to ? "page" : undefined} onClick={() => setOpen(false)}>
+                {l.label}
+              </Link>
+            )}
           </li>
         ))}
       </ul>
@@ -54,7 +66,18 @@ function AccountMenu({ path }: { path: string }) {
   );
 }
 
-export function SiteHeader({ path, teacherName, signedIn }: { path: string; teacherName: string | null; signedIn: boolean }) {
+/** `onSignIn`, when given (school accounts), makes Sign In go straight to the sign-in service instead of the /signin page. */
+export function SiteHeader({
+  path,
+  teacherName,
+  signedIn,
+  onSignIn,
+}: {
+  path: string;
+  teacherName: string | null;
+  signedIn: boolean;
+  onSignIn?: () => void;
+}) {
   const here = (to: string) => (path === to || (to !== "/" && path.startsWith(`${to}/`)) ? "page" : undefined);
   return (
     <header className="sitebar">
@@ -77,7 +100,7 @@ export function SiteHeader({ path, teacherName, signedIn }: { path: string; teac
             Sign up free
           </Link>
         ) : (
-          <AccountMenu path={path} />
+          <AccountMenu path={path} onSignIn={onSignIn} />
         )}
       </nav>
     </header>
