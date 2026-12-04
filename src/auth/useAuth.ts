@@ -30,6 +30,8 @@ export interface Auth {
   startupToken: string | null;
   error: string | null;
   signIn: () => void;
+  /** UMS only: Keycloak's registration page for a new teacher, then back to `next` (a page of this site). */
+  signUpTeacher: (next: string) => void;
   /** True from pressing Sign in until the browser leaves for the sign-in page (or it fails). */
   signingIn: boolean;
   signOut: () => void;
@@ -147,6 +149,16 @@ export function useAuth(): Auth {
     });
   }, [config, ums]);
 
+  const signUpTeacher = useCallback(
+    (next: string) => {
+      if (!ums) return;
+      setError(null);
+      setSigningIn(true);
+      startUmsSignIn({ signup: "teacher", back: next });
+    },
+    [ums],
+  );
+
   const doSignOut = useCallback(() => {
     setUser(null);
     if (ums) {
@@ -190,6 +202,7 @@ export function useAuth(): Auth {
     startupToken,
     error,
     signIn,
+    signUpTeacher,
     signingIn,
     signOut: doSignOut,
     callbackToken,

@@ -157,7 +157,7 @@ export function PlanActions({
   const cls = primary ? "btn" : "btn ghost";
   if (!teacher?.me) {
     return (
-      <Link to={umsBilling ? "/signin?next=%2Fpricing" : "/signup?next=%2Fteacher%2Faccount"} className={cls}>
+      <Link to={umsBilling ? `/signup?next=${encodeURIComponent(plan === "school" ? "/pricing/school-licence" : "/pricing/teacher-paid")}` : "/signup?next=%2Fteacher%2Faccount"} className={cls}>
         {plan === "school" ? "Try the School Licence free" : "Try Teacher Paid free"}
       </Link>
     );

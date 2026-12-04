@@ -48,6 +48,9 @@ export function signInErrorMessage(code: string | null): string | null {
       app_not_registered: "Materials Shop isn't switched on in the school sign-in service yet. Ask the site's admin.",
       refused: "The school sign-in service didn't accept this sign-in. Ask the site's admin.",
       context: "Your school account can't use Materials Shop at the moment. Ask your teacher.",
+      signup_unavailable: "Your account was made, but teacher accounts can't be set up here yet. Please try again later, or ask the site's admin.",
+      signup_failed: "Your account was made, but setting it up as a teacher account didn't work. Sign in to try again.",
+      email_not_verified: "Please confirm your email address first: open the link in the email we sent you, then sign in.",
       unreachable: "Couldn't reach the school sign-in service. Try again when you're online.",
     }[code] ?? "Sign-in didn't work. Please try again."
   );
@@ -74,9 +77,10 @@ export const fetchSession = (f?: typeof fetch) => call<UmsSession>("/api/auth/se
 export const chooseGroup = (groupId: string, f?: typeof fetch) => call<UmsSession>("/api/auth/group", { method: "POST", body: JSON.stringify({ group_id: groupId }) }, f);
 
 /** Sends the browser to the school sign-in page (via this site's server). */
-export function startUmsSignIn(): void {
-  const back = window.location.pathname + window.location.search;
-  window.location.assign(`/api/auth/login?return=${encodeURIComponent(back)}`);
+export function startUmsSignIn({ signup, back }: { signup?: "teacher"; back?: string } = {}): void {
+  const p = new URLSearchParams({ return: back ?? window.location.pathname + window.location.search });
+  if (signup) p.set("signup", signup);
+  window.location.assign(`/api/auth/login?${p}`);
 }
 
 /** Ends the Keycloak session and this site's, then sends the browser to Keycloak to clear its cookie. */

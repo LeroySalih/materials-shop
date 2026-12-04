@@ -5,6 +5,8 @@
 // it sends as a Bearer token to the rest of the API. See docs/UMS-LOGIN.md.
 //
 //   GET  /api/auth/login              starts sign-in: redirects to Keycloak
+//        ?signup=teacher              …at its registration page (prompt=create); the callback then
+//                                     asks UMS to set the new teacher up (POST /v1/signup/teacher)
 //   GET  /api/auth/callback           Keycloak returns here (the redirect URI to register)
 //   GET  /api/auth/session            {state: "signed_out" | "no_group" | "pick_group" | "signed_in", …};
 //                                     renews the context token when it is near its end
@@ -16,6 +18,10 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } f
 import { TokenError, verifyContextToken } from "./ums.mjs";
 
 const COOKIE = "ms_session";
+/** The accounts someone can make here (docs/UMS-LOGIN.md, "Creating an account"). */
+const SIGNUP_KINDS = new Set(["teacher"]);
+/** A group from /v1/me/groups in which the person is a teacher. */
+const isTeacherGroup = (g) => Array.isArray(g?.caps) && g.caps.some((c) => c?.r === "teacher");
 const LOGIN_MINUTES = 10;
 /** Renew the context token when it has less than this left. */
 export const RENEW_EARLY_MS = 2 * 60_000;
@@ -70,7 +76,7 @@ export function sealer(secret) {
  */
 export function createOidc(db, h, cfg) {
   const q = {
-    insertLogin: db.prepare("INSERT INTO ums_logins (state_hash, verifier, return_to, created_at) VALUES (?, ?, ?, ?)"),
+    insertLogin: db.prepare("INSERT INTO ums_logins (state_hash, verifier, return_to, created_at, signup) VALUES (?, ?, ?, ?, ?)"),
     login: db.prepare("SELECT * FROM ums_logins WHERE state_hash = ?"),
     dropLogin: db.prepare("DELETE FROM ums_logins WHERE state_hash = ?"),
     oldLogins: db.prepare("DELETE FROM ums_logins WHERE created_at < ?"),
@@ -278,6 +284,20 @@ export function createOidc(db, h, cfg) {
     cookie(res, null);
   }
 
+  /**
+   * The person's groups from UMS, well-formed entries only. Signing up, an account UMS doesn't
+   * know yet ("no_account") is expected: it is the account about to be made, so it is no groups.
+   */
+  async function umsGroups(accessToken, signup) {
+    try {
+      const g = await ums("/v1/me/groups", accessToken);
+      return (Array.isArray(g.groups) ? g.groups : []).filter((x) => typeof x?.group_id === "string");
+    } catch (e) {
+      if (signup && e.umsError === "no_account") return [];
+      throw e;
+    }
+  }
+
   async function handle(req, res, path) {
     const { send } = h;
     const url = new URL(req.url ?? "/", "http://x");
@@ -290,7 +310,8 @@ export function createOidc(db, h, cfg) {
       const verifier = b64url(randomBytes(48));
       const back = url.searchParams.get("return") ?? "/";
       const returnTo = /^\/(?!\/)[\w\-./?=&%]*$/.test(back) ? back : "/";
-      q.insertLogin.run(sha256(state), box.seal(verifier), returnTo, nowIso());
+      const signup = SIGNUP_KINDS.has(url.searchParams.get("signup") ?? "") ? url.searchParams.get("signup") : null;
+      q.insertLogin.run(sha256(state), box.seal(verifier), returnTo, nowIso(), signup);
       const auth = new URLSearchParams({
         response_type: "code",
         client_id: cfg.clientId,
@@ -300,6 +321,9 @@ export function createOidc(db, h, cfg) {
         code_challenge: b64url(createHash("sha256").update(verifier).digest()),
         code_challenge_method: "S256",
       });
+      // OIDC "Initiating User Registration": Keycloak opens its registration page instead of sign-in
+      // (it has a "Back to login" link for someone who already has an account).
+      if (signup) auth.set("prompt", "create");
       return redirect(res, `${d.authorization_endpoint}?${auth}`);
     }
 
@@ -318,11 +342,23 @@ export function createOidc(db, h, cfg) {
         return redirect(res, "/?signin_error=failed");
       }
       let groups;
+      let newGroup = null;
       try {
-        const g = await ums("/v1/me/groups", t.access_token);
-        groups = (Array.isArray(g.groups) ? g.groups : [])
-          .filter((x) => typeof x?.group_id === "string")
-          .map((x) => ({ group_id: x.group_id, name: String(x.name ?? ""), schools: (Array.isArray(x.schools) ? x.schools : []).map((s) => String(s?.name ?? "")).filter(Boolean) }));
+        let raw = await umsGroups(t.access_token, login.signup);
+        if (login.signup === "teacher" && !raw.some(isTeacherGroup)) {
+          // A new teacher (or someone with an account but no teacher group): UMS makes their own
+          // solo teacher group on the free plan, with them as its teacher and owner.
+          try {
+            const made = await ums("/v1/signup/teacher", t.access_token, { method: "POST", body: JSON.stringify({ app: "material-shop" }) });
+            newGroup = typeof made?.group_id === "string" ? made.group_id : null;
+          } catch (e) {
+            console.error(`[auth] UMS refused /v1/signup/teacher: ${e.umsStatus ?? "no reply"} ${e.umsError ?? e.message}`);
+            const why = { email_not_verified: "email_not_verified", account_not_active: "account_not_active", unknown_client: "app_not_registered" }[e.umsError];
+            return redirect(res, `/signup?signin_error=${why ?? (e.umsStatus === 404 ? "signup_unavailable" : "signup_failed")}`);
+          }
+          raw = await umsGroups(t.access_token, null);
+        }
+        groups = raw.map((x) => ({ group_id: x.group_id, name: String(x.name ?? ""), schools: (Array.isArray(x.schools) ? x.schools : []).map((s) => String(s?.name ?? "")).filter(Boolean) }));
       } catch (e) {
         // UMS's error code ("unknown_client", "no_account", "account_not_active" …) says which step failed. No personal data.
         console.error(`[auth] UMS refused /v1/me/groups: ${e.umsStatus ?? "no reply"} ${e.umsError ?? e.message}`);
@@ -342,9 +378,11 @@ export function createOidc(db, h, cfg) {
       storeTokens(idHash, t);
       cookie(res, raw);
       const s = q.get.get(idHash);
-      if (groups.length === 1) {
+      // A new teacher goes straight into the group just made for them, even if they have others.
+      const only = newGroup && groups.some((g) => g.group_id === newGroup) ? newGroup : groups.length === 1 ? groups[0].group_id : null;
+      if (only) {
         try {
-          await issueContext({ ...s }, groups[0].group_id);
+          await issueContext({ ...s }, only);
         } catch (e) {
           console.error(`[auth] UMS refused /v1/context: ${e.code ?? e.message}`);
           return redirect(res, "/?signin_error=context");
