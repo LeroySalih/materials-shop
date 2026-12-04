@@ -17,9 +17,6 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
       )}
       <section className="panel hero" aria-labelledby="landing-h">
         <h1 id="landing-h">The Materials Shop</h1>
-        <p className="lead">
-          You run the shop. Customers describe a job. Pick the right material, then say <i>why</i>.
-        </p>
         <div className="scene">
           <Scene customer={null} mood="neutral" entering={false} />
         </div>

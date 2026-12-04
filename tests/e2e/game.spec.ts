@@ -70,6 +70,8 @@ test("Study the materials opens the materials wiki", async ({ page }) => {
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(page.getByText(/Teachers:/)).toHaveCount(0);
   await expect(page.getByText(/You run the shop/)).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByText(/You run the shop/)).toHaveCount(0);
 });
 
 test("settings are remembered on this device", async ({ page }) => {
