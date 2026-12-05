@@ -188,13 +188,12 @@ test("Your profile never blanks the page on data it doesn't expect", async ({ pa
   await page.route("**/api/auth/profile", (r) => json(r, PROFILE));
   const odd = {
     ...DATA,
-    teacher: { name: "Noor Haddad", email: null, createdAt: "2026-12-01T00:00:00Z", trialEndsAt: "2026-12-08T00:00:00Z", lastSeenAt: null, school: null, pendingSchoolName: null,
-      plan: { plan_code: "free", plan_name: "Free" }, planCheckedAt: null, linkedToSchoolAccountAt: null, codes: [], classes: [], games: [] },
+    teacher: { games: [{ code: "K7QM2X", title: "", createdAt: "2026-12-02T08:00:00Z", live: true, className: null, players: 3 }] },
     classes: [{ ...DATA.classes[0], games: [{ ...DATA.classes[0]!.games[0]!, settings: { mode: "day", minutes: 5, categories: [], difficulty: "unknown", pastPapersOnly: false } }] }],
   };
   await page.route("**/api/me/data", (r) => json(r, odd));
   await page.goto("/profile");
-  await expect(page.getByRole("heading", { name: "Your teacher account" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "As a teacher" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
 });
 
@@ -278,49 +277,33 @@ test("a teacher who isn't the school's admin is told to ask them", async ({ page
   await expect(page).toHaveURL(/\/pricing\/school-licence$/);
 });
 
-// UMS owns sign-up, joining and class rosters (docs/CLASSES.md, "With school accounts").
+// UMS owns accounts, joining and class rosters: this site only signs in (docs/CLASSES.md).
 const page404 = (title: string) => ({ status: 200, contentType: "text/html", body: `<title>${title}</title><h1>${title}</h1>` });
 
-test("a guest's start screen offers Join your class and the pupil card; Join your class goes to UMS's join page", async ({ page }) => {
+test("a guest's start screen offers Sign in and the pupil card, and no join step", async ({ page }) => {
   await ums(page, { state: "signed_out" });
-  await page.route("**/api/auth/join**", (r) => r.fulfill(page404("Join a class")));
   await page.route("**/api/auth/login**", (r) => r.fulfill(page404("Pupil card")));
   await page.goto("/play");
-  await expect(page.getByRole("group", { name: "Join your class" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Your class" })).toBeVisible();
   await expect(page.getByText("Playing a game in class?")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Join/ })).toHaveCount(0);
   await noA11y(page);
   await page.getByRole("button", { name: "Sign in with a pupil card" }).click();
   await expect(page.getByRole("heading", { name: "Pupil card" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("pin")).toBe("1");
-  await page.goto("/play");
-  await page.getByRole("link", { name: "Join your class", exact: true }).click();
-  await expect(page).toHaveURL(/\/join$/);
-  await expect(page.getByRole("heading", { name: "Join your class" })).toBeVisible();
-  await noA11y(page);
-  await page.getByLabel("Join code").fill("jn5-abc");
-  await expect(page.getByLabel("Join code")).toHaveValue("JN5ABC");
-  await page.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Join a class" })).toBeVisible();
-  const to = new URL(page.url());
-  expect(to.pathname).toBe("/api/auth/join");
-  expect(to.searchParams.get("code")).toBe("JN5ABC");
-  expect(to.searchParams.get("return")).toBe("/play");
-
-  await page.goto("/signin");
-  await page.getByRole("link", { name: "Join your class" }).click();
-  await expect(page).toHaveURL(/\/join$/);
-  await page.goto("/join?code=xy7q2p");
-  await expect(page.getByLabel("Join code")).toHaveValue("XY7Q2P");
 });
 
-test("there is no teacher sign-up: /signup says to ask the school to join, and offers a quick game", async ({ page }) => {
+test("no page offers sign-up or joining a class", async ({ page }) => {
   await ums(page, { state: "signed_out" });
-  await page.goto("/signup");
-  await expect(page.getByRole("heading", { name: "Ask your school to join", level: 1 })).toBeVisible();
-  await expect(page.getByText(/Teacher accounts come from your school/)).toBeVisible();
-  await expect(page.getByLabel("Password")).toHaveCount(0);
+  for (const path of ["/", "/signin", "/signup", "/join"]) {
+    await page.goto(path);
+    await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
+    await expect(page.getByText(/Join your class|Ask your school to join|How teachers get one|Create .*account/)).toHaveCount(0);
+    await expect(page.getByLabel(/Join code|Password/)).toHaveCount(0);
+  }
+  await page.goto("/signin");
+  await expect(page.getByText("Teachers get an account from their school.")).toBeVisible();
   await noA11y(page);
-  await expect(page.getByRole("link", { name: "Host a quick class game" })).toHaveCount(0); // teachers host from their teacher page
 });
 
 test("a signed-in pupil types a game code on the front page and joins the game; they're never offered hosting", async ({ page }) => {
@@ -349,17 +332,16 @@ test("a signed-in pupil types a game code on the front page and joins the game; 
 
 test("a signed-in pupil UMS has let in finds their class without a code", async ({ page }) => {
   await ums(page, { ...signedIn("g-school"), user: { ...signedIn("g-school").user, sub: "sam-w", name: "Sam Taylor", caps: [{ r: "pupil", school: "s1", classes: ["uc-1"] }] } });
-  const cls = { code: "K7QM2X", name: "7A Materials", teacher: "Noor H.", settings: null, open: true, tracking: true };
-  await page.route("**/api/my-classes", (r) => json(r, { classes: [cls] }));
-  let joinedWith = "";
-  await page.route("**/api/class/K7QM2X/join", (r) => {
-    joinedWith = r.request().headers().authorization ?? "";
-    return json(r, { pupilId: "11111111-1111-4111-8111-111111111111", pupilToken: "pt", name: "Sam T.", class: cls });
+  const cls = { id: "uc-1", name: "7A Materials", settings: null, tracking: true };
+  let auth = "";
+  await page.route("**/api/my-classes", (r) => {
+    auth = r.request().headers().authorization ?? "";
+    return json(r, { classes: [cls] });
   });
-  await page.route("**/api/class/K7QM2X/pupils/**", (r) => json(r, { name: "Sam T.", class: cls, liveGame: null, homework: [] }));
+  await page.route("**/api/my-classes/uc-1", (r) => json(r, { name: "Sam T.", class: cls, liveGame: null, homework: [] }));
   await page.goto("/play");
   await expect(page.getByText("Your class: 7A Materials")).toBeVisible();
-  expect(joinedWith).toBe("Bearer ctx-token");
+  expect(auth).toBe("Bearer ctx-token");
   await noA11y(page);
 });
 
@@ -401,7 +383,6 @@ test("a teacher's class in UMS: join code, link and QR code, letting pupils in, 
   await expect(page.getByRole("heading", { name: "Waiting to join", exact: true })).toBeVisible();
   expect(letIn).toBe(`/api/classes/${id}/waiting/sam-w/let-in`);
   await expect(page.getByRole("rowheader", { name: /Sam T\./ })).toBeVisible();
-  await expect(page.getByText("In the class in your school account")).toBeVisible();
 
   await page.getByText("PIN cards for younger pupils").click();
   await page.getByLabel("Pupils for PIN cards, one on each line").fill("Sara A");

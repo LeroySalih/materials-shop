@@ -32,8 +32,8 @@ Players can flag an answer they think is wrong, with a reason from a list
 | `src/app/` | The React app: pages and router (`router.tsx`, [docs/PAGES.md](docs/PAGES.md)), shop scene, settings storage and the progress file, runtime config. |
 | `src/auth/` | Sign-in in the browser with the school account (`ums.ts`; the server side is `server/oidc.mjs` and `server/ums.mjs`). |
 | `src/results/` | Class games and quick games, a pupil's class, flags. |
-| `server/` | The game's API and its SQLite database: flagged answers, class games and quick games, teachers, classes, homework; plans come from UMS (plain Node, no dependencies). `retire-legacy.mjs` clears data from before the school-only rules. |
-| `src/teacher/` | The teacher page: sign-in, classes, homework, account and the School Licence's trial and checkout (through UMS), the admin's teacher list. |
+| `server/` | The game's API and its SQLite database: flagged answers and the game's own data (games, homework, class and quick games) keyed on UMS ids; schools, classes, pupils and plans are read live from UMS (`ums-api.mjs`). Plain Node, no dependencies. |
+| `src/teacher/` | The teacher page: sign-in, classes, homework, account and the School Licence's trial and checkout (through UMS). |
 | `docs/` | The data rules, school sign-in, flagged answers, class games, classes, plans, the database. |
 | `tests/e2e/` | Playwright end-to-end and accessibility (axe) tests, desktop and phone. |
 | `tests/parity.test.ts` | Proves the engine and content give the prototype's exact results. |

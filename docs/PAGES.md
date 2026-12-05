@@ -14,19 +14,17 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 | `/pricing` | The plans: pupils and quick games free; the School Licence £100 a year + tax (20 classes, pupil history, homework, shared results, results by material type; *Email us* to pay by invoice, to `QUOTE_EMAIL`). Signed in, the licence shows its trial and buy buttons from UMS (`src/teacher/PlanActions.tsx`, docs/SUBSCRIPTIONS.md). | Everyone |
 | `/pricing/pupils`, `/pricing/school-licence` | A full description of each plan (`src/app/PlanPages.tsx`). The old `/pricing/free`, `/pricing/teacher-free` and `/pricing/teacher-paid` go to the School Licence (there is no free school plan since 5 Dec 2026). | Everyone |
 | `/terms`, `/privacy`, `/refunds`, `/contact` | Terms of service, privacy notice, refund policy (draft; [LEGAL.md](LEGAL.md)) and how to reach us. | Everyone |
-| `/signin` | One **Sign in** button for the school account, *Sign in with a pupil card*, *Join your class*. | Teachers and pupils |
-| `/signup` | *Ask your school to join*: there is no public sign-up; teachers are invited by their school once it has joined. Offers a quick class game instead. | Teachers |
-| `/join` | A pupil types their teacher's join code (also `?code=`), then makes their account on UMS's join page for that class (`/api/auth/join?code=`), and comes back to `/play`. | Pupils |
+| `/signin` | One **Sign in** button for the school account and *Sign in with a pupil card*. "Teachers get an account from their school." There is no sign-up or join page: accounts and joining are in UMS. | Teachers and pupils |
 | `/profile` | *Your profile* ([PROFILE.md](PROFILE.md)): the two modes, then everything kept about the person: their school account (UMS, read live, not stored), this site's database and this browser. | Anyone (the top bar links it when signed in) |
-| `/teacher` | The teacher page: plan, classes, make a class, quick class game (goes to `/host`), account, flagged answers, the admin's teacher list. | Signed-in teachers |
-| `/teacher/classes/:id` | One class: join code and link, pupils, every pupil's games (pupil history), live game in the lesson, homework ([HOMEWORK.md](HOMEWORK.md)), results by material type (school licence). Another teacher's class in the school opens read-only. | |
+| `/teacher` | The teacher page: plan, classes, make a class, quick class game (goes to `/host`), account, flagged answers. | Signed-in teachers |
+| `/teacher/classes/:id` | One class: its UMS join code and link to share, pupils waiting to be let in, PIN cards, pupils (names from UMS), every pupil's games (pupil history), live game in the lesson, homework ([HOMEWORK.md](HOMEWORK.md)), results by material type (school licence). Another teacher's class in the school opens read-only. | |
 | `/teacher/school` | School licence: every class in the school, and results by material type across it. | |
 | `/teacher/classes/:id/games/:code` | The board of a live game started from a class. | |
-| `/teacher/account`, `/teacher/admin`, `/teacher/flags` | Account and the school's plan, every teacher (admin), flagged answers. `/teacher/quick-games` goes to `/host`. | |
+| `/teacher/account`, `/teacher/flags` | Account and the school's plan, flagged answers. `/teacher/quick-games` goes to `/host`. | |
 
 Any `/teacher` page asked for while signed out goes to `/signin?next=<that page>`, and back there
 after signing in. A signed-in pupil who asks for a teacher page is told they aren't a teacher. On
-`/signin` or `/signup` while already signed in, a teacher goes to `/teacher` and a pupil to `/play`.
+`/signin` while already signed in, a teacher goes to `/teacher` and a pupil to `/play`.
 
 Game links are `https://<host>/play?join=<code>`; older `/?join=<code>` links open `/play` too.
 `?seed=<n>` (for tests) is kept between `/play` and `/game`.

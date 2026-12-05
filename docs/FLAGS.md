@@ -12,8 +12,8 @@ Every flag goes to the game's **API** (`server/api.mjs`), which stores it in the
 
 A flag holds the customer (job id), the material and reason the player picked, how it scored, the
 content version, the time and the flag reason. It holds **no name, no account id and no typed
-text**, so anyone can flag and flags are not personal data. Flags made before 5 Dec 2026 may hold a
-typed `comment`; they are shown until `retire-legacy.mjs --apply --clear-flag-comments` clears them.
+text**, so anyone can flag and flags are not personal data. Migration 15 emptied the typed
+`comment` older flags held.
 
 A flag that can't be sent waits in memory and is sent again while the page is open (nothing is
 written to the browser's storage). Each address can send at most 30 flags an hour (counted in

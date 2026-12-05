@@ -203,5 +203,7 @@ export function umsConfigFromEnv(env = process.env) {
     audience: String(env.UMS_AUDIENCE ?? "").trim() || "material-shop",
     appOrigin: trim(env.APP_ORIGIN),
     adminPersonIds: String(env.ADMIN_PERSON_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    /** Seconds a UMS answer is remembered in memory per context token (ums-api.mjs); 0 turns it off. */
+    memoSeconds: Number.isFinite(Number(env.UMS_READ_MEMO_SECONDS)) && String(env.UMS_READ_MEMO_SECONDS ?? "").trim() !== "" ? Math.max(0, Number(env.UMS_READ_MEMO_SECONDS)) : 20,
   };
 }

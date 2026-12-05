@@ -7,7 +7,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer, parseFlag } from "../server/api.mjs";
 import { SCHEMA_VERSION, openDb } from "../server/db.mjs";
-import { retire, survey } from "../server/retire-legacy.mjs";
 
 const good = { jobId: "sketch-paper", matId: "cartridge-paper", propId: "textured-surface", outcome: "partial", contentVersion: "1.2.0", reason: "wrong-reason" };
 
@@ -100,47 +99,32 @@ describe("flags", () => {
   });
 });
 
-describe("clean-up of data from before school accounts (retire-legacy.mjs)", () => {
-  it("deletes email-only teachers, old classes, guest pupils and quick games; clears emails; keeps school data", () => {
+describe("the upgrade to UMS as the only source of school data (migration 15)", () => {
+  it("drops every copy of UMS data (teachers, schools, classes, pupils) and the old games; keeps flags (without typed comments) and sign-ins", async () => {
+    const file = join(await mkdtemp(join(tmpdir(), "ms-")), "old.db");
+    const old = openDb(file, { upTo: 14 });
     const at = "2026-12-01T00:00:00Z";
-    const ins = (sql: string, ...v: (string | number | null)[]) => db.prepare(sql).run(...v);
-    ins("INSERT INTO teachers (id, email, password_hash, dino_sub, name, created_at, trial_ends_at) VALUES ('t-email', 'a@b.test', 'scrypt$x$y', NULL, 'Email Only', ?, ?)", at, at);
-    ins("INSERT INTO teachers (id, email, password_hash, dino_sub, name, created_at, trial_ends_at) VALUES ('t-mapped', 'c@d.test', 'scrypt$x$y', 'person-1', 'Mapped', ?, ?)", at, at);
-    ins("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('c-email', 't-email', 'Old', 'AAAAAA', ?)", at);
-    ins("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('c-old', 't-mapped', 'Old 2', 'BBBBBB', ?)", at);
-    ins("INSERT INTO classes (id, teacher_id, name, code, created_at, ums_class_id) VALUES ('c-ums', 't-mapped', 'UMS', 'CCCCCC', ?, 'uc-1')", at);
-    ins("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('p-guest-old', 'c-old', 'h', NULL, 'Guest', ?)", at);
-    ins("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('p-guest-ums', 'c-ums', 'h', NULL, 'Guest 2', ?)", at);
-    ins("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('p-ums', 'c-ums', 'h', 'person-2', 'Sam T.', ?)", at);
-    ins("INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at) VALUES ('p-guest-old', 'g1', '{}', ?, ?)", at, at);
-    ins("INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at) VALUES ('p-ums', 'g2', '{}', ?, ?)", at, at);
-    ins("INSERT INTO sessions (id, code, owner_sub, settings, created_at, closes_at, class_id) VALUES ('s-quick', 'DDDDDD', 't-mapped', '{}', ?, ?, NULL)", at, at);
-    ins("INSERT INTO sessions (id, code, owner_sub, settings, created_at, closes_at, class_id) VALUES ('s-old', 'EEEEEE', 't-mapped', '{}', ?, ?, 'c-old')", at, at);
-    ins("INSERT INTO sessions (id, code, owner_sub, settings, created_at, closes_at, class_id) VALUES ('s-ums', 'FFFFFF', 't-mapped', '{}', ?, ?, 'c-ums')", at, at);
+    const ins = (sql: string, ...v: (string | number | null)[]) => old.prepare(sql).run(...v);
+    ins("INSERT INTO teachers (id, dino_sub, name, created_at, trial_ends_at) VALUES ('t1', 'person-1', 'Leroy Salih', ?, ?)", at, at);
+    ins("INSERT INTO classes (id, teacher_id, name, code, created_at, ums_class_id) VALUES ('c1', 't1', '7A', 'CCCCCC', ?, 'uc-1')", at);
+    ins("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('p1', 'c1', 'h', 'person-2', 'Sam T.', ?)", at);
+    ins("INSERT INTO class_plays (pupil_id, game_id, settings, started_at, updated_at) VALUES ('p1', 'g1', '{}', ?, ?)", at, at);
     ins("INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, comment) VALUES ('f1', ?, 'j', 'm', 'p', 'lost', '1.0.0', 'typed')", at);
+    ins("INSERT INTO ums_sessions (id_hash, created_at, last_used_at) VALUES ('s1', ?, ?)", at, at);
+    old.close();
 
-    const s = survey(db);
-    expect(s.teachersToDelete.map((t) => t.id)).toEqual(["t-email"]);
-    expect(s).toMatchObject({ emailsToClear: 2, legacyClasses: 2, legacyClassPupils: 1, legacyClassGames: 1, guestPupilsInUmsClasses: 1, quickGames: 1, flagComments: 1 });
-
-    retire(db);
-    const ids = (table: string, col = "id") => (db.prepare(`SELECT ${col} AS id FROM ${table} ORDER BY 1`).all() as { id: string }[]).map((r) => r.id);
-    expect(ids("teachers")).toEqual(["t-mapped"]);
-    expect(db.prepare("SELECT email, password_hash FROM teachers").get()).toEqual({ email: null, password_hash: null });
-    expect(ids("classes")).toEqual(["c-ums"]);
-    expect(ids("class_pupils")).toEqual(["p-ums"]);
-    expect(ids("class_plays", "game_id")).toEqual(["g2"]);
-    expect(ids("sessions")).toEqual(["s-ums"]);
-    expect(db.prepare("SELECT comment FROM flags").get()).toEqual({ comment: "typed" }); // kept until asked
-    retire(db, { clearFlagComments: true });
-    expect(db.prepare("SELECT comment FROM flags").get()).toEqual({ comment: "" });
-  });
-
-  it("the upgrade drops Paddle's records, licence codes and old sign-in tokens", () => {
-    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
-    for (const gone of ["billing_events", "subscriptions", "codes", "code_redemptions", "auth_tokens", "reset_tokens"]) expect(tables).not.toContain(gone);
-    const cols = (db.prepare("PRAGMA table_info(teachers)").all() as { name: string }[]).map((r) => r.name);
-    expect(cols).not.toContain("pending_school_name");
-    expect(cols).not.toContain("ums_teacher_trial_used");
+    const upgraded = openDb(file);
+    const tables = (upgraded.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
+    for (const gone of ["teachers", "schools", "classes", "class_pupils", "billing_events", "subscriptions", "codes", "auth_tokens"]) expect(tables).not.toContain(gone);
+    for (const kept of ["shop_classes", "class_plays", "homework", "sessions", "players", "plays", "flags", "ums_sessions"]) expect(tables).toContain(kept);
+    expect(upgraded.prepare("SELECT count(*) AS n FROM class_plays").get()).toEqual({ n: 0 });
+    expect(upgraded.prepare("SELECT id, comment FROM flags").all()).toEqual([{ id: "f1", comment: "" }]);
+    expect(upgraded.prepare("SELECT count(*) AS n FROM ums_sessions").get()).toEqual({ n: 1 });
+    // No column anywhere can hold a name: only UMS ids and game data.
+    for (const t of ["shop_classes", "class_plays", "homework", "sessions"]) {
+      const cols = (upgraded.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((r) => r.name);
+      expect(cols.filter((c) => /name|email|teacher|pupil_id/.test(c))).toEqual([]);
+    }
+    upgraded.close();
   });
 });

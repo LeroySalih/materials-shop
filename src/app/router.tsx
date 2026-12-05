@@ -1,5 +1,5 @@
 // A small router over the History API: the site's pages have their own addresses (/, /play,
-// /game, /signin, /signup, /teacher …), and the browser's back and forward buttons work. nginx
+// /game, /signin, /teacher …), and the browser's back and forward buttons work. nginx
 // serves index.html for every path (deploy/nginx.conf), so any address can be opened directly.
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from "react";
 

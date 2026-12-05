@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
-import { checkClassMembership, joinClass, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
+import { checkClassMembership, membershipOf, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
 import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { Link } from "./router";
 import { CONTENT } from "../content";
@@ -31,7 +31,6 @@ export function Home({
   onStartLive,
   classroom,
   onJoinedClass,
-  onLeaveClass,
   onHomework,
   teacherName,
 }: {
@@ -56,7 +55,6 @@ export function Home({
   onStartLive: (m: Membership) => void;
   classroom: ClassMembership | null;
   onJoinedClass: (m: ClassMembership | null) => void;
-  onLeaveClass: () => void;
   /** Play a homework the teacher set. */
   onHomework: (hw: PupilHomework) => void;
   /** The signed-in teacher's name, or null. */
@@ -85,9 +83,9 @@ export function Home({
         {auth.ready && <UmsClassJoin auth={auth} classroom={classroom} onJoined={onJoinedClass} />}
         {auth.ready && (
           <Classroom
+            auth={auth}
             classroom={classroom}
             onChange={onJoinedClass}
-            onLeave={onLeaveClass}
             membership={membership}
             onJoinedGame={onJoined}
             onHomework={onHomework}
@@ -103,7 +101,6 @@ export function Home({
             onJoined={onJoined}
             onLeave={onLeave}
             onStartLive={onStartLive}
-            classroom={classroom}
           />
         )}
 
@@ -346,9 +343,9 @@ function Account({ auth }: { auth: Auth }) {
 }
 
 /**
- * Under UMS (school accounts): a pupil joins a class on UMS's join page with the teacher's code,
- * and the teacher lets them in. Signed in, their class here is found and joined by itself; signed
- * out, the start screen offers "Join your class" and "Sign in with a pupil card".
+ * Under UMS (school accounts): a pupil joins a class in UMS (the teacher's UMS link or code, then
+ * the teacher lets them in). Signed in, their class here is found by itself: there is no join step
+ * in this site. Signed out, the start screen offers "Sign in with a pupil card".
  */
 function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: ClassMembership | null; onJoined: (m: ClassMembership) => void }) {
   const [none, setNone] = useState(false);
@@ -363,9 +360,10 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
         if (!token) return;
         const { classes } = await myClasses(token);
         if (!live) return;
+        // UMS says which classes they're in: the first one that records games.
         const first = classes.find((c) => c.tracking) ?? null;
         if (!first) return setNone(true);
-        onJoined(await joinClass(first.code, token));
+        onJoined(membershipOf(first));
       } catch {
         /* try again next time the start screen opens */
       }
@@ -374,27 +372,25 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sub, classroom?.code, teacherLike]);
+  }, [sub, classroom?.id, teacherLike]);
 
   if (classroom || teacherLike) return null;
   if (auth.user) {
     return none ? (
       <p className="hint">
-        Not in a class here yet. Joined with your teacher's code? They need to let you in: once they have, it shows here.{" "}
-        <Link to="/join">Join a class with a code</Link>
+        Not in a class here yet. Your class shows here once your teacher has let you into it in your school account and your school uses Materials Shop for it.
       </p>
     ) : null;
   }
   return (
-    <div className="classgame" role="group" aria-label="Join your class">
+    <div className="classgame" role="group" aria-label="Your class">
       <p>
-        <b>Join your class</b> Got a join code or link from your teacher? Make your account with it, and your teacher lets you in. Your games are then kept for
-        your teacher wherever you sign in. You can always play as a guest instead.
+        <b>In a class?</b> Sign in with your school account and your class's games are kept for your teacher. You can always play as a guest instead.
       </p>
       <div className="row">
-        <Link to="/join" className="btn">
-          Join your class
-        </Link>
+        <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
+          Sign in
+        </button>
         <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
           Sign in with a pupil card
         </button>
@@ -403,19 +399,19 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
   );
 }
 
-/** The class this pupil joined: every game they play is recorded for their teacher. */
+/** The pupil's class (from UMS): every game they play is recorded for their teacher. */
 function Classroom({
+  auth,
   classroom,
   onChange,
-  onLeave,
   membership,
   onJoinedGame,
   onHomework,
   leaderboard,
 }: {
+  auth: Auth;
   classroom: ClassMembership | null;
   onChange: (m: ClassMembership | null) => void;
-  onLeave: () => void;
   membership: Membership | null;
   onJoinedGame: (m: Membership) => void;
   onHomework: (hw: PupilHomework) => void;
@@ -428,15 +424,14 @@ function Classroom({
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const id = useId();
-  const code = classroom?.code;
-  const token = classroom?.pupilToken;
+  const classId = classroom?.id;
   const latest = useRef(classroom);
   latest.current = classroom;
   const inClassGame = Boolean(membership);
   // While a pupil isn't in a live game, look every few seconds for one the teacher has opened for the class.
   const watching = leaderboard && !(membership?.live && !membership.played);
 
-  // The teacher may have renamed the pupil, changed the class's game, removed them, or opened a live game.
+  // The teacher may have changed the class's game, removed them in UMS, or opened a live game.
   useEffect(() => {
     if (!classroom) return;
     let live = true;
@@ -445,7 +440,9 @@ function Classroom({
       const current = latest.current;
       if (!current) return;
       try {
-        const r = await checkClassMembership(current);
+        const token = await auth.userToken();
+        if (!token) throw Object.assign(new Error("Signed out."), { status: 401 });
+        const r = await checkClassMembership(current, token);
         if (!live) return;
         setTracking(r.tracking);
         setOffer(r.liveGame);
@@ -467,14 +464,14 @@ function Classroom({
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, token, watching]);
+  }, [classId, watching]);
 
   const joinLive = async (g: LiveGameOffer) => {
     if (!classroom) return;
     setJoining(true);
     setJoinError(null);
     try {
-      onJoinedGame(await joinSession(g.code, { classPupil: { id: classroom.pupilId, token: classroom.pupilToken } }));
+      onJoinedGame(await joinSession(g.code, { umsToken: await auth.userToken() }));
     } catch (e) {
       setJoinError(e instanceof Error ? e.message : "Couldn't join the live game.");
     } finally {
@@ -493,8 +490,8 @@ function Classroom({
   return (
     <div className="classgame" role="group" aria-labelledby={`${id}-c`}>
       <p id={`${id}-c`}>
-        <b>Your class: {classroom.name}</b> ({classroom.teacher}). You're in it as <b>{classroom.pupilName}</b>, and your teacher sees the
-        games you play here.
+        <b>Your class: {classroom.name}</b>.{classroom.pupilName ? <> You're in it as <b>{classroom.pupilName}</b>.</> : null} Your teacher sees the games
+        you play here.
       </p>
       {classroom.settings && !inClassGame && <p className="hint">Your teacher has set the game: {describeSettings(classroom.settings)}.</p>}
       {!tracking && (
@@ -518,9 +515,6 @@ function Classroom({
         </div>
       )}
       {tracking && homework.length > 0 && <HomeworkList homework={homework} inClassGame={inClassGame} onPlay={onHomework} />}
-      <button type="button" className="btn ghost" onClick={() => window.confirm(`Leave ${classroom.name}? Your teacher will stop seeing your games.`) && onLeave()}>
-        Leave the class
-      </button>
     </div>
   );
 }
@@ -588,7 +582,6 @@ function ClassGame({
   onJoined,
   onLeave,
   onStartLive,
-  classroom,
 }: {
   auth: Auth;
   membership: Membership | null;
@@ -597,7 +590,6 @@ function ClassGame({
   onJoined: (m: Membership) => void;
   onLeave: () => void;
   onStartLive: (m: Membership) => void;
-  classroom: ClassMembership | null;
 }) {
   const id = useId();
   const [code, setCode] = useState(joinCode);
@@ -695,9 +687,9 @@ function ClassGame({
     setBusy(true);
     try {
       const game = await getSession(code).catch((e: { status?: number }) => (e.status === 404 ? null : Promise.reject(e)));
-      if (!game) throw new Error("There's no game with that code. Check it on the board. A code for joining your class goes in Join your class instead.");
+      if (!game) throw new Error("There's no game with that code. Check it on the board.");
       if (game.quick) onJoined(await joinSession(code));
-      else if (classroom) onJoined(await joinSession(code, { classPupil: { id: classroom.pupilId, token: classroom.pupilToken } }));
+      else if (auth.user) onJoined(await joinSession(code, { umsToken: await auth.userToken() }));
       else throw new Error(auth.user ? "This game is for a class you're not in here yet." : "This game is for your teacher's class. Sign in with your school account to join it.");
       setCode("");
     } catch (e) {

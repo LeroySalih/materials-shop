@@ -46,5 +46,7 @@ export interface UmsConfig {
   audience: string;
   appOrigin: string;
   adminPersonIds: string[];
+  /** Seconds a UMS answer is remembered in memory per context token; 0 turns it off. */
+  memoSeconds?: number;
 }
 export function umsConfigFromEnv(env?: Record<string, string | undefined>): UmsConfig;

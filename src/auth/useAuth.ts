@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_CONFIG, loadConfig, type AppConfig } from "../app/config";
 import { flushFlags } from "../results/flags";
-import { chooseGroup, createTokenKeeper, fetchSession, rolesOf, startUmsSignIn, umsPageUrl, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
+import { chooseGroup, createTokenKeeper, fetchSession, rolesOf, startUmsSignIn, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
 
 /** The signed-in person. `roles` lists one entry per capacity (teacher, guardian …). */
 export interface SignedInUser {
@@ -26,8 +26,6 @@ export interface Auth {
   user: SignedInUser | null;
   error: string | null;
   signIn: () => void;
-  /** UMS's "Join your class" page for a pupil (with the teacher's code, if known), then back to `next`. */
-  joinClassUms: (next: string, code?: string) => void;
   /** Sign in with the pupil card a teacher printed (school code, pupil ID, PIN). */
   signInWithCard: () => void;
   /** A new context token now (after making a class, so it is in the token's capacities). */
@@ -120,11 +118,6 @@ export function useAuth(): Auth {
     startUmsSignIn();
   }, []);
 
-  const joinClassUms = useCallback((next: string, code?: string) => {
-    setError(null);
-    setSigningIn(true);
-    window.location.assign(umsPageUrl("join", next, code));
-  }, []);
   const signInWithCard = useCallback(() => {
     setError(null);
     setSigningIn(true);
@@ -169,7 +162,6 @@ export function useAuth(): Auth {
     user,
     error,
     signIn,
-    joinClassUms,
     signInWithCard,
     renewSession,
     signingIn,

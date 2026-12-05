@@ -1,7 +1,7 @@
 // The teacher, their plan, classes and paying, against this site's own API (server/accounts.mjs,
 // server/classes.mjs, server/billing.mjs; docs/SUBSCRIPTIONS.md and docs/CLASSES.md). Every teacher
 // signs in with their school account (UMS) and every call carries their UMS context token, held in
-// memory only.
+// memory only. The server reads names, classes, pupils and the plan from UMS on each call.
 import type { Settings } from "../engine/game";
 
 /** No licence, or the School Licence (the Teacher plan and the school free plan are retired). */
@@ -47,20 +47,24 @@ export interface Me {
   name: string;
   via: "ums";
   admin: boolean;
-  createdAt: string;
   licence: Licence;
   school: { name: string } | null;
 }
 
+/** A UMS class in Materials Shop; `id` is the UMS class id. */
 export interface ClassInfo {
   id: string;
   name: string;
+  /** UMS's class code ("7A-DT"), or "" when it has none. */
   code: string;
   settings: Settings | null;
   joining: boolean;
   tracking: boolean;
+  /** When it was added to Materials Shop. */
   createdAt: string;
-  pupils: number;
+  /** Pupils on UMS's roster; null when UMS couldn't say. */
+  pupils: number | null;
+  games?: number;
   lastPlayed?: string | null;
   /** The teacher's own class; false for another class in their school (read-only). */
   mine?: boolean;
@@ -98,11 +102,11 @@ export interface PinCard {
   pin: string;
 }
 
-/** A pupil in a class; the totals come with pupil history (the School Licence). */
+/** A pupil in a class (id: their UMS person id; name: UMS's); the totals come with pupil history (the School Licence). */
 export interface PupilRow {
   id: string;
   name: string;
-  joinedAt: string;
+  joinedAt: string | null;
   dino: boolean;
   games?: number;
   served?: number;
@@ -136,8 +140,9 @@ export interface Analysis extends Tally {
 /** A class in the teacher's school (school licence). */
 export interface SchoolClass {
   id: string;
+  /** UMS's name; "Another teacher's class" when UMS doesn't let this teacher read it. */
   name: string;
-  teacher: string;
+  teacher: string | null;
   mine: boolean;
   pupils: number;
   games: number;
@@ -216,15 +221,6 @@ export type BillingStatus =
       school: { canManage: boolean; trialUsed: boolean; planCode: string | null; trial: boolean; trialDaysLeft: number | null; endsAt: string | null } | null;
     };
 
-export interface AdminTeacher {
-  id: string;
-  name: string;
-  createdAt: string;
-  lastSeenAt: string | null;
-  school: string | null;
-  licence: Licence;
-}
-
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -262,21 +258,19 @@ export async function api<T>(path: string, opts: { method?: string; token?: stri
 export const getMe = (token: string) => api<Me>("/api/teacher/me", { token });
 
 export const listClasses = (token: string) =>
-  api<{ classes: ClassInfo[]; licence: Licence; counted?: number; umsClasses?: UmsClass[] | null }>("/api/classes", { token });
+  api<{ classes: ClassInfo[]; licence: Licence; umsClasses?: UmsClass[] | null }>("/api/classes", { token });
 export const createClass = (token: string, name: string, settings: Settings | null) => api<ClassInfo>("/api/classes", { token, body: { name, settings } });
 /** Uses one of the teacher's UMS classes in Materials Shop too. */
 export const addUmsClass = (token: string, umsClassId: string, settings: Settings | null) => api<ClassInfo>("/api/classes", { token, body: { umsClassId, settings } });
 export const getClass = (token: string, id: string) => api<{ class: ClassInfo; pupils: PupilRow[]; licence: Licence; ums?: UmsClassSide; umsSchoolPage?: string | null }>(`/api/classes/${id}`, { token });
 /** An older class: made in UMS too, so pupils join it with their school account. */
-export const moveClassToUms = (token: string, id: string) => api<ClassInfo>(`/api/classes/${id}/ums`, { token, method: "POST" });
 export const letPupilIn = (token: string, id: string, personId: string, yes: boolean) =>
   api<unknown>(`/api/classes/${id}/waiting/${encodeURIComponent(personId)}/${yes ? "let-in" : "turn-away"}`, { token, method: "POST" });
 export const makePinCards = (token: string, id: string, pupils: { givenName: string; familyName: string }[]) =>
   api<{ cards: PinCard[] }>(`/api/classes/${id}/pin-cards`, { token, body: { pupils } });
 export const resetPupilPin = (token: string, id: string, pupilId: string) => api<{ name: string; username: string; pin: string }>(`/api/classes/${id}/pupils/${pupilId}/pin`, { token, method: "POST" });
-export const updateClass = (token: string, id: string, change: { name?: string; settings?: Settings | null; joining?: boolean }) =>
+export const updateClass = (token: string, id: string, change: { settings?: Settings | null }) =>
   api<ClassInfo>(`/api/classes/${id}`, { token, body: change });
-export const newClassCode = (token: string, id: string) => api<ClassInfo>(`/api/classes/${id}/code`, { token, method: "POST" });
 export const deleteClass = (token: string, id: string) => api<unknown>(`/api/classes/${id}`, { token, method: "DELETE" });
 export const getPupil = (token: string, classId: string, pupilId: string) =>
   api<{ pupil: { id: string; name: string; joinedAt: string; dino: boolean }; games: PupilGame[] }>(`/api/classes/${classId}/pupils/${pupilId}`, { token });
@@ -293,14 +287,12 @@ export const getHomework = (token: string, classId: string, id: string) =>
 export const changeHomework = (token: string, classId: string, id: string, change: { title?: string; dueAt?: string }) =>
   api<Homework>(`/api/classes/${classId}/homework/${id}`, { token, body: change });
 export const deleteHomework = (token: string, classId: string, id: string) => api<unknown>(`/api/classes/${classId}/homework/${id}`, { token, method: "DELETE" });
-export const removePupil = (token: string, classId: string, pupilId: string) => api<unknown>(`/api/classes/${classId}/pupils/${pupilId}`, { token, method: "DELETE" });
 
 /** The plan, the School Licence's trial and paying come from UMS (server/billing.mjs). */
 export const billingStatus = (token: string) => api<BillingStatus>("/api/billing/status", { token });
 export const startTrial = (token: string) => api<BillingStatus>("/api/billing/trial", { token, body: { plan: "school" } });
 export const startCheckout = (token: string) => api<{ url: string }>("/api/billing/checkout", { token, body: { plan: "school" } });
 
-export const adminTeachers = (token: string) => api<{ teachers: AdminTeacher[] }>("/api/admin/teachers", { token });
 
 const fmtDate = (iso: string) => {
   const d = new Date(iso);

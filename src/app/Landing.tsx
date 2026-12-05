@@ -63,8 +63,7 @@ export function Landing({ auth, teacherName, onJoinGame }: { auth: Auth; teacher
         {!teacherName && auth.user && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
         {!teacherName && !auth.user && (
           <p className="hint">
-            Teachers and pupils with a school account: <Link to="/signin">Sign in</Link>. No school account yet?{" "}
-            <Link to="/signup">Ask your school to join</Link>.
+            Teachers and pupils with a school account: <Link to="/signin">Sign in</Link>. Teachers get an account from their school.
           </p>
         )}
       </section>

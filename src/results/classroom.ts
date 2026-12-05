@@ -1,27 +1,25 @@
-// A pupil's class (docs/CLASSES.md): a signed-in pupil's place in a class UMS has let them into.
-// Kept in sessionStorage, so it ends when the tab closes; it is picked up again from their school
-// account at the next sign-in (docs/DATA-RULES.md: nothing about a pupil in the browser's storage).
+// A pupil's class (docs/CLASSES.md): one of their UMS classes that uses Materials Shop. UMS says
+// which classes they are in; every call carries their UMS context token. Kept in sessionStorage
+// (its id, name and settings), so it ends when the tab closes; it is picked up again from their
+// school account at the next sign-in (docs/DATA-RULES.md: nothing about a pupil in the browser's storage).
 import type { Settings } from "../engine/game";
-import { normaliseCode } from "./leaderboard";
 
 export interface ClassPublic {
-  code: string;
+  /** The UMS class id. */
+  id: string;
   name: string;
-  teacher: string;
   settings: Settings | null;
-  open: boolean;
+  /** The school's licence covers the class: its games are recorded. */
   tracking: boolean;
 }
 
 export interface ClassMembership {
-  code: string;
+  /** The UMS class id. */
+  id: string;
   name: string;
-  teacher: string;
   /** The teacher's game settings, or null when pupils choose. */
   settings: Settings | null;
-  pupilId: string;
-  pupilToken: string;
-  /** The pupil's name in the class. */
+  /** The pupil's name as their teacher sees it (from UMS). */
   pupilName: string;
 }
 
@@ -30,7 +28,7 @@ const KEY = "materials-shop.classroom";
 export function loadClassMembership(): ClassMembership | null {
   try {
     const m = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as ClassMembership | null;
-    return m && typeof m.pupilToken === "string" && typeof m.code === "string" ? m : null;
+    return m && typeof m.id === "string" && typeof m.name === "string" ? m : null;
   } catch {
     return null;
   }
@@ -62,11 +60,7 @@ async function request<T>(path: string, init: { method?: string; token?: string 
   return body as T;
 }
 
-const at = (code: string) => `/api/class/${encodeURIComponent(normaliseCode(code))}`;
-
-export const getClassPublic = (code: string, f?: typeof fetch) => request<ClassPublic>(at(code), {}, f);
-
-/** Under UMS: the classes here that UMS has let this signed-in pupil into. */
+/** The signed-in pupil's UMS classes that use Materials Shop. */
 export const myClasses = (token: string, f?: typeof fetch) => request<{ classes: ClassPublic[] }>("/api/my-classes", { token }, f);
 
 /** A live game the teacher has opened for the class, offered on the pupil's start screen. */
@@ -92,24 +86,22 @@ export interface PupilHomework {
   best: { money: number; percent: number | null } | null;
 }
 
-/** The pupil's class as it is now (the teacher may have renamed them or changed the settings). Throws 401 if they were removed. */
+/** The pupil's class as it is now (the teacher may have changed its settings). Throws 401/404 when they're no longer in it. */
 export async function checkClassMembership(
   m: ClassMembership,
+  token: string,
   f?: typeof fetch,
 ): Promise<{ membership: ClassMembership; tracking: boolean; liveGame: LiveGameOffer | null; homework: PupilHomework[] }> {
-  const r = await request<{ name: string; class: ClassPublic; liveGame?: LiveGameOffer | null; homework?: PupilHomework[] }>(`${at(m.code)}/pupils/${m.pupilId}`, { token: m.pupilToken }, f);
+  const r = await request<{ name: string; class: ClassPublic; liveGame?: LiveGameOffer | null; homework?: PupilHomework[] }>(`/api/my-classes/${encodeURIComponent(m.id)}`, { token }, f);
   return {
-    membership: { ...m, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilName: r.name },
+    membership: { id: r.class.id, name: r.class.name, settings: r.class.settings, pupilName: r.name },
     tracking: r.class.tracking,
     liveGame: r.liveGame ?? null,
     homework: r.homework ?? [],
   };
 }
 
-/** A signed-in pupil takes their place in a class UMS has let them into (UMS context token). */
-export async function joinClass(code: string, umsToken: string, f?: typeof fetch): Promise<ClassMembership> {
-  const r = await request<{ pupilId: string; pupilToken: string; name: string; class: ClassPublic }>(`${at(code)}/join`, { token: umsToken, body: {} }, f);
-  return { code: r.class.code, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilId: r.pupilId, pupilToken: r.pupilToken, pupilName: r.name };
-}
+/** A class from the pupil's list, as their membership (their name comes with the first check). */
+export const membershipOf = (c: ClassPublic, pupilName = ""): ClassMembership => ({ id: c.id, name: c.name, settings: c.settings, pupilName });
 
-export const classPlayUrl = (m: ClassMembership, gameId: string) => `${at(m.code)}/pupils/${m.pupilId}/plays/${gameId}`;
+export const classPlayUrl = (m: ClassMembership, gameId: string) => `/api/my-classes/${encodeURIComponent(m.id)}/plays/${gameId}`;

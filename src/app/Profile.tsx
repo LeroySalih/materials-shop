@@ -32,26 +32,13 @@ interface GamePlay {
 export interface AppData {
   id: string;
   provider: string;
+  /** Class games this person ran as a teacher; null when none. Their name, school and plan are in UMS. */
   teacher: {
-    name: string;
-    email: string | null;
-    createdAt: string;
-    trialEndsAt: string;
-    lastSeenAt: string | null;
-    school: string | null;
-    pendingSchoolName: string | null;
-    plan: string | null;
-    planCheckedAt: string | null;
-    linkedToSchoolAccountAt: string | null;
-    codes: { code: string; at: string; endsAt: string }[];
-    classes: { name: string; code: string; createdAt: string; takingPupils: boolean; pupils: number; homework: number }[];
     games: { code: string; title: string; createdAt: string; live: boolean; className: string | null; players: number }[];
   } | null;
+  /** Their games in each class, by UMS class; the class's name is read from UMS for this page. */
   classes: {
     className: string;
-    teacher: string | null;
-    nameShown: string;
-    joinedAt: string;
     games: (GamePlay & {
       settings: Settings | null;
       completed: boolean;
@@ -66,7 +53,6 @@ export interface AppData {
     title: string;
     createdAt: string;
     live: boolean;
-    nameShown: string;
     joinedAt: string;
     removedByTeacher: boolean;
     plays: GamePlay[];
@@ -264,20 +250,14 @@ function ServerData({ data }: { data: AppData }) {
         </>
       )}
 
-      <h3>Classes you've joined</h3>
+      <h3>Your games in your classes</h3>
+      <p className="hint">Your classes, your teachers and your name are in your school account (above): this site keeps only your games, under your account's id.</p>
       {data.classes.length === 0 ? (
-        <p className="hint">You haven't joined a class with this account.</p>
+        <p className="hint">No games recorded in a class yet.</p>
       ) : (
         data.classes.map((c, i) => (
           <div key={i} className="profile-class">
             <h4>{c.className}</h4>
-            <Facts
-              rows={[
-                ["Teacher", c.teacher],
-                ["Your name in the class", c.nameShown],
-                ["Joined", when(c.joinedAt)],
-              ]}
-            />
             <Table
               caption={`Your games in ${c.className}`}
               head={["Started", "Game", "Takings", "Customers", "Full sales", "%", "Finished", "Played for", "Answers kept"]}
@@ -313,39 +293,18 @@ function ServerData({ data }: { data: AppData }) {
       <h3>Class games and leaderboards</h3>
       <Table
         caption="Class games you've joined"
-        head={["Game", "Code", "Started", "Your name on the board", "Your best takings", "Games", "Removed by teacher"]}
+        head={["Game", "Code", "Started", "Your best takings", "Games", "Removed by teacher"]}
         rows={data.classGames.map((g) => {
           const best = g.plays.reduce((m, p) => Math.max(m, p.money), 0);
-          return [g.title || (g.live ? "Live game" : "Class game"), g.code, when(g.createdAt), g.nameShown, g.plays.length ? `£${best}` : "—", g.plays.length, yesNo(g.removedByTeacher)];
+          return [g.title || (g.live ? "Live game" : "Class game"), g.code, when(g.createdAt), g.plays.length ? `£${best}` : "—", g.plays.length, yesNo(g.removedByTeacher)];
         })}
         empty="You haven't joined a class game with this account. Class games are deleted 30 days after they start."
       />
 
       {t && (
         <>
-          <h3>Your teacher account</h3>
-          <Facts
-            rows={[
-              ["Name", t.name],
-              ["Email", t.email],
-              ["Started", day(t.createdAt)],
-              ["Free trial ends", day(t.trialEndsAt)],
-              ["Last seen", when(t.lastSeenAt)],
-              ["School", t.school ?? t.pendingSchoolName],
-              ["Plan", t.plan],
-              ["Plan last checked", when(t.planCheckedAt)],
-            ]}
-          />
-          {t.codes.length > 0 && (
-            <Table caption="Codes you've used" head={["Code", "Used", "Ends"]} rows={t.codes.map((c) => [c.code, day(c.at), day(c.endsAt)])} empty="" />
-          )}
-          <h4>Your classes</h4>
-          <Table
-            caption="Classes you teach"
-            head={["Class", "Join code", "Made", "Pupils", "Homework set", "Taking pupils"]}
-            rows={t.classes.map((c) => [c.name, c.code, day(c.createdAt), c.pupils, c.homework, yesNo(c.takingPupils)])}
-            empty="No classes."
-          />
+          <h3>As a teacher</h3>
+          <p className="hint">Your name, school, classes and plan are in your school account (above), not kept here.</p>
           <h4>Class games you've run</h4>
           <Table
             caption="Class games you've run"
@@ -377,7 +336,7 @@ function DeviceData({ saved, membership, classroom }: { saved: Saved; membership
           ["Game settings (kept in this browser)", settingsText(saved.settings)],
           ["Best scores (this visit)", bests.length ? bests.map(([k, v]) => `${k}: ${v}`).join("; ") : null],
           ["Materials to practise (this visit)", misses.length ? `${misses.length} (customers needing them come more often)` : null],
-          ["Class you're in (until you close this tab)", classroom ? `${classroom.name} (${classroom.teacher}), as ${classroom.pupilName}` : null],
+          ["Class you're in (until you close this tab)", classroom ? `${classroom.name}${classroom.pupilName ? `, as ${classroom.pupilName}` : ""}` : null],
           ["Game you're in (until you close this tab)", membership ? `${membership.title || membership.code}, as ${membership.name}` : null],
         ]}
       />

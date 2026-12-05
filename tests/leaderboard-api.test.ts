@@ -118,7 +118,7 @@ describe("quick class games (zero personal data)", () => {
     const b = await join(code);
     expect(b.body.name).toMatch(NAME);
     expect(b.body.name).not.toBe(a.body.name);
-    expect(db.prepare("SELECT count(*) AS n FROM players WHERE dino_sub IS NOT NULL").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM players WHERE person_id IS NOT NULL").get()).toEqual({ n: 0 });
     expect(outside).toEqual([]); // nothing asked of UMS, nothing sent anywhere
   });
 

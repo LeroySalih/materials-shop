@@ -1,8 +1,7 @@
-// The teacher page (/teacher): the licence, the teacher's classes, and the way to class games, their account,
-// flagged answers and (for the admin) licence codes.
+// The teacher page (/teacher): the licence, the teacher's classes (their UMS classes in Materials
+// Shop, and the ones they can add), and the way to class games, their account and flagged answers.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { describeSettings } from "../results/leaderboard";
-import { formatCode } from "../results/leaderboard";
 import type { Settings } from "../engine/game";
 import { Link } from "../app/router";
 import { SettingsPicker } from "./SettingsPicker";
@@ -32,7 +31,6 @@ export function TeacherHome({
   onClassGames,
   onFlags,
   onAccount,
-  onAdmin,
   onSchool,
 }: {
   teacher: Teacher;
@@ -43,7 +41,6 @@ export function TeacherHome({
   onClassGames: () => void;
   onFlags: () => void;
   onAccount: () => void;
-  onAdmin: () => void;
   /** The school's classes and results (school licence). */
   onSchool: () => void;
 }) {
@@ -51,8 +48,6 @@ export function TeacherHome({
   const [classes, setClasses] = useState<ClassInfo[] | null>(null);
   // Under UMS: the teacher's classes in UMS that aren't in Materials Shop yet.
   const [umsClasses, setUmsClasses] = useState<UmsClass[]>([]);
-  // How many classes count towards the plan: the teacher's own, or (school licence) the whole school's.
-  const [counted, setCounted] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [fixed, setFixed] = useState(false);
@@ -67,7 +62,6 @@ export function TeacherHome({
       const r = await listClasses(await teacher.token());
       setClasses(r.classes);
       setUmsClasses(r.umsClasses ?? []);
-      setCounted(r.counted ?? r.classes.length);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load your classes.");
     }
@@ -107,9 +101,9 @@ export function TeacherHome({
     }
   };
 
-  const ums = me.via === "ums";
   const max = me.licence.limits.classes;
-  const roomForAnother = classes !== null && (max === null || counted < max);
+  // The server checks the licence's limit when a class is added (UMS says which classes it covers).
+  const roomForAnother = classes !== null && me.licence.active;
   const schoolLicence = me.licence.limits.schoolResults;
   return (
     <main className="wrap">
@@ -120,7 +114,7 @@ export function TeacherHome({
         <LicenceBanner licence={me.licence} onAccount={onAccount} />
         {schoolLicence && (
           <p className="hint">
-            Your school has made {counted} of its {max} classes.{" "}
+            Your school's licence covers {max === null ? "every class" : `${max} classes`} across the school.{" "}
             <button type="button" className="linkbtn" onClick={onSchool}>
               See every class's results and the results by material type
             </button>
@@ -129,9 +123,8 @@ export function TeacherHome({
 
         <h2>Your classes</h2>
         <p className="hint">
-          {ums
-            ? "Pupils join a class with its join code or link and an account of their own, and you let each one in. After that every game they play signed in is recorded here for you. Open a class to start a live game for it in a lesson."
-            : "Pupils join a class once with its code, on the Play page. After that every game they play is recorded here for you. Open a class to start a live game for it in a lesson."}
+          Your classes are the classes in your school account. Pupils join a class with its join code or link and an account of their own, and you let each one in.
+          After that every game they play signed in is recorded here for you. Open a class to start a live game for it in a lesson.
         </p>
         {classes === null && !error && <p role="status">Loading…</p>}
         {classes?.length === 0 && <p>No classes yet.</p>}
@@ -140,12 +133,12 @@ export function TeacherHome({
             {classes.map((c) => (
               <li key={c.id}>
                 <span>
-                  <b>{c.name}</b> {!c.ums && <span className="code">{formatCode(c.code)}</span>}
+                  <b>{c.name}</b>
                   <br />
                   <small>
-                    {c.pupils} pupil{c.pupils === 1 ? "" : "s"}
-                    {c.lastPlayed ? ` · last game ${fmtDate(c.lastPlayed)}` : ""}
-                    {!c.tracking ? " · not covered by the licence" : !c.joining ? " · not taking new pupils" : ""}
+                    {c.pupils === null ? "" : `${c.pupils} pupil${c.pupils === 1 ? "" : "s"}`}
+                    {c.lastPlayed ? `${c.pupils === null ? "" : " · "}last game ${fmtDate(c.lastPlayed)}` : ""}
+                    {!c.tracking ? " · not covered by the licence" : ""}
                   </small>
                 </span>
                 <button type="button" className="btn ghost" onClick={() => onClass(c.id)}>
@@ -159,11 +152,11 @@ export function TeacherHome({
           <p className="hint">
             {me.licence.plan === "none"
               ? "Classes need your school's School Licence. Ask your school's admin to start the licence or its 7-day free trial. Meanwhile you can host a quick class game."
-              : `Your school licence covers ${max} classes across the school, and they're all made. Your school admin chooses which classes the licence covers on the UMS school page.`}{" "}
+              : "Your school admin chooses which classes the licence covers on the UMS school page."}{" "}
             <Link to="/pricing">See the plans</Link>
           </p>
         )}
-        {ums && umsClasses.length > 0 && (
+        {umsClasses.length > 0 && (
           <>
             <h3>Your classes in your school account</h3>
             <p className="hint">
@@ -243,11 +236,6 @@ export function TeacherHome({
           {flags && (
             <button type="button" className="btn ghost" onClick={onFlags}>
               Flagged answers
-            </button>
-          )}
-          {me.admin && (
-            <button type="button" className="btn ghost" onClick={onAdmin}>
-              Teachers (admin)
             </button>
           )}
         </div>

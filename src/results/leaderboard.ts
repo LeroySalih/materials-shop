@@ -186,13 +186,13 @@ export const setHidden = (token: string, code: string, playerId: string, hidden:
   request<unknown>(`${at(code)}/players/${playerId}/hidden`, { method: "POST", token, body: JSON.stringify({ hidden }) }, f);
 
 /**
- * Joins a quick game (the game names the player), or a class's game with the pupil's place in the class.
+ * Joins a quick game (the game names the player), or a class's game as a pupil in the class, signed
+ * in with their school account (`umsToken`, their UMS context token).
  */
-export async function joinSession(code: string, opts: { classPupil?: { id: string; token: string } } = {}, f?: typeof fetch): Promise<Membership> {
-  const body = opts.classPupil ? { classPupilId: opts.classPupil.id, classPupilToken: opts.classPupil.token } : {};
+export async function joinSession(code: string, opts: { umsToken?: string | null } = {}, f?: typeof fetch): Promise<Membership> {
   const r = await request<{ playerId: string; playerToken: string; name: string; session: ClassSession; seed?: number | null; played?: boolean }>(
     `${at(normaliseCode(code))}/join`,
-    { method: "POST", body: JSON.stringify(body) },
+    { method: "POST", body: "{}", token: opts.umsToken ?? undefined },
     f,
   );
   return {
@@ -218,8 +218,17 @@ export function createReporter(m: Membership, gameId: string, fetchImpl: typeof 
   return createProgressReporter(`${at(m.code)}/players/${m.playerId}/plays/${gameId}`, m.playerToken, {}, fetchImpl, retryMs);
 }
 
-/** The same, for any progress URL; `extra` is sent with every report (a class sends the game's settings). */
-export function createProgressReporter(url: string, token: string, extra: Record<string, unknown>, fetchImpl: typeof fetch = fetch, retryMs = 1000) {
+/**
+ * The same, for any progress URL; `extra` is sent with every report (a class sends the game's
+ * settings). `token` is a token, or a function giving a fresh one (a UMS context token lasts 15 minutes).
+ */
+export function createProgressReporter(
+  url: string,
+  token: string | (() => Promise<string | null>),
+  extra: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch,
+  retryMs = 1000,
+) {
   let latest: Progress | null = null;
   let chain: Promise<unknown> = Promise.resolve();
 
@@ -227,7 +236,8 @@ export function createProgressReporter(url: string, token: string, extra: Record
     for (let attempt = 0; ; attempt++) {
       if (latest !== p) return null;
       try {
-        const r = await request<{ rank?: number | null; of?: number }>(url, { method: "POST", token, body: JSON.stringify({ ...extra, ...p }), keepalive: true }, fetchImpl);
+        const bearer = typeof token === "string" ? token : await token();
+        const r = await request<{ rank?: number | null; of?: number }>(url, { method: "POST", token: bearer ?? undefined, body: JSON.stringify({ ...extra, ...p }), keepalive: true }, fetchImpl);
         return { ok: true, rank: r.rank ?? null, of: r.of ?? 0 };
       } catch (e) {
         const status = (e as { status?: number }).status;

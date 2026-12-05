@@ -44,36 +44,29 @@ path `/api/auth`) that lasts until the browser closes. The session row
 from `MATERIAL_SHOP_OIDC_SECRET`; changing the secret simply signs everyone out.
 
 **Passwords**: Keycloak's own *Forgot password?* link resets them; Material-Shop has no reset
-flow under UMS (`/api/teacher/signup|signin|forgot|reset` answer 410, and old email sign-ins on a
-device are ignored). Pupils without email use Keycloak's *pupil card* page (school code, pupil ID,
+flow (the old `/api/teacher/signup|signin|forgot|reset` routes are gone). Pupils without email use Keycloak's *pupil card* page (school code, pupil ID,
 PIN); nothing here is different for them.
 
 ## Creating an account and joining a class
 
-UMS owns sign-up (its `/signup` and `/join` pages); nothing here collects a password.
+Accounts and joining are in UMS only (dino-ums notice, 5 Dec 2026): this site **only signs in**.
+There is no `/signup`, no `/join`, no *Join your class*, no `/api/auth/signup` or `/api/auth/join`,
+and no class join codes of its own.
 
-- **Create a teacher account** (`/signup`, the Teacher Free and Teacher Paid pages) goes to
-  `/api/auth/signup?return=<page>`, which sends the browser to
-  `https://ums.mr-salih.org/signup?app=material-shop&return_to=https://materials.mr-salih.org/api/auth/login?return=<page>`.
-  UMS has Keycloak check the teacher's email by link and make their own group on the free plan,
-  then returns to this site's sign-in, which is instant as they are signed in at Keycloak.
-- **Join your class** (the start screen for guests, and the menu's *Create Pupil Account*) goes
-  to `/api/auth/join?return=/play` (with `&code=` it opens that class): UMS's join page, where the
-  pupil types the teacher's code and picks a username or email and a password (no email check).
-  They wait until the teacher lets them in (docs/CLASSES.md).
+- Teachers get an account from their school (the school admin invites them in UMS).
+- Pupils join a class in UMS with the teacher's UMS code or link; the teacher lets them in (from
+  the class page here, or in UMS). Then their class is simply there when they sign in here:
+  their UMS pupil classes that the school gave Materials Shop ([CLASSES.md](CLASSES.md)).
 - **Sign in with a pupil card** adds `pupil_login=pin` to the Keycloak sign-in (school code,
   pupil ID, PIN from a card the teacher printed).
-- **Schools** don't sign up (Leroy, 4 Dec 2026): the School Licence page asks a signed-out visitor
-  to sign in; a signed-in teacher starts its trial or buys it for their group.
-
-`return_to` must start with `https://materials.mr-salih.org/` (UMS: `scripts/app-signup.sh
-material-shop https://materials.mr-salih.org/`).
+- Schools join UMS; the School Licence's trial and purchase are the school admin's, in UMS.
 
 ### When UMS refuses
 
 | UMS says | Where | What the person sees |
 | --- | --- | --- |
-| 403 `signup_required` (a Keycloak login that never finished UMS sign-up) | `/v1/me/groups` or `/v1/context` | sent to `details.signup_url` (UMS's own origin only) with `return_to` back to this site's sign-in |
+| 403 `signup_required` (a Keycloak login that never finished its UMS account) | `/v1/me/groups` or `/v1/context` | "Your account isn't finished. Ask your teacher." (`?signin_error=signup_required`); sent nowhere else |
+| 403 `app_not_enabled` | `/v1/context` | "Your school hasn't switched on the Materials Shop for your class." |
 | 403 `app_access_pending` / `app_access_revoked` | `/v1/context` | "waiting to be allowed into Materials Shop" / "can no longer use Materials Shop" |
 | 409 `group_required` | `/v1/context` | not sent: this app always names the group, after its own picker |
 
@@ -155,30 +148,8 @@ docker compose logs api --since 30m | grep '\[auth\]'
 
 ## Existing users
 
-Before switching, match existing teachers to UMS people (run on the server):
-
-```bash
-# 1. On the UMS server (in KSA), export person ids and emails. The file holds personal data:
-#    copy it straight to the Material-Shop server and delete both copies when done.
-psql "$UMS_DATABASE_URL" -c "\copy (select p.id as person_id, lower(a.email) as email from person p join account a on a.id = p.account_id where p.status = 'active') to 'ums-people.csv' csv header"
-
-# 2. On the Material-Shop server:
-docker compose cp ums-people.csv api:/data/ums-people.csv
-docker compose exec api node map-ums-users.mjs /data/ums-people.csv            # dry run: the report
-docker compose exec api node map-ums-users.mjs /data/ums-people.csv --apply    # write the email matches
-docker compose exec api rm /data/ums-people.csv
-```
-
-The script (`server/map-ums-users.mjs`) matches each teacher **by id first** (a DINO id that is a
-UMS person id), **then by email** for teachers with their own email account, and reports everyone
-not matched by id: email matches (check them), *AMBIGUOUS* (several UMS people share the email),
-*CONFLICT* (the person already has another teacher row here: two accounts, merge by hand) and
-*UNMATCHED*. It also counts pupils and players whose DINO id is not in UMS. `--apply` writes only
-the email matches (`dino_sub` = person id, `ums_mapped_at`), in one transaction. Take a backup first
-(`./scripts/deploy.sh` does, or `docker compose exec api node backup.mjs`).
-
-A teacher not matched gets a new teacher row (on the free plan) the first time they sign in
-with UMS; their old classes stay on the old row.
+There are none to carry over: migration 15 (5 Dec 2026) started clean, with Leroy's agreement.
+Everyone signs in with UMS and their classes come from UMS.
 
 ## Data residency
 

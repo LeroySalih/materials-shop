@@ -259,7 +259,7 @@ const MIGRATIONS = [
    ALTER TABLE schools ADD COLUMN ums_group_id TEXT;
    CREATE UNIQUE INDEX schools_ums_group ON schools (ums_group_id) WHERE ums_group_id IS NOT NULL;`,
 
-  // 11: a sign-in's kind of sign-up. No longer used: UMS's own /signup page makes accounts now
+  // 11: a sign-in's kind of sign-up. Dropped in migration 15: this site only signs in
   // (migration 12). Kept, as migrations are never edited.
   `ALTER TABLE ums_logins ADD COLUMN signup TEXT;`,
 
@@ -274,7 +274,7 @@ const MIGRATIONS = [
   // 13: UMS data rules (5 Dec 2026, docs/DATA-RULES.md). UMS is the only sign-in and the only
   // source of plans, so the app's own licences, codes, Paddle records and email sign-ins go:
   // billing_events held raw Paddle webhooks (emails, addresses). Teachers' emails and password
-  // hashes stay until server/retire-legacy.mjs has been run (it maps or deletes those teachers).
+  // hashes stayed until then; migration 15 dropped the teachers table.
   // A quick class game is a zero-data game: hosted with a random host token (its hash here, no
   // account), players named by the game, everything deleted when it ends (leaderboard.mjs).
   // A flag gives a fixed reason instead of a typed comment.
@@ -294,14 +294,117 @@ const MIGRATIONS = [
   // reached (billing.mjs refreshLicensed, accounts.mjs activeClassIds).
   `ALTER TABLE schools ADD COLUMN ums_licensed TEXT;
    ALTER TABLE schools ADD COLUMN ums_licensed_at TEXT;`,
+
+  // 15: UMS is the only source of schools, classes, pupils, plans and covered classes (Leroy, 5 Dec
+  // 2026: "only storing game specific data against UMS provided IDs"; a clean start, the old data
+  // is dropped). Nothing here copies UMS: no teachers, schools, class names or pupil names. What is
+  // kept is the game's own data, keyed on UMS ids:
+  //   shop_classes  a UMS class that uses Materials Shop: its game settings, and when it was added
+  //                 (its school's UMS id orders classes for the licence until the school chooses)
+  //   class_plays   each pupil's games in a class, by UMS class id and person id
+  //   homework      set for a UMS class
+  //   sessions      class games (ums_class_id) and quick class games (host_hash); players and plays
+  //                 as before. A class game's player has a person id and no stored name: the
+  //                 teacher's board reads names from UMS.
+  // Typed comments on flags from before 5 Dec 2026 are emptied (a flag now gives a fixed reason).
+  // ums_logins.signup (migration 11) goes: this site only signs in (dino-ums notice, 5 Dec).
+  `DROP TABLE IF EXISTS plays;
+   DROP TABLE IF EXISTS players;
+   DROP TABLE IF EXISTS sessions;
+   DROP TABLE IF EXISTS class_plays;
+   DROP TABLE IF EXISTS homework;
+   DROP TABLE IF EXISTS class_pupils;
+   DROP TABLE IF EXISTS classes;
+   DROP TABLE IF EXISTS teachers;
+   DROP TABLE IF EXISTS schools;
+   UPDATE flags SET comment = '';
+   ALTER TABLE ums_logins DROP COLUMN signup;
+   CREATE TABLE shop_classes (
+     ums_class_id   TEXT PRIMARY KEY,
+     ums_school_id  TEXT NOT NULL,
+     settings       TEXT,
+     added_at       TEXT NOT NULL
+   );
+   CREATE INDEX shop_classes_school ON shop_classes (ums_school_id, added_at);
+   CREATE TABLE homework (
+     id            TEXT PRIMARY KEY,
+     ums_class_id  TEXT NOT NULL REFERENCES shop_classes (ums_class_id) ON DELETE CASCADE,
+     title         TEXT NOT NULL DEFAULT '',
+     settings      TEXT NOT NULL,
+     games         INTEGER NOT NULL DEFAULT 1,
+     set_at        TEXT NOT NULL,
+     due_at        TEXT NOT NULL
+   );
+   CREATE INDEX homework_class ON homework (ums_class_id, due_at);
+   CREATE TABLE class_plays (
+     ums_class_id  TEXT NOT NULL REFERENCES shop_classes (ums_class_id) ON DELETE CASCADE,
+     person_id     TEXT NOT NULL,
+     game_id       TEXT NOT NULL,
+     settings      TEXT NOT NULL,
+     started_at    TEXT NOT NULL,
+     updated_at    TEXT NOT NULL,
+     money         INTEGER NOT NULL DEFAULT 0,
+     served        INTEGER NOT NULL DEFAULT 0,
+     full          INTEGER NOT NULL DEFAULT 0,
+     finished      INTEGER NOT NULL DEFAULT 0,
+     session_code  TEXT,
+     answers       TEXT,
+     homework_id   TEXT REFERENCES homework (id) ON DELETE SET NULL,
+     completed     INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (ums_class_id, person_id, game_id)
+   );
+   CREATE INDEX class_plays_person ON class_plays (person_id);
+   CREATE INDEX class_plays_homework ON class_plays (homework_id);
+   CREATE TABLE sessions (
+     id            TEXT PRIMARY KEY,
+     code          TEXT NOT NULL UNIQUE,
+     owner_sub     TEXT NOT NULL DEFAULT '',
+     title         TEXT NOT NULL DEFAULT '',
+     settings      TEXT NOT NULL,
+     created_at    TEXT NOT NULL,
+     closes_at     TEXT NOT NULL,
+     closed_at     TEXT,
+     live          INTEGER NOT NULL DEFAULT 0,
+     started_at    TEXT,
+     seed          INTEGER,
+     ums_class_id  TEXT REFERENCES shop_classes (ums_class_id) ON DELETE CASCADE,
+     host_hash     TEXT
+   );
+   CREATE INDEX sessions_owner ON sessions (owner_sub, created_at);
+   CREATE INDEX sessions_class ON sessions (ums_class_id, created_at);
+   CREATE TABLE players (
+     id          TEXT PRIMARY KEY,
+     session_id  TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+     token_hash  TEXT NOT NULL,
+     person_id   TEXT,
+     name        TEXT NOT NULL DEFAULT '',
+     joined_at   TEXT NOT NULL,
+     hidden      INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX players_session ON players (session_id);
+   CREATE UNIQUE INDEX players_person ON players (session_id, person_id) WHERE person_id IS NOT NULL;
+   CREATE TABLE plays (
+     player_id   TEXT NOT NULL REFERENCES players (id) ON DELETE CASCADE,
+     game_id     TEXT NOT NULL,
+     started_at  TEXT NOT NULL,
+     updated_at  TEXT NOT NULL,
+     money       INTEGER NOT NULL DEFAULT 0,
+     served      INTEGER NOT NULL DEFAULT 0,
+     full        INTEGER NOT NULL DEFAULT 0,
+     finished    INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (player_id, game_id)
+   );`,
 ];
 
-/** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */
-export function openDb(file) {
+/**
+ * Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests; `upTo` stops at
+ * an older version (tests of an upgrade).
+ */
+export function openDb(file, { upTo = MIGRATIONS.length } = {}) {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
   const current = db.prepare("PRAGMA user_version").get().user_version;
-  for (let v = current; v < MIGRATIONS.length; v++) {
+  for (let v = current; v < Math.min(upTo, MIGRATIONS.length); v++) {
     db.exec("BEGIN");
     try {
       db.exec(MIGRATIONS[v]);

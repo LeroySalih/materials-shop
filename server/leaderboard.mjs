@@ -1,8 +1,10 @@
 // Class games and quick class games (docs/LEADERBOARD.md, docs/DATA-RULES.md).
 //
 // A **class game** is started by a teacher (signed in with their school account) for one of their
-// UMS classes: the class's pupils join with their place in the class, named as UMS names them
-// ("Sam T."), and their games are kept with the class (classes.mjs) under the school's agreement.
+// UMS classes in Materials Shop: the class's pupils join signed in with their school account (UMS
+// says who is in the class), and their games are kept with the class (classes.mjs) under the
+// school's agreement. A player keeps their person id, never a name: the teacher's board reads the
+// pupils' names from UMS each time.
 //
 // A **quick class game** is a zero-data game: anyone can host one, with no account. The host gets a
 // random host token, held in that browser tab only; every player is given a random name by the
@@ -10,13 +12,13 @@
 // or OPEN_HOURS + GRACE_MINUTES pass) the session, its players and their games are deleted
 // (purgeOldSessions, run every few minutes). Nothing about a quick game is logged.
 //
-//   POST /api/sessions                                  {settings, live, classId?}: with classId, the class's teacher
+//   POST /api/sessions                                  {settings, live, classId?}: with classId (a UMS class id), its teacher
 //                                                       starts a class game; without, anyone starts a quick game
 //                                                       and gets {hostToken} (rate-limited per address, in memory)
 //   GET  /api/sessions                                  teacher: their class games from the last 30 days
 //   GET  /api/sessions/<code>                           anyone: settings, whether it is open
 //   POST /api/sessions/<code>/join                      a quick game: anyone, {} (the game names them);
-//                                                       a class game: its pupils, {classPupilId, classPupilToken}
+//                                                       a class game: its pupils, with their context token (Bearer)
 //   GET  /api/sessions/<code>/players/<id>             the player (Bearer player token): has the live game started?
 //   POST /api/sessions/<code>/players/<id>/plays/<gameId>  the player (Bearer player token): {money, served, full, finished}
 //   GET  /api/sessions/<code>/board                     the host (Bearer host token) or the class game's teacher: the ranked board
@@ -167,40 +169,39 @@ export function rankPlayers(players, plays, nowMs) {
 export function purgeOldSessions(db, now = new Date()) {
   const graceAgo = new Date(now.getTime() - GRACE_MINUTES * 60_000).toISOString();
   const cutoff = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
-  const quick = db.prepare("DELETE FROM sessions WHERE class_id IS NULL AND coalesce(closed_at, closes_at) < ?").run(graceAgo).changes;
+  const quick = db.prepare("DELETE FROM sessions WHERE ums_class_id IS NULL AND coalesce(closed_at, closes_at) < ?").run(graceAgo).changes;
   const old = db.prepare("DELETE FROM sessions WHERE created_at < ?").run(cutoff).changes;
   return quick + old;
 }
 
 /**
  * Returns a request handler for /api/sessions…, or null for other paths.
- * `h` gives the shared helpers: send, readBody, accounts (teachers and plans, accounts.mjs),
- * codeTaken (a class already uses the code), limited (rate limit, in memory), address, now.
+ * `h` gives the shared helpers: send, readBody, user, umsApi, accounts (teachers and plans,
+ * accounts.mjs), limited (rate limit, in memory), address, now.
  */
 export function createLeaderboard(db, h) {
   const q = {
     insertSession: db.prepare(
-      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed, class_id, host_hash)
+      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed, ums_class_id, host_hash)
        VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed, :classId, :hostHash)`,
     ),
     sessionByCode: db.prepare("SELECT * FROM sessions WHERE code = ?"),
     sessionsOf: db.prepare(
       `SELECT s.*, (SELECT count(*) FROM players p WHERE p.session_id = s.id) AS players
-       FROM sessions s WHERE owner_sub = ? AND class_id IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 50`,
+       FROM sessions s WHERE owner_sub = ? AND ums_class_id IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 50`,
     ),
     setStarted: db.prepare("UPDATE sessions SET started_at = ? WHERE id = ? AND started_at IS NULL"),
     setOpen: db.prepare("UPDATE sessions SET closed_at = :closedAt, closes_at = :closesAt WHERE id = :id"),
     removeSession: db.prepare("DELETE FROM sessions WHERE id = ?"),
-    playersOf: db.prepare("SELECT id, name, hidden, joined_at AS joinedAt FROM players WHERE session_id = ?"),
+    playersOf: db.prepare("SELECT id, name, person_id AS personId, hidden, joined_at AS joinedAt FROM players WHERE session_id = ?"),
     namesOf: db.prepare("SELECT lower(name) AS n FROM players WHERE session_id = ?"),
     playerCount: db.prepare("SELECT count(*) AS n FROM players WHERE session_id = ?"),
     playerById: db.prepare("SELECT * FROM players WHERE session_id = ? AND id = ?"),
-    playerByClassPupil: db.prepare("SELECT * FROM players WHERE session_id = ? AND class_pupil_id = ?"),
-    classOf: db.prepare("SELECT * FROM classes WHERE id = ?"),
-    classPupil: db.prepare("SELECT * FROM class_pupils WHERE class_id = ? AND id = ?"),
+    playerByPerson: db.prepare("SELECT * FROM players WHERE session_id = ? AND person_id = ?"),
+    shopClass: db.prepare("SELECT 1 FROM shop_classes WHERE ums_class_id = ?"),
     insertPlayer: db.prepare(
-      `INSERT INTO players (id, session_id, token_hash, dino_sub, name, joined_at, class_pupil_id)
-       VALUES (:id, :sessionId, :tokenHash, :sub, :name, :joinedAt, :classPupilId)`,
+      `INSERT INTO players (id, session_id, token_hash, person_id, name, joined_at)
+       VALUES (:id, :sessionId, :tokenHash, :personId, :name, :joinedAt)`,
     ),
     setToken: db.prepare("UPDATE players SET token_hash = ? WHERE id = ?"),
     setHidden: db.prepare("UPDATE players SET hidden = ? WHERE id = ? AND session_id = ?"),
@@ -225,7 +226,7 @@ export function createLeaderboard(db, h) {
   const isOpen = (s) => !s.closed_at && nowIso() < s.closes_at;
   /** Games already under way may still report until GRACE_MINUTES after the session stops. */
   const takesUpdates = (s) => nowIso() < minutesAfter(s.closed_at ?? s.closes_at, GRACE_MINUTES);
-  const isQuick = (s) => !s.class_id;
+  const isQuick = (s) => !s.ums_class_id;
   const publicSession = (s) => ({
     code: s.code,
     title: s.title,
@@ -233,7 +234,7 @@ export function createLeaderboard(db, h) {
     open: isOpen(s),
     live: Boolean(s.live),
     startedAt: s.started_at ?? null,
-    classId: s.class_id ?? null,
+    classId: s.ums_class_id ?? null,
     /** A quick game: zero personal data, deleted when it ends. */
     quick: isQuick(s),
     createdAt: s.created_at,
@@ -242,18 +243,10 @@ export function createLeaderboard(db, h) {
     deletedAt: isQuick(s) ? minutesAfter(s.closed_at ?? s.closes_at, GRACE_MINUTES) : null,
   });
 
-  function uniqueName(sessionId, name) {
-    const taken = new Set(q.namesOf.all(sessionId).map((r) => r.n));
-    if (!taken.has(name.toLowerCase())) return name;
-    for (let i = 2; ; i++) {
-      const n = `${name} ${i}`;
-      if (!taken.has(n.toLowerCase())) return n;
-    }
-  }
-
-  function board(s) {
+  /** The board; a class game's players are named from UMS's roster (`nameOf`), never from storage. */
+  function board(s, nameOf = null) {
     const ranked = rankPlayers(
-      q.playersOf.all(s.id).map((p) => ({ ...p, hidden: Boolean(p.hidden) })),
+      q.playersOf.all(s.id).map((p) => ({ ...p, name: p.personId && nameOf ? nameOf(p.personId) : p.name, hidden: Boolean(p.hidden) })),
       q.playsOf.all(s.id).map((g) => ({ ...g, finished: Boolean(g.finished) })),
       h.now().getTime(),
     );
@@ -299,14 +292,32 @@ export function createLeaderboard(db, h) {
       return bearer && hash(bearer) === s.host_hash ? { teacher: null } : null;
     }
     const t = await h.accounts.teacher(req);
-    return t && t.row.id === s.owner_sub ? { teacher: t } : null;
+    return t && t.sub === s.owner_sub ? { teacher: t } : null;
+  }
+
+  /** One of the teacher's UMS classes that uses Materials Shop, as UMS gives it, or null. */
+  async function teachersClass(t, id) {
+    if (typeof id !== "string" || !/^[0-9A-Za-z-]{1,64}$/.test(id) || !q.shopClass.get(id)) return null;
+    return (await h.accounts.myTeaching(t)).find((c) => c.id === id) ?? null;
+  }
+
+  /** Names for a class game's players, from the class's roster in UMS (the teacher's token). */
+  async function classNamer(who, s) {
+    if (!s.ums_class_id || !who.teacher) return null;
+    let pupils = [];
+    try {
+      pupils = (await h.umsApi.members(who.teacher.ums.token, s.ums_class_id)).members.filter((p) => p.role === "pupil");
+    } catch (e) {
+      if (e.status !== 403 && e.status !== 404) throw e;
+    }
+    const names = new Map(pupils.map((p) => [p.personId, shortName(`${p.givenName} ${p.familyName}`) || "A pupil"]));
+    return (id) => names.get(id) ?? "A pupil who has left the class";
   }
 
   function insertSession(base) {
     const createdAt = nowIso();
     for (let tries = 0; tries < 10; tries++) {
       const code = newCode();
-      if (h.codeTaken?.(code)) continue;
       const s = { id: randomUUID(), code, createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60), seed: base.live ? randomInt(1, MAX_SEED) : null, ...base };
       try {
         q.insertSession.run(s);
@@ -326,7 +337,7 @@ export function createLeaderboard(db, h) {
       if (req.method === "GET") {
         const t = await h.accounts.requireTeacher(req);
         const since = new Date(h.now().getTime() - KEEP_DAYS * 86_400_000).toISOString();
-        return send(res, 200, { sessions: q.sessionsOf.all(t.row.id, since).map((s) => ({ ...publicSession(s), players: s.players })) });
+        return send(res, 200, { sessions: q.sessionsOf.all(t.sub, since).map((s) => ({ ...publicSession(s), players: s.players })) });
       }
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
       const body = await readBody(req);
@@ -344,12 +355,12 @@ export function createLeaderboard(db, h) {
       }
 
       const t = await h.accounts.requireTeacher(req);
-      const c = typeof body.classId === "string" && UUID.test(body.classId) ? q.classOf.get(body.classId) : null;
-      if (!c || c.teacher_id !== t.row.id || !c.ums_class_id) return send(res, 404, { error: "No such class." });
-      if (live) h.accounts.requireLiveGames(t);
-      h.accounts.requireActiveClass(t, c.id, "start live games");
+      const c = await teachersClass(t, body.classId);
+      if (!c) return send(res, 404, { error: "No such class." });
+      if (live) await h.accounts.requireLiveGames(t);
+      await h.accounts.requireActiveClass(t, c, "start live games");
       const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
-      const s = insertSession({ ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: c.id, hostHash: null });
+      const s = insertSession({ ownerSub: t.sub, title, settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: c.id, hostHash: null });
       if (!s) return send(res, 503, { error: "Couldn't make a join code. Try again." });
       return send(res, 201, publicSession(s));
     }
@@ -373,24 +384,25 @@ export function createLeaderboard(db, h) {
         if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
         if (q.playerCount.get(s.id).n >= MAX_QUICK_PLAYERS) return send(res, 409, { error: "This class game is full." });
         const name = randomName(new Set(q.namesOf.all(s.id).map((r) => r.n)));
-        const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), sub: null, name, joinedAt: nowIso(), classPupilId: null };
+        const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), personId: null, name, joinedAt: nowIso() };
         q.insertPlayer.run(player);
         return send(res, 201, { playerId: player.id, playerToken: token, name, session: publicSession(s), ...playerState(s, player.id) });
       }
-      // A class game: only the class's pupils, with their place in the class.
-      const p = typeof body?.classPupilId === "string" && UUID.test(body.classPupilId) ? q.classPupil.get(s.class_id, body.classPupilId) : null;
-      if (!p || typeof body.classPupilToken !== "string" || p.token_hash !== hash(body.classPupilToken)) {
-        return send(res, 401, { error: "This class game is for your teacher's class. Sign in with your school account and join from the start screen." });
-      }
-      const existing = q.playerByClassPupil.get(s.id, p.id);
+      // A class game: only the class's pupils, signed in with their school account (UMS says who is in it).
+      const u = await h.user(req);
+      const inClass = u?.token ? (await h.umsApi.myClasses(u.token)).some((c) => c.id === s.ums_class_id && c.role === "pupil") : false;
+      if (!inClass) return send(res, 401, { error: "This class game is for your teacher's class. Sign in with your school account and join from the start screen." });
+      const name = shortName(u.name) || "You";
+      const existing = q.playerByPerson.get(s.id, u.sub);
       if (existing && takesUpdates(s)) {
         q.setToken.run(hash(token), existing.id);
-        return send(res, 200, { playerId: existing.id, playerToken: token, name: existing.name, session: publicSession(s), ...playerState(s, existing.id) });
+        return send(res, 200, { playerId: existing.id, playerToken: token, name, session: publicSession(s), ...playerState(s, existing.id) });
       }
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
-      const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), sub: p.dino_sub, name: uniqueName(s.id, p.name), joinedAt: nowIso(), classPupilId: p.id };
+      // No name is kept: the board names class players from UMS.
+      const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), personId: u.sub, name: "", joinedAt: nowIso() };
       q.insertPlayer.run(player);
-      return send(res, 201, { playerId: player.id, playerToken: token, name: player.name, session: publicSession(s), ...playerState(s, player.id) });
+      return send(res, 201, { playerId: player.id, playerToken: token, name, session: publicSession(s), ...playerState(s, player.id) });
     }
 
     const me = /^\/players\/([0-9a-f-]{36})$/.exec(rest);
@@ -443,14 +455,14 @@ export function createLeaderboard(db, h) {
 
     if (rest === "/board" && req.method === "GET") {
       if (!who) return notYours("see its board");
-      return send(res, 200, { session: publicSession(s), players: board(s) });
+      return send(res, 200, { session: publicSession(s), players: board(s, await classNamer(who, s)) });
     }
 
     if (rest === "/open" && req.method === "POST") {
       if (!who) return notYours("change it");
       const body = await readBody(req);
       if (typeof body?.open !== "boolean") return send(res, 400, { error: "Expected {open: true|false}." });
-      if (body.open && who.teacher && s.class_id) h.accounts.requireActiveClass(who.teacher, s.class_id, "reopen class games");
+      if (body.open && who.teacher && s.ums_class_id) await h.accounts.requireActiveClass(who.teacher, await teachersClass(who.teacher, s.ums_class_id), "reopen class games");
       if (body.open && isQuick(s) && !takesUpdates(s)) return send(res, 410, { error: "This game has ended. Start a new one." });
       if (body.open) q.setOpen.run({ id: s.id, closedAt: null, closesAt: minutesAfter(nowIso(), OPEN_HOURS * 60) });
       else if (isOpen(s)) q.setOpen.run({ id: s.id, closedAt: nowIso(), closesAt: s.closes_at });
@@ -461,8 +473,8 @@ export function createLeaderboard(db, h) {
       if (!who) return notYours("start it");
       if (!s.live) return send(res, 400, { error: "This class game isn't a live game: players start when they're ready." });
       if (who.teacher) {
-        h.accounts.requireLiveGames(who.teacher);
-        if (s.class_id) h.accounts.requireActiveClass(who.teacher, s.class_id, "start live games");
+        await h.accounts.requireLiveGames(who.teacher);
+        if (s.ums_class_id) await h.accounts.requireActiveClass(who.teacher, await teachersClass(who.teacher, s.ums_class_id), "start live games");
       }
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Start a new one." });
       q.setStarted.run(nowIso(), s.id);

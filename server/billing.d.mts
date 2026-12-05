@@ -1,4 +1,3 @@
-export const UMS_APP: string;
 export const SCHOOL_PLAN: string;
 export function licenceFromUms(
   stored: { plan: { plan_code?: string; plan_name?: string; source?: string; is_trial?: boolean } | null; features: Record<string, unknown> } | null,

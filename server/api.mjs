@@ -8,9 +8,13 @@
 //   GET  /api/flags                 a UMS teacher or school_admin capacity
 //   POST /api/flags/<id>/checked    the same: marks a flag as checked ({"checked": false} undoes it)
 //   /api/sessions…                  class games and quick class games: see leaderboard.mjs
-//   /api/teacher…, /api/admin…      the teacher and their plan: see accounts.mjs
+//   /api/teacher/me                 the teacher and their plan, read from UMS: see accounts.mjs
 //   /api/billing…                   the School Licence's trial and checkout through UMS: see billing.mjs
-//   /api/classes…, /api/class/…, /api/my-classes   UMS classes and their pupils: see classes.mjs
+//   /api/classes…, /api/school…, /api/my-classes…   UMS classes and their games: see classes.mjs
+//
+// UMS is the only source of schools, classes, pupils, names, plans and covered classes: read live
+// with the caller's context token (ums-api.mjs), never stored. The database keeps only game data
+// keyed on UMS ids (db.mjs, migration 15).
 //   GET  /api/me/data               the signed-in person: everything stored about them (profile.mjs)
 //
 // Run: node server/api.mjs   (env: see .env.example)
@@ -27,6 +31,7 @@ import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
 import { createOidc } from "./oidc.mjs";
 import { createProfile } from "./profile.mjs";
 import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextToken } from "./ums.mjs";
+import { createUmsApi } from "./ums-api.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
@@ -59,7 +64,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
     `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, reason, game_id)
      VALUES (:id, :at, :jobId, :matId, :propId, :outcome, :contentVersion, :reason, :gameId)`,
   );
-  // A comment typed before 5 Dec 2026 is still shown until server/retire-legacy.mjs clears it.
   const selectFlags = db.prepare(
     `SELECT id, at, job_id AS jobId, mat_id AS matId, prop_id AS propId, outcome,
             content_version AS contentVersion, reason, comment, game_id AS gameId, checked_at AS checkedAt
@@ -131,9 +135,8 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       admin: umsAdmins.has(claims.sub),
       caps: claims.caps,
       grp: claims.grp,
-      // For asking UMS about this person's plan (billing.mjs); kept in memory only.
+      // For asking UMS about this person (ums-api.mjs); kept in memory only.
       token: m[1],
-      ent: claims.ent ?? null,
     };
     userCache.set(key, { user, until: Math.min(now().getTime() + 60_000, claims.exp * 1000) });
     if (userCache.size > 1000) userCache.clear();
@@ -146,13 +149,12 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   // The address is used for rate limits only, in memory (`limited`), and never logged or stored.
   // cf-connecting-ip is read while the site is still behind the Cloudflare tunnel (docs/DATA-RULES.md).
   const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
-  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin };
-  let accounts;
-  const billing = createBilling(db, helpers, umsCfg.umsOrigin, () => accounts);
-  helpers.billing = billing;
-  accounts = createAccounts(db, helpers);
-  const classes = createClasses(db, helpers, accounts, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience });
-  const leaderboard = createLeaderboard(db, { ...helpers, accounts, codeTaken: classes.freeCodeCheck });
+  const umsApi = createUmsApi({ fetchImpl, now }, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience, memoSeconds: umsCfg.memoSeconds ?? 20 });
+  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin };
+  const accounts = createAccounts(db, helpers);
+  const billing = createBilling(helpers, () => accounts);
+  const classes = createClasses(db, helpers, accounts);
+  const leaderboard = createLeaderboard(db, { ...helpers, accounts });
   const profile = createProfile(db);
 
   async function handle(req, res) {
@@ -190,7 +192,9 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
     if (path === "/api/me/data" && req.method === "GET") {
       const u = await signedInUser(req);
       if (!u) return send(res, 401, { error: "Sign in to see your data." });
-      return send(res, 200, { ...profile.dataFor(u.sub), provider: "ums" });
+      // Class names come from UMS for this page; if UMS can't be asked, the games still show.
+      const names = new Map((await umsApi.myClasses(u.token).catch(() => [])).map((c) => [c.id, c.name]));
+      return send(res, 200, { ...profile.dataFor(u.sub, names), provider: "ums" });
     }
 
     if (path.startsWith("/api/auth/")) {
@@ -202,7 +206,7 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       const handled = await leaderboard(req, res, path);
       if (handled !== null) return handled;
     }
-    if (path.startsWith("/api/teacher/") || path.startsWith("/api/admin/")) {
+    if (path.startsWith("/api/teacher/")) {
       const handled = await accounts.handle(req, res, path);
       if (handled !== null) return handled;
     }
@@ -210,7 +214,7 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       const handled = await billing.handle(req, res, path);
       if (handled !== null) return handled;
     }
-    if (path.startsWith("/api/classes") || path.startsWith("/api/class/") || path === "/api/my-classes" || path === "/api/school" || path.startsWith("/api/school/")) {
+    if (path.startsWith("/api/classes") || path.startsWith("/api/my-classes") || path === "/api/school" || path.startsWith("/api/school/")) {
       const handled = await classes.handle(req, res, path);
       if (handled !== null) return handled;
     }

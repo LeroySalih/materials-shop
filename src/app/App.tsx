@@ -6,10 +6,9 @@ import { useAuth, type Auth } from "../auth/useAuth";
 import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership, type PupilHomework } from "../results/classroom";
 import { createProgressReporter, createReporter, loadMembership, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
 import { Account } from "../teacher/Account";
-import { Admin } from "../teacher/Admin";
 import { ClassView } from "../teacher/ClassView";
 import { SchoolResults } from "../teacher/SchoolResults";
-import { SignInPage, SignUpPage } from "../teacher/SignIn";
+import { SignInPage } from "../teacher/SignIn";
 import { TeacherHome } from "../teacher/TeacherHome";
 import { useTeacher, type Teacher } from "../teacher/useTeacher";
 import { Board } from "./ClassGames";
@@ -22,7 +21,6 @@ import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
 import { PupilsPlan, SchoolLicencePlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
 import { Profile } from "./Profile";
-import { JoinPage } from "./JoinPage";
 import { Link, matchPath, navigate, usePath } from "./router";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
@@ -63,7 +61,7 @@ function seedFor(gameNo: number): number {
 }
 
 /** Pages that already show sign-in problems and the group picker themselves. */
-const OWN_AUTH_NOTICES = new Set(["/", "/play", "/signin", "/signup", "/join"]);
+const OWN_AUTH_NOTICES = new Set(["/", "/play", "/signin"]);
 
 /** On every other page: a sign-in that failed or ended says so, and someone in several groups picks one. */
 function AuthNotice({ auth }: { auth: Auth }) {
@@ -247,8 +245,6 @@ export function App() {
   if (path === "/contact") return withBar(<Contact />);
   if (path === "/profile") return withBar(<Profile auth={auth} teacher={teacher} saved={saved} membership={membership} classroom={classroom} />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
-  if (path === "/join") return withBar(<JoinPage auth={auth} />);
-  if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
   if (path === "/host") return withBar(<HostPage settings={saved.settings} leaderboard={auth.config.leaderboard} />);
   if (path === "/play") {
     return withBar(
@@ -272,7 +268,6 @@ export function App() {
         onStartLive={startLive}
         classroom={classroom}
         onJoinedClass={joinedClass}
-        onLeaveClass={() => joinedClass(null)}
         onHomework={startHomework}
         teacherName={teacherName}
       />,
@@ -316,13 +311,11 @@ function TeacherPages({ path, teacher, auth, saved }: { path: string; teacher: T
         onClassGames={() => navigate("/host")}
         onFlags={() => navigate("/teacher/flags")}
         onAccount={account}
-        onAdmin={() => navigate("/teacher/admin")}
         onSchool={() => navigate("/teacher/school")}
       />
     );
   }
   if (path === "/teacher/account") return <Account teacher={teacher} onBack={home} />;
-  if (path === "/teacher/admin") return <Admin teacher={teacher} onBack={home} />;
   if (path === "/teacher/school") return <SchoolResults teacher={teacher} onBack={home} onClass={classPage} />;
   if (path === "/teacher/flags") return <Flags auth={auth} onBack={home} />;
   // Quick games need no account: they moved to /host.
@@ -390,7 +383,7 @@ function Game({
     classroom
       ? createProgressReporter(
           classPlayUrl(classroom, gameId),
-          classroom.pupilToken,
+          auth.userToken,
           homework ? { settings, homework: homework.id } : { settings, session: membership?.code ?? null },
         )
       : null,

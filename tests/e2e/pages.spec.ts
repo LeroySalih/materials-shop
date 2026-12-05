@@ -31,7 +31,7 @@ test("the landing page leads to the game; signed out, the top bar has only Sign 
   await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
   const site = page.getByRole("navigation", { name: "Site" });
   await expect(site.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  for (const name of ["Join your class", "Host a quick class game", "Ask your school to join"]) await expect(site.getByRole("link", { name })).toHaveCount(0);
+  for (const name of ["Join your class", "Host a quick class game", "Ask your school to join", "Sign up"]) await expect(site.getByRole("link", { name })).toHaveCount(0);
 
   await expect(page.getByRole("link", { name: "Host a quick class game" })).toHaveCount(0); // for signed-in teachers only
   await expect(page.getByRole("heading", { name: "Built on the specification" })).toHaveCount(0);

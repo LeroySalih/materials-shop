@@ -43,6 +43,8 @@ export function signInErrorMessage(code: string | null): string | null {
     {
       cancelled: "Sign-in was cancelled.",
       expired: "That sign-in took too long. Please try again.",
+      signup_required: "Your account isn't finished. Ask your teacher.",
+      app_not_enabled: "Your school hasn't switched on the Materials Shop for your class.",
       no_account: "Your sign-in worked, but the school sign-in service has no account for you. Ask your teacher.",
       account_not_active: "Your school account is suspended. Ask your teacher.",
       app_not_registered: "Materials Shop isn't switched on in the school sign-in service yet. Ask the site's admin.",
@@ -50,9 +52,9 @@ export function signInErrorMessage(code: string | null): string | null {
       context: "Your school account can't use Materials Shop at the moment. Ask your teacher.",
       app_access_pending: "Your account is waiting to be allowed into Materials Shop. Ask your teacher.",
       app_access_revoked: "Your account can no longer use Materials Shop. Ask your teacher.",
-      no_school: "Your account isn't in a school that uses Materials Shop. Teachers get an account when their school invites them; you can still host a quick class game without one.",
+      no_school: "Your account isn't in a school that uses Materials Shop. Teachers get an account from their school.",
       app_holds_no_personal_data: "Materials Shop can't use school accounts in this group. Ask your school.",
-      invitation_required: "Teacher accounts come from your school's invitation. Ask the person who runs your school's account; you can still host a quick class game without one.",
+      invitation_required: "Teachers get an account from their school. Ask the person who runs your school's account.",
       unreachable: "Couldn't reach the school sign-in service. Try again when you're online.",
     }[code] ?? "Sign-in didn't work. Please try again."
   );
@@ -83,17 +85,6 @@ export function startUmsSignIn({ pin = false, back }: { pin?: boolean; back?: st
   const p = new URLSearchParams({ return: back ?? window.location.pathname + window.location.search });
   if (pin) p.set("pin", "1");
   window.location.assign(`/api/auth/login?${p}`);
-}
-
-/**
- * UMS's own page, via this site's server: a pupil's "Join your class" (/join, optionally with the
- * teacher's code). UMS sends them back to this site's sign-in, then to `back`. There is no public
- * teacher sign-up: teachers come from their school's invitation.
- */
-export function umsPageUrl(page: "join", back: string, code?: string): string {
-  const p = new URLSearchParams({ return: back });
-  if (code) p.set("code", code);
-  return `/api/auth/${page}?${p}`;
 }
 
 /** Ends the Keycloak session and this site's, then sends the browser to Keycloak to clear its cookie. */

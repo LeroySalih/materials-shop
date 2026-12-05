@@ -5,7 +5,6 @@
 // it sends as a Bearer token to the rest of the API. See docs/UMS-LOGIN.md.
 //
 //   GET  /api/auth/login              starts sign-in: redirects to Keycloak (?pin=1: the pupil card page)
-//   GET  /api/auth/join[?code=]       "Join your class": UMS's join page (pupils), then back here to sign in
 //   GET  /api/auth/callback           Keycloak returns here (the redirect URI to register)
 //   GET  /api/auth/session            {state: "signed_out" | "no_group" | "pick_group" | "signed_in", …};
 //                                     renews the context token when it is near its end
@@ -34,13 +33,14 @@ const safeBack = (back) => (typeof back === "string" && /^\/(?!\/)[\w\-./?=&%]*$
 const CONTEXT_MESSAGES = {
   app_access_pending: "Your account is waiting to be allowed into Materials Shop. Ask your teacher or the site's admin.",
   app_access_revoked: "Your account can no longer use Materials Shop. Ask your teacher or the site's admin.",
-  signup_required: "Finish signing up first.",
-  no_school: "Your account isn't in a school that uses Materials Shop. Teachers get an account when their school invites them.",
+  signup_required: "Your account isn't finished. Ask your teacher.",
+  app_not_enabled: "Your school hasn't switched on the Materials Shop for your class.",
+  no_school: "Your account isn't in a school that uses Materials Shop. Teachers get an account from their school.",
   app_holds_no_personal_data: "Materials Shop can't use school accounts in this group. Ask your school.",
-  invitation_required: "Teacher accounts come from your school's invitation. Ask the person who runs your school's account.",
+  invitation_required: "Teachers get an account from their school. Ask the person who runs your school's account.",
 };
 /** UMS's refusals the start screen explains (`?signin_error=`), by UMS's error code. */
-const KNOWN_REFUSALS = ["account_not_active", "app_access_pending", "app_access_revoked", "no_school", "app_holds_no_personal_data", "invitation_required"];
+const KNOWN_REFUSALS = ["signup_required", "app_not_enabled", "account_not_active", "app_access_pending", "app_access_revoked", "no_school", "app_holds_no_personal_data", "invitation_required"];
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const b64url = (b) => Buffer.from(b).toString("base64url");
 
@@ -302,26 +302,6 @@ export function createOidc(db, h, cfg) {
     return e.umsStatus === 403 || e.umsStatus === 401 ? "refused" : "unreachable";
   }
 
-  /** Where the browser goes back to after UMS: this site's sign-in, which then returns to `back`. */
-  const backHere = (back) => `${cfg.appOrigin}/api/auth/login?${new URLSearchParams({ return: safeBack(back) })}`;
-
-  /**
-   * UMS's page to finish signing up (from `signup_required`), coming back here to sign in. Only a
-   * page on UMS's own origin is followed; anything else goes to UMS's /signup.
-   */
-  function finishSignupUrl(raw, back) {
-    let u;
-    try {
-      u = new URL(String(raw ?? ""));
-      if (u.origin !== cfg.umsOrigin) u = null;
-    } catch {
-      u = null;
-    }
-    if (!u) u = new URL(`${cfg.umsOrigin}/signup?app=${encodeURIComponent(cfg.audience)}`);
-    u.searchParams.set("return_to", backHere(back));
-    return u.toString();
-  }
-
   async function handle(req, res, path) {
     const { send } = h;
     const url = new URL(req.url ?? "/", "http://x");
@@ -348,17 +328,6 @@ export function createOidc(db, h, cfg) {
       // Pupils with a card from their teacher (school code, pupil ID, PIN): Keycloak's pupil card page.
       if (url.searchParams.get("pin") === "1") auth.set("pupil_login", "pin");
       return redirect(res, `${d.authorization_endpoint}?${auth}`);
-    }
-
-    // "Join your class": UMS's own page makes a pupil's account in their teacher's class (a verified
-    // school's). Then UMS sends them to this site's sign-in, which is instant as they are signed in
-    // at Keycloak. There is no public teacher sign-up: teachers come from their school's invitation.
-    if (path === "/api/auth/join" && req.method === "GET") {
-      const back = safeBack(url.searchParams.get("return"));
-      const code = (url.searchParams.get("code") ?? "").trim().toUpperCase();
-      const page = /^[A-Z0-9]{4,12}$/.test(code) ? `/join/${code}` : "/join";
-      const p = new URLSearchParams({ app: cfg.audience, return_to: backHere(back) });
-      return redirect(res, `${cfg.umsOrigin}${page}?${p}`);
     }
 
     if (path === "/api/auth/callback" && req.method === "GET") {
@@ -392,7 +361,6 @@ export function createOidc(db, h, cfg) {
       } catch (e) {
         // UMS's error code ("unknown_client", "signup_required", "account_not_active" …) says which step failed. No personal data.
         console.error(`[auth] UMS refused /v1/me/groups: ${e.umsStatus ?? "no reply"} ${e.umsError ?? e.message}`);
-        if (e.umsError === "signup_required") return redirect(res, finishSignupUrl(e.umsDetails?.signup_url, login.return_to));
         return redirect(res, `/?signin_error=${refusal(e)}`);
       }
       const raw = b64url(randomBytes(32));
@@ -413,10 +381,7 @@ export function createOidc(db, h, cfg) {
           await issueContext({ ...s }, groups[0].group_id);
         } catch (e) {
           console.error(`[auth] UMS refused /v1/context: ${e.code ?? e.message}`);
-          if (e.code === "signup_required") {
-            endSession(res, q.get.get(idHash));
-            return redirect(res, finishSignupUrl(e.details?.signup_url, login.return_to));
-          }
+          if (e.code === "signup_required") endSession(res, q.get.get(idHash));
           return redirect(res, `/?signin_error=${KNOWN_REFUSALS.includes(e.code) ? e.code : "context"}`);
         }
         console.log("[auth] signed in (one group)");

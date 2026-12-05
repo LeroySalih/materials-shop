@@ -1,7 +1,9 @@
-// One class: its join code, settings, live games, homework (Homework.tsx), and (with pupil
-// history, the School Licence) each pupil's games. Pupils' names come from the school account (UMS). The teacher can remove pupils, stop new pupils joining, make a new
-// code, or delete the class. On a school licence another teacher's class in the school opens here
-// read-only, and the results by material type are shown.
+// One class: a UMS class in Materials Shop. Its name, join code and link, waiting pupils, roster
+// and PIN cards are UMS's, read live (UmsClass.tsx); here are its game settings, live games,
+// homework (Homework.tsx) and (with pupil history, the School Licence) each pupil's games. Pupils
+// are added and removed in the school account; the teacher can take the class out of Materials
+// Shop. On a school licence another teacher's class in the school opens here read-only, and the
+// results by material type are shown.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { SortHeader, useSort } from "../app/sort";
 import type { Settings } from "../engine/game";
@@ -14,10 +16,7 @@ import {
   getClassAnalysis,
   getClassGames,
   getPupil,
-  moveClassToUms,
-  newClassCode,
   resetPupilPin,
-  removePupil,
   updateClass,
   type ClassInfo,
   type ClassGame,
@@ -40,7 +39,6 @@ const PUPIL_COLUMNS = {
   best: (p: PupilRow) => p.bestDay ?? null,
   full: (p: PupilRow) => (p.served ? (p.full ?? 0) / p.served : null),
   last: (p: PupilRow) => p.lastPlayed ?? null,
-  joined: (p: PupilRow) => p.joinedAt,
 };
 
 /** "Live game: 10D materials", "Class game ABC-DEF", or "On their own". */
@@ -164,13 +162,11 @@ export function ClassView({
     }
   };
 
-  const link = cls ? `${window.location.origin}/play?join=${cls.code}` : "";
   // A class past the plan's number of classes (after a licence ends) can be seen, not used.
   // Another teacher's class in the school (school licence): its results only, nothing to change.
   const mine = cls?.mine !== false;
   const active = Boolean(cls?.tracking) && mine;
   const history = Boolean(licence?.limits.history);
-  const umsTeacher = teacher.me?.via === "ums";
   const resetPin = (p: PupilRow) =>
     void act(async (t) => {
       const r = await resetPupilPin(t, classId, p.id);
@@ -178,12 +174,6 @@ export function ClassView({
     });
   const rowActions = (p: PupilRow) => (
     <>
-      {mine && (
-        <PupilActions
-          p={p}
-          onRemove={() => void act((t) => removePupil(t, classId, p.id))}
-        />
-      )}
       {mine && active && p.pinCard && (
         <>
           {" "}
@@ -218,9 +208,7 @@ export function ClassView({
         )}
         {licence && cls && mine && !cls.tracking && (
           <p className="notice" role="status">
-            {licence.active && !cls.ums ? (
-              "This class is from before school accounts, so your school's licence can't cover it. Move it to school accounts below. Its pupils and results are kept."
-            ) : licence.active ? (
+            {licence.active ? (
               <>
                 This class isn't one of the classes your school's licence covers. Its pupils and results are kept. Your school admin chooses the covered classes
                 on the {schoolPage ? <a href={schoolPage}>UMS school page</a> : "UMS school page"}.
@@ -238,59 +226,10 @@ export function ClassView({
         {cls && (
           <>
             <div className="classgame">
-              {cls.ums ? (
-                mine && <UmsClassPanel teacher={teacher} classId={cls.id} className={cls.name} side={umsSide} active={active} onChanged={load} />
-              ) : (
-                <>
-                  <p>
-                    Class code: <b className="code bigcode">{formatCode(cls.code)}</b>
-                  </p>
-                  <p className="hint">
-                    Pupils type it under <b>Join your class</b> on the start screen, or open <span className="code">{link}</span>.
-                    {cls.joining ? "" : " New pupils can't join at the moment."}
-                  </p>
-                  {umsTeacher && mine && licence?.active && (
-                    <div className="licence ok" role="status">
-                      <p>
-                        This class is from before school accounts, so your school's licence can't cover it. Move it to school accounts: it is linked to your class
-                        of the same name there (or one is made), and pupils join it with their school account. Its pupils and games so far stay here.
-                      </p>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() =>
-                          void act(async (t) => {
-                            await moveClassToUms(t, cls.id);
-                            await teacher.renew();
-                          })
-                        }
-                      >
-                        Move to school accounts
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
+              {mine && <UmsClassPanel teacher={teacher} classId={cls.id} className={cls.name} side={umsSide} active={active} onChanged={load} />}
               <p className="hint">Game: {cls.settings ? describeSettings(cls.settings) : "pupils choose their own"}.</p>
               {active && (
                 <div className="row">
-                  {!cls.ums && (
-                    <>
-                      <button type="button" className="btn ghost" onClick={() => void act((t) => updateClass(t, cls.id, { joining: !cls.joining }))}>
-                        {cls.joining ? "Stop new pupils joining" : "Let new pupils join"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ghost"
-                        onClick={() =>
-                          window.confirm("Make a new code? The old one stops working. Pupils already in the class stay in it.") &&
-                          void act((t) => newClassCode(t, cls.id))
-                        }
-                      >
-                        New code
-                      </button>
-                    </>
-                  )}
                   <button
                     type="button"
                     className="btn ghost"
@@ -303,16 +242,6 @@ export function ClassView({
                     }
                   >
                     {cls.settings ? "Let pupils choose their game" : "Everyone plays the start screen's game"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() => {
-                      const name = window.prompt("Class name", cls.name);
-                      if (name && name.trim()) void act((t) => updateClass(t, cls.id, { name }));
-                    }}
-                  >
-                    Rename the class
                   </button>
                 </div>
               )}
@@ -349,7 +278,7 @@ export function ClassView({
               </p>
             )}
             {pupils.length === 0 ? (
-              <p>{cls.ums ? "No pupils yet. Put the join code or QR code on the board, then let pupils in as they ask." : "No pupils yet. Put the code on the board."}</p>
+              <p>{mine ? "No pupils yet. Put the join code or QR code on the board, then let pupils in as they ask." : "No pupils have played yet."}</p>
             ) : !history ? (
               <div className="tablewrap">
                 <table className="pupils">
@@ -357,9 +286,6 @@ export function ClassView({
                     <tr>
                       <SortHeader k="name" sort={sort} first="asc">
                         Pupil
-                      </SortHeader>
-                      <SortHeader k="joined" sort={sort}>
-                        Joined
                       </SortHeader>
                       <th scope="col">
                         <span className="visually-hidden">Actions</span>
@@ -369,11 +295,7 @@ export function ClassView({
                   <tbody>
                     {sort.sorted.map((p) => (
                       <tr key={p.id}>
-                        <th scope="row">
-                          {p.name}
-                          {p.dino ? <small className="muted"> DINO</small> : null}
-                        </th>
-                        <td>{fmtDate(p.joinedAt)}</td>
+                        <th scope="row">{p.name}</th>
                         <td className="actions">
                           {rowActions(p)}
                         </td>
@@ -417,7 +339,6 @@ export function ClassView({
                           <button type="button" className="linkbtn" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
                             {p.name}
                           </button>
-                          {p.dino ? <small className="muted"> DINO</small> : null}
                         </th>
                         <td>{p.games ?? 0}</td>
                         <td>{p.games ? `£${p.money ?? 0}` : "–"}</td>
@@ -457,7 +378,7 @@ export function ClassView({
                   type="button"
                   className="linkbtn"
                   onClick={() => {
-                    if (window.confirm(`Delete ${cls.name}, its pupils and all their games? This can't be undone.`)) {
+                    if (window.confirm(`Take ${cls.name} out of Materials Shop? Its games and homework here are deleted; the class and its pupils stay in your school account. This can't be undone.`)) {
                       void (async () => {
                         try {
                           await deleteClass(await teacher.token(), cls.id);
@@ -469,7 +390,7 @@ export function ClassView({
                     }
                   }}
                 >
-                  Delete this class
+                  Take this class out of Materials Shop
                 </button>
               </p>
             )}
@@ -481,20 +402,6 @@ export function ClassView({
 }
 
 /** Remove one pupil (a pupil in the school account's class is removed there). */
-function PupilActions({ p, onRemove }: { p: PupilRow; onRemove: () => void }) {
-  return (
-    <>
-      {p.inUms ? (
-        <small className="muted">In the class in your school account</small>
-      ) : (
-        <button type="button" className="linkbtn" onClick={() => window.confirm(`Remove ${p.name} and their games from the class?`) && onRemove()}>
-          Remove<span className="visually-hidden"> {p.name}</span>
-        </button>
-      )}
-    </>
-  );
-}
-
 function PupilGames({ teacher, classId, pupilId, name }: { teacher: Teacher; classId: string; pupilId: string; name: string }) {
   const [games, setGames] = useState<PupilGame[] | null>(null);
   const [error, setError] = useState<string | null>(null);

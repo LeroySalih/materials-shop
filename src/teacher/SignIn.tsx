@@ -1,7 +1,6 @@
 // Everyone signs in with their school account (UMS): one Sign in button, and Keycloak's page has
-// "Forgot password?". There is no public teacher sign-up (docs/DATA-RULES.md): teachers get an
-// account when their school, verified by us, invites them. /signup explains that, and offers a
-// quick class game, which needs no account.
+// "Forgot password?". This site only signs in (docs/DATA-RULES.md): accounts and joining a class are
+// in UMS. Teachers get an account from their school.
 import { useEffect, useRef } from "react";
 import type { Auth } from "../auth/useAuth";
 import { GroupPicker } from "../app/Home";
@@ -30,13 +29,7 @@ function useSignedInRedirect(auth: Auth, teacher: Teacher): { notTeacher: boolea
 
 export function SignInPage({ auth, teacher }: { auth: Auth; teacher: Teacher }) {
   const { notTeacher } = useSignedInRedirect(auth, teacher);
-  return <SchoolAccountSignIn auth={auth} notTeacher={notTeacher} signUp={false} />;
-}
-
-/** /signup: there is no public sign-up; how a teacher gets an account, and what needs none. */
-export function SignUpPage({ auth, teacher }: { auth: Auth; teacher: Teacher }) {
-  const { notTeacher } = useSignedInRedirect(auth, teacher);
-  return <SchoolAccountSignIn auth={auth} notTeacher={notTeacher} signUp />;
+  return <SchoolAccountSignIn auth={auth} notTeacher={notTeacher} />;
 }
 
 function NotTeacher({ auth }: { auth: Auth }) {
@@ -49,35 +42,24 @@ function NotTeacher({ auth }: { auth: Auth }) {
   );
 }
 
-/** One Sign in button; on /signup, how teachers get an account (their school invites them). Keycloak resets passwords. */
-function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeacher: boolean; signUp: boolean }) {
+/** One Sign in button and the pupil card. Accounts and joining a class are in the school account (UMS) only; Keycloak resets passwords. */
+function SchoolAccountSignIn({ auth, notTeacher }: { auth: Auth; notTeacher: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
     <main className="wrap">
       <section className="panel" aria-labelledby="ums-signin-h">
         <h1 id="ums-signin-h" ref={heading} tabIndex={-1}>
-          {signUp ? "Ask your school to join" : "Sign in"}
+          Sign in
         </h1>
         {auth.groupChoice ? (
           <GroupPicker auth={auth} groups={auth.groupChoice} />
         ) : notTeacher ? (
           <NotTeacher auth={auth} />
-        ) : signUp ? (
-          <>
-            <p>
-              Teacher accounts come from your school. Once your school has joined and we have checked it, the person who runs your school's account invites
-              you, and you sign in here with that account: your classes, pupils' results and homework are kept under your school's agreement with us.
-            </p>
-            <p className="hint">
-              Want your school to join? Ask your school's admin to <Link to="/pricing/school-licence">read about the School Licence</Link>. Pupils don't make an
-              account here: they play free as guests, or join their class with the code or link their teacher gives them.
-            </p>
-          </>
         ) : (
           <p className="hint">
-            Teachers and pupils sign in with their school account. Forgotten your password? Use "Forgot password?" on the sign-in page.
-            Pupils don't have to sign in: they can play as guests, and join their class with the code or link from their teacher.
+            Teachers and pupils sign in with their school account. Forgotten your password? Use "Forgot password?" on the sign-in page. Pupils don't have to sign in:
+            they can play as guests.
           </p>
         )}
         {auth.error && (
@@ -86,14 +68,7 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
           </p>
         )}
         <div className="row">
-          {!auth.user && !auth.groupChoice && signUp && (
-            <>
-              <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
-                {auth.signingIn ? "Opening sign-in…" : "Sign in"}
-              </button>
-            </>
-          )}
-          {!auth.user && !auth.groupChoice && !signUp && (
+          {!auth.user && !auth.groupChoice && (
             <>
               <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
                 {auth.signingIn ? "Opening sign-in…" : "Sign in"}
@@ -101,26 +76,13 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
               <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
                 Sign in with a pupil card
               </button>
-              <Link to="/join" className="btn ghost">
-                Join your class
-              </Link>
             </>
           )}
           <Link to="/play" className="btn ghost">
             Play without signing in
           </Link>
         </div>
-        <p className="hint">
-          {signUp ? (
-            <>
-              Already invited? <Link to="/signin">Sign in</Link>
-            </>
-          ) : (
-            <>
-              A teacher without an account? <Link to="/signup">How teachers get one</Link>.
-            </>
-          )}
-        </p>
+        <p className="hint">Teachers get an account from their school.</p>
       </section>
     </main>
   );

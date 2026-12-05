@@ -85,8 +85,8 @@ Teacher (Bearer teacher token). 402 without homework in the plan; 403 changing a
 | `POST /api/classes/<id>/homework/<hid>` `{title?, dueAt?}` | changes the name or due date |
 | `DELETE /api/classes/<id>/homework/<hid>` | deletes it |
 
-Pupils: `GET /api/class/<code>/pupils/<pid>` also returns `homework: [{id, title, settings, games,
+Pupils: `GET /api/my-classes/<id>` also returns `homework: [{id, title, settings, games,
 setAt, dueAt, status, completed, best}]` (empty when the class isn't recording games or the
 teacher's plan has no homework). A game played for homework sends `homework: <id>` with each
-progress report (`POST /api/class/<code>/pupils/<pid>/plays/<gameId>`), and no class game code.
+progress report (`POST /api/my-classes/<id>/plays/<gameId>`), and no class game code.
 An unknown or deleted homework id, or a teacher whose plan lapsed, records the game without it.

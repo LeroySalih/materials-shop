@@ -9,13 +9,14 @@
 // minutes. Pressing "End game" early is recorded, but doesn't count. The day's end is worked out from
 // the score; the clock's from the server's own times (the game's first and last report).
 //
-// Teacher (Bearer teacher token), under /api/classes/<id> (classes.mjs finds the class):
+// Teacher (Bearer context token), under /api/classes/<id> (classes.mjs finds the class; <id> is
+// the UMS class id). The pupils on a completion list are the class's pupils in UMS, read live.
 //   GET    /homework            the class's homework, newest due first, with counts
 //   POST   /homework            {title?, settings, games?, dueAt}             set homework (own class, within the plan)
 //   GET    /homework/<hid>      the completion list: every pupil, their status and results
 //   POST   /homework/<hid>      {title?, dueAt?}                               change the title or due date
 //   DELETE /homework/<hid>      deletes it (pupils' games stay, no longer marked as homework)
-// Pupils get their class's homework with their class status (classes.mjs), and send `homework: <id>`
+// Pupils get their class's homework with their class (GET /api/my-classes/<id>), and send `homework: <id>`
 // with each game's progress.
 import { randomUUID } from "node:crypto";
 import { parseSettings, percentOf } from "./leaderboard.mjs";
@@ -83,23 +84,21 @@ export function pupilStatus(hw, plays, nowIso) {
 
 const COUNT_KEYS = { done: "done", "done-late": "doneLate", started: "started", "not-started": "notStarted", late: "late" };
 
-export function createHomework(db, h, accounts) {
+export function createHomework(db, h) {
   const q = {
-    insert: db.prepare("INSERT INTO homework (id, class_id, title, settings, games, set_at, due_at) VALUES (:id, :classId, :title, :settings, :games, :setAt, :dueAt)"),
-    count: db.prepare("SELECT count(*) AS n FROM homework WHERE class_id = ?"),
-    ofClass: db.prepare("SELECT * FROM homework WHERE class_id = ? ORDER BY due_at DESC, set_at DESC"),
-    forPupils: db.prepare("SELECT * FROM homework WHERE class_id = ? AND due_at > ? ORDER BY due_at, set_at LIMIT ?"),
-    byId: db.prepare("SELECT * FROM homework WHERE id = ? AND class_id = ?"),
+    insert: db.prepare("INSERT INTO homework (id, ums_class_id, title, settings, games, set_at, due_at) VALUES (:id, :classId, :title, :settings, :games, :setAt, :dueAt)"),
+    count: db.prepare("SELECT count(*) AS n FROM homework WHERE ums_class_id = ?"),
+    ofClass: db.prepare("SELECT * FROM homework WHERE ums_class_id = ? ORDER BY due_at DESC, set_at DESC"),
+    forPupils: db.prepare("SELECT * FROM homework WHERE ums_class_id = ? AND due_at > ? ORDER BY due_at, set_at LIMIT ?"),
+    byId: db.prepare("SELECT * FROM homework WHERE id = ? AND ums_class_id = ?"),
     update: db.prepare("UPDATE homework SET title = :title, due_at = :dueAt WHERE id = :id"),
     remove: db.prepare("DELETE FROM homework WHERE id = ?"),
-    pupils: db.prepare("SELECT id, name FROM class_pupils WHERE class_id = ? ORDER BY lower(name)"),
     plays: db.prepare(
-      `SELECT g.homework_id, g.pupil_id, g.money, g.served, g.full, g.finished, g.completed, g.started_at, g.updated_at
-       FROM class_plays g JOIN class_pupils p ON p.id = g.pupil_id
-       WHERE p.class_id = ? AND g.homework_id IS NOT NULL`,
+      `SELECT homework_id, person_id AS pupil_id, money, served, full, finished, completed, started_at, updated_at
+       FROM class_plays WHERE ums_class_id = ? AND homework_id IS NOT NULL`,
     ),
     pupilPlays: db.prepare(
-      "SELECT homework_id, money, served, full, finished, completed, started_at, updated_at FROM class_plays WHERE pupil_id = ? AND homework_id IS NOT NULL",
+      "SELECT homework_id, money, served, full, finished, completed, started_at, updated_at FROM class_plays WHERE ums_class_id = ? AND person_id = ? AND homework_id IS NOT NULL",
     ),
   };
   const nowIso = () => h.now().toISOString();
@@ -121,8 +120,11 @@ export function createHomework(db, h, accounts) {
 
   const planError = (licence) => (licence.limits.homework ? null : "Homework with due dates comes with your school's School Licence.");
 
-  /** Requests under /api/classes/<id>/homework. Returns null for other paths. */
-  async function handleTeacher(req, res, { t, c, mine, licence, rest }) {
+  /**
+   * Requests under /api/classes/<id>/homework. Returns null for other paths. `pupils()` gives the
+   * class's pupils [{id, name}] (from UMS); `requireActive(doing)` throws unless the licence covers it.
+   */
+  async function handleTeacher(req, res, { c, mine, licence, rest, pupils: pupilsOf, requireActive }) {
     const m = /^\/homework(?:\/([^/]+))?$/.exec(rest);
     if (!m) return null;
     const { send, readBody } = h;
@@ -133,7 +135,7 @@ export function createHomework(db, h, accounts) {
 
     if (!m[1]) {
       if (req.method === "GET") {
-        const pupils = q.pupils.all(c.id);
+        const pupils = await pupilsOf();
         const plays = playsByHomework(c.id);
         return send(res, 200, {
           pupils: pupils.length,
@@ -146,7 +148,7 @@ export function createHomework(db, h, accounts) {
         });
       }
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
-      accounts.requireActiveClass(t, c.id, "set homework");
+      await requireActive("set homework");
       const body = await readBody(req);
       const s = parseSettings(body?.settings);
       if (s.error) return send(res, 400, { error: s.error });
@@ -167,11 +169,11 @@ export function createHomework(db, h, accounts) {
       const byPupil = playsByHomework(c.id).get(hw.id) ?? new Map();
       return send(res, 200, {
         homework: view(hw),
-        pupils: q.pupils.all(c.id).map((p) => ({ id: p.id, name: p.name, ...pupilStatus(hw, byPupil.get(p.id) ?? [], now) })),
+        pupils: (await pupilsOf()).map((p) => ({ id: p.id, name: p.name, ...pupilStatus(hw, byPupil.get(p.id) ?? [], now) })),
       });
     }
     if (req.method === "POST") {
-      accounts.requireActiveClass(t, c.id, "change homework");
+      await requireActive("change homework");
       const body = await readBody(req);
       const title = body?.title === undefined ? hw.title : cleanTitle(body.title);
       let dueAt = hw.due_at;
@@ -191,14 +193,14 @@ export function createHomework(db, h, accounts) {
 
   /**
    * The homework a pupil sees on their start screen: not yet due, or due in the last few weeks,
-   * soonest due first, each with how they're getting on. Empty when the teacher's plan has no homework.
+   * soonest due first, each with how they're getting on. Empty when the school's plan has no homework.
    */
-  function forPupil(c, owner, pupilId) {
-    if (!accounts.licenceOf(owner).limits.homework) return [];
+  function forPupil(c, licence, personId) {
+    if (!licence.limits.homework) return [];
     const now = nowIso();
     const since = new Date(h.now().getTime() - PUPIL_DAYS_BACK * DAY).toISOString();
     const mine = new Map();
-    for (const g of q.pupilPlays.all(pupilId)) mine.set(g.homework_id, [...(mine.get(g.homework_id) ?? []), g]);
+    for (const g of q.pupilPlays.all(c.id, personId)) mine.set(g.homework_id, [...(mine.get(g.homework_id) ?? []), g]);
     return q.forPupils.all(c.id, since, PUPIL_MAX).map((hw) => {
       const s = pupilStatus(hw, mine.get(hw.id) ?? [], now);
       return { ...view(hw), status: s.status, completed: s.completed, best: s.best ? { money: s.best.money, percent: s.best.percent } : null };
@@ -207,14 +209,14 @@ export function createHomework(db, h, accounts) {
 
   /**
    * The homework a game is played for: its id when the game's settings are the homework's and the
-   * teacher's plan has homework; null when no homework was named (or it was deleted, or the plan
+   * school's plan has homework; null when no homework was named (or it was deleted, or the plan
    * lapsed: the game is still recorded); an error when the settings don't match.
    */
-  function homeworkFor(c, owner, raw, settings) {
+  function homeworkFor(c, licence, raw, settings) {
     if (raw === undefined || raw === null) return { id: null };
     if (typeof raw !== "string" || !UUID.test(raw)) return { error: "Bad homework." };
     const hw = q.byId.get(raw, c.id);
-    if (!hw || !accounts.licenceOf(owner).limits.homework) return { id: null };
+    if (!hw || !licence.limits.homework) return { id: null };
     if (hw.settings !== JSON.stringify(settings)) return { error: "This game isn't the one your teacher set for homework." };
     return { id: hw.id };
   }

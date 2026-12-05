@@ -8,14 +8,14 @@ Two kinds of game put a live **leaderboard** on the classroom screen (`server/le
 | --- | --- | --- |
 | Who starts it | anyone, with no account, at `/host` | a teacher, signed in with their school account, from a class page |
 | Who joins | anyone with the code | only that class's pupils (signed in, from their start screen) |
-| Names on the board | made up by the game: `colour-material-animal` ("red-wood-fox"); nobody types one | the pupil's first name and initial from UMS ("Sam T.") |
+| Names on the board | made up by the game: `colour-material-animal` ("red-wood-fox"); nobody types one | the pupil's name from UMS, read live for the board and never stored |
 | How long it is kept | until it ends: the host ends it (deleted at once), or 35 minutes after it closes (3 hours after it starts unless stopped), deleted by the next 5-minute tidy | 30 days; the games stay in the class's results |
 | The host's key | a host token, kept only in that browser tab (sessionStorage) | the teacher's sign-in |
 
 ## Hosting a quick game
 
-1. Open **Host a quick class game** (`/host`; also on the landing page, the Sign in menu, `/signup`
-   and the teacher page). Pick the game (mode, minutes, topics, difficulty) and how players start:
+1. Open **Host a quick class game** (`/host`; linked from the teacher page and the
+   landing page for signed-in teachers). Pick the game (mode, minutes, topics, difficulty) and how players start:
    - **Live game** (the default): players wait in a lobby; **Start the game for everyone** starts
      every game at once with the same customers (one shared seed). Each player plays one game;
      anyone who joins later starts straight away.

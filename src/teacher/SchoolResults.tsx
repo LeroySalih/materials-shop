@@ -56,7 +56,7 @@ export function SchoolResults({ teacher, onBack, onClass }: { teacher: Teacher; 
               {data.limit === null ? "" : ` of ${data.limit}`})
             </h2>
             <p className="hint">
-              Every teacher in the school licence sees every class here. Open another teacher's class to see its pupils' results; only its own teacher can change it.
+              Every teacher in the school licence sees every class here. Open another teacher's class to see its pupils' results; only its own teacher can change it. Its name and its pupils' names show when your school account lets you see its class list (school admins); otherwise pupils are numbered.
             </p>
             {data.classes.length === 0 ? (
               <p>No classes yet.</p>
@@ -65,7 +65,7 @@ export function SchoolResults({ teacher, onBack, onClass }: { teacher: Teacher; 
                 {data.classes.map((c) => (
                   <li key={c.id}>
                     <span>
-                      <b>{c.name}</b> <small className="muted">{c.mine ? "your class" : c.teacher}</small>
+                      <b>{c.name}</b> <small className="muted">{c.mine ? "your class" : (c.teacher ?? "another teacher")}</small>
                       <br />
                       <small>
                         {c.pupils} pupil{c.pupils === 1 ? "" : "s"} · {c.games} game{c.games === 1 ? "" : "s"}

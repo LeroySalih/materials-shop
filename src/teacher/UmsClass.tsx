@@ -105,8 +105,8 @@ export function UmsClassPanel({
               Join code: <b className="code bigcode">{side.joinCode}</b>
             </p>
             <p className="hint">
-              Pupils press <b>Join your class</b> on the start screen and type the code, or open the link or scan the QR code. They make an account with a username
-              (or email) and a password, then wait for you to let them in below.
+              This is your class's code in the school account service. Pupils use it there (or open the link or scan the QR code), then wait for you to let them in
+              below. Once in, they find the class here when they sign in: there is no join step in Materials Shop.
             </p>
             <p className="row">
               <span className="code small breakall">{side.joinUrl}</span>

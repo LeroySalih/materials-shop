@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer } from "../server/api.mjs";
 import { openDb } from "../server/db.mjs";
 import { purgeOldSessions } from "../server/leaderboard.mjs";
-import { parsePeopleCsv, planMapping } from "../server/map-ums-users.mjs";
 import { readCookie, sealer } from "../server/oidc.mjs";
+import { createUmsApi } from "../server/ums-api.mjs";
 import { capacityFor, capacityForClass, createJwks, guardianOf, normaliseCaps, TokenError, verifyContextToken, type UmsCap, type UmsConfig } from "../server/ums.mjs";
 
 const UMS = "https://ums.test";
@@ -188,6 +188,8 @@ const CFG: UmsConfig = {
   audience: AUD,
   appOrigin: "https://shop.test",
   adminPersonIds: ["leroy"],
+  // The fake UMS changes within a test, so nothing is remembered (the memo has its own test).
+  memoSeconds: 0,
 };
 const KC = {
   issuer: ISSUER,
@@ -254,6 +256,8 @@ let entVersion: string;
 let licensed: unknown;
 let licensedDown: boolean;
 let licensedCalls: number;
+/** UMS can't be reached for its v1 reads and writes (sign-in still works). */
+let umsDown: boolean;
 
 function kcTokens(account: string, nonce: string | null = null) {
   n++;
@@ -279,7 +283,7 @@ function umsClassApi(url: URL, method: string, bearer: string, body: string): Re
     const id = `uc-${++n}`;
     const c: FakeClass = { id, name: b.name, join_code: `JN${n}AB`, grp, teacher: sub, members: new Map() };
     umsClasses.set(id, c);
-    return Response.json({ class: { id, name: c.name, join_code: c.join_code, join_url: `${UMS}/join/${c.join_code}` } }, { status: 201 });
+    return Response.json({ class: { id, school_id: "s1", name: c.name, code: null, join_code: c.join_code, join_url: `${UMS}/join/${c.join_code}` } }, { status: 201 });
   }
   const m = /^\/v1\/classes\/([^/]+)\/(join-requests|members|pupils)(?:\/([^/]+)\/(approve|reject))?$/.exec(url.pathname);
   if (m) {
@@ -301,7 +305,7 @@ function umsClassApi(url: URL, method: string, bearer: string, body: string): Re
       const members = [{ person_id: c.teacher, given_name: "T", family_name: "T", role: "teacher", email: "t@school.test" }].concat(
         [...c.members].filter(([, x]) => x.status === "active").map(([id, x]) => ({ person_id: id, given_name: x.given, family_name: x.family, role: "pupil", email: null as unknown as string, ...(x.pinCard ? { pupil_code: "sa11" } : {}) })),
       );
-      return Response.json({ class: { id: c.id }, members });
+      return Response.json({ class: { id: c.id, name: c.name, code: null }, members });
     }
     if (m[2] === "pupils" && method === "POST") {
       const list = JSON.parse(body) as { given_name: string; family_name?: string }[];
@@ -322,13 +326,10 @@ function umsClassApi(url: URL, method: string, bearer: string, body: string): Re
   return null;
 }
 
-/** The UMS class an app class is tied to. */
-const umsIdOf = (classId: string) => (db.prepare("SELECT ums_class_id FROM classes WHERE id = ?").get(classId) as { ums_class_id: string }).ums_class_id;
-
 /** A pupil already let into the UMS class (asked to join, and the teacher said yes in UMS). */
 function inClass(account: string, classId: string) {
-  askToJoin(account, umsIdOf(classId));
-  umsClasses.get(umsIdOf(classId))!.members.get(personOf(account))!.status = "active";
+  askToJoin(account, classId);
+  umsClasses.get(classId)!.members.get(personOf(account))!.status = "active";
 }
 
 /** A pupil asks to join a UMS class on UMS's join page (outside this app). */
@@ -459,17 +460,23 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
     return Response.json({ id: "acct", email: `${kcAccount.given.toLowerCase()}@school.test`, username: kcAccount.given.toLowerCase(), display_name: kcAccount.given, locale: "en", status: "active" });
   }
+  if (umsDown && url.origin === UMS && url.pathname.startsWith("/v1/") && !["/v1/me/groups", "/v1/context", "/v1/me"].includes(url.pathname)) {
+    return Response.json({ error: "unavailable" }, { status: 503 });
+  }
   if (url.href === `${UMS}/v1/me/classes`) {
     const { sub = "" } = subOf(bearer);
     if (!sub) return Response.json({ error: "bad_token" }, { status: 401 });
+    // `licensed`, as UMS gives it: whether the school's choice includes the class, null when it hasn't chosen.
+    const choice = (licensed as { schools: { school_id: string; chosen: boolean; class_ids: string[] }[] }).schools.find((x) => x.school_id === "s1" && x.chosen);
+    const lic = (id: string) => (choice ? choice.class_ids.includes(id) : null);
     const made = [...umsClasses.values()].flatMap((c) =>
       c.teacher === sub
-        ? [{ id: c.id, code: null, name: c.name, role: "teacher", school_name: "Westfield", school_id: "s1", join_code: c.join_code, join_url: `${UMS}/join/${c.join_code}` }]
+        ? [{ id: c.id, code: null, name: c.name, role: "teacher", school_name: "Westfield", school_id: "s1", join_code: c.join_code, join_url: `${UMS}/join/${c.join_code}`, licensed: lic(c.id) }]
         : c.members.get(sub)?.status === "active"
-          ? [{ id: c.id, code: null, name: c.name, role: "pupil", school_name: "Westfield", school_id: "s1" }]
+          ? [{ id: c.id, code: null, name: c.name, role: "pupil", school_name: "Westfield", school_id: "s1", licensed: lic(c.id) }]
           : [],
     );
-    return Response.json({ classes: [{ id: "c-7a", code: "7A-DT", name: "7A Design", subject: "D&T", year_group: "7", academic_year: "2026-27", role: sub === "sam-w" ? "pupil" : "teacher", school_name: "Westfield", school_id: "s1" }, ...made] });
+    return Response.json({ classes: [{ id: "c-7a", code: "7A-DT", name: "7A Design", subject: "D&T", year_group: "7", academic_year: "2026-27", role: sub === "sam-w" ? "pupil" : "teacher", school_name: "Westfield", school_id: "s1", licensed: lic("c-7a") }, ...made] });
   }
   if (url.href === `${UMS}/v1/me/person`) {
     const sub = JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}").sub;
@@ -505,6 +512,7 @@ beforeEach(async () => {
   licensed = { app: "material-shop", schools: [] };
   licensedDown = false;
   licensedCalls = 0;
+  umsDown = false;
   pendingCodes = new Map();
   refreshTokens = new Map();
   accessTokens = new Map();
@@ -581,19 +589,13 @@ describe("UMS sign-in flow", () => {
     const t = (await session(await signIn("leroy"))).token;
     const me = await (await api("/api/teacher/me", t)).json();
     expect(me).toMatchObject({ via: "ums", name: "Leroy Salih", admin: true });
+    expect(me).toMatchObject({ id: "leroy" });
     expect(me).not.toHaveProperty("email");
-    expect((db.prepare("SELECT dino_sub FROM teachers").get() as { dino_sub: string }).dino_sub).toBe("leroy");
     expect((await api("/api/flags", t)).status).toBe(200);
 
     const p = (await session(await signIn("sam"))).token;
     expect((await api("/api/teacher/me", p)).status).toBe(401);
     expect((await api("/api/flags", p)).status).toBe(401);
-  });
-
-  it("an existing DINO teacher row is found by sub (DINO ids became person ids)", async () => {
-    db.prepare("INSERT INTO teachers (id, dino_sub, name, created_at, trial_ends_at) VALUES ('t-old', 'leroy', 'Old', '2026-01-01', '2026-02-01')").run();
-    const t = (await session(await signIn("leroy"))).token;
-    expect((await (await api("/api/teacher/me", t)).json()).id).toBe("t-old");
   });
 
   it("refuses forged, foreign and expired tokens at the API", async () => {
@@ -665,16 +667,13 @@ describe("UMS sign-in flow", () => {
     expect(back.headers.get("location")).toBe(`/?signin_error=${shown}`);
   });
 
-  it("a Keycloak login with no UMS account goes to UMS's sign-up, and comes back through sign-in", async () => {
+  it("a Keycloak login with no finished UMS account is told to ask their teacher, and sent nowhere else", async () => {
     refuseGroups = "signup_required";
     const start = await fetch(`${base}/api/auth/login?return=%2Fprofile`, { redirect: "manual" });
     const to = new URL(start.headers.get("location")!);
     pendingCodes.set("c", { account: "leroy", challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
     const back = await fetch(`${base}/api/auth/callback?code=c&state=${to.searchParams.get("state")}`, { redirect: "manual" });
-    const signup = new URL(back.headers.get("location")!);
-    expect(signup.origin + signup.pathname).toBe(`${UMS}/signup`);
-    expect(signup.searchParams.get("app")).toBe("material-shop");
-    expect(signup.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fprofile");
+    expect(back.headers.get("location")).toBe("/?signin_error=signup_required");
   });
 
   it("refuses group changes from another site", async () => {
@@ -687,12 +686,9 @@ describe("UMS sign-in flow", () => {
     for (const p of ["signup", "signin", "forgot", "reset", "redeem", "school"]) {
       expect((await fetch(`${base}/api/teacher/${p}`, { method: "POST", body: "{}" })).status).toBe(404);
     }
-    db.prepare("INSERT INTO teachers (id, email, password_hash, created_at, trial_ends_at) VALUES ('t-mail', 'a@b.test', 'scrypt$x$y', '2026-01-01', '2027-01-01')").run();
     expect((await api("/api/teacher/me", "ms_old")).status).toBe(401);
     const t = (await session(await signIn("leroy"))).token;
-    for (const p of ["/api/admin/codes", "/api/admin/schools"]) expect((await api(p, t)).status).toBe(404);
-    const list = await (await api("/api/admin/teachers", t)).json();
-    expect(list.teachers.map((x: { id: string }) => x.id)).not.toContain("t-mail");
+    for (const p of ["/api/admin/codes", "/api/admin/schools", "/api/admin/teachers"]) expect((await api(p, t)).status).toBe(404);
   });
 
   it("nothing is sent anywhere but Keycloak and UMS", async () => {
@@ -717,26 +713,18 @@ async function startSignIn(query = "") {
 }
 
 describe("joining happens in UMS", () => {
-  it("there is no public teacher sign-up; Join your class goes to UMS's page, coming back to this site's sign-in", async () => {
-    expect((await fetch(`${base}/api/auth/signup?return=%2Fteacher`, { redirect: "manual" })).status).toBe(404);
-    const j = new URL((await fetch(`${base}/api/auth/join?code=jn5ab&return=/play`, { redirect: "manual" })).headers.get("location")!);
-    expect(j.origin + j.pathname).toBe(`${UMS}/join/JN5AB`);
-    expect(j.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fplay");
-    const plain = new URL((await fetch(`${base}/api/auth/join?return=//evil.test`, { redirect: "manual" })).headers.get("location")!);
-    expect(plain.pathname).toBe("/join");
-    expect(plain.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2F");
+  it("this site offers no sign-up and no joining: those are UMS's", async () => {
+    for (const p of ["/api/auth/signup?return=%2Fteacher", "/api/auth/join?code=jn5ab&return=/play"]) expect((await fetch(`${base}${p}`, { redirect: "manual" })).status).toBe(404);
+    for (const p of ["/api/class/K7QM2X/join", "/api/classes/x/code"]) expect((await fetch(`${base}${p}`, { method: "POST", body: "{}" })).status).toBeGreaterThanOrEqual(400);
   });
 
-  it("a Keycloak login that never finished UMS sign-up is sent to finish it, then back here", async () => {
+  it("a Keycloak login that never finished UMS sign-up is told to ask their teacher, signed out here", async () => {
     notSignedUp.add("rana" as string);
     ACCOUNTS.rana = { given: "Rana", family: "Khalil", groups: [] };
     try {
       const { finish } = await startSignIn("?return=%2Fteacher");
       const back = await finish("rana");
-      const to = new URL(back.headers.get("location")!);
-      expect(to.origin + to.pathname).toBe(`${UMS}/signup`);
-      expect(to.searchParams.get("app")).toBe("material-shop");
-      expect(to.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fteacher");
+      expect(back.headers.get("location")).toBe("/?signin_error=signup_required");
     } finally {
       delete ACCOUNTS.rana;
     }
@@ -769,25 +757,28 @@ describe("joining happens in UMS", () => {
   });
 });
 
+const SETTINGS = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
+
 describe("classes in UMS", () => {
   // Classes need the School Licence: there is no free plan (5 Dec 2026).
   beforeEach(() => {
     defaultPlan = "materials-shop-school";
   });
-  /** Leroy's context token, renewed after making a class (as the browser does when told to). */
+  /** Leroy's context token. */
   async function teacher() {
     const cookie = await signIn("leroy");
     return { cookie, token: (await session(cookie)).token as string };
   }
 
-  it("a teacher makes a class: UMS makes it too, and the class page shows its join code and link", async () => {
+  it("a teacher makes a class: UMS makes it, and the class page shows UMS's join code and link; nothing about it is stored but its UMS ids", async () => {
     const { token } = await teacher();
-    const r = await post("/api/classes", token, { name: "7A Materials" });
+    const r = await post("/api/classes", token, { name: "7A Materials", settings: SETTINGS });
     expect(r.status).toBe(201);
     const cls = await r.json();
-    expect(cls).toMatchObject({ name: "7A Materials", ums: true, renew: true });
     const made = [...umsClasses.values()][0]!;
+    expect(cls).toMatchObject({ id: made.id, name: "7A Materials", ums: true, renew: true, tracking: true });
     expect(made).toMatchObject({ name: "7A Materials", teacher: "leroy" });
+    expect(db.prepare("SELECT ums_class_id, ums_school_id, settings FROM shop_classes").all()).toEqual([{ ums_class_id: made.id, ums_school_id: "s1", settings: JSON.stringify(SETTINGS) }]);
     const page = await (await api(`/api/classes/${cls.id}`, token)).json();
     expect(page.ums.joinCode).toBe(made.join_code);
     const link = new URL(page.ums.joinUrl);
@@ -795,71 +786,82 @@ describe("classes in UMS", () => {
     expect(link.searchParams.get("app")).toBe("material-shop");
     expect(link.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fplay");
     expect(page.ums.waiting).toEqual([]);
+    // The old tables that copied UMS are gone.
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+    for (const old of ["teachers", "schools", "classes", "class_pupils"]) expect(tables).not.toContain(old);
   });
 
-  it("a pupil joins in UMS, waits, the teacher lets them in, and the pupil's games are recorded", async () => {
+  it("a renamed class shows UMS's name at once: names are read live, not copied", async () => {
     const { token } = await teacher();
     const cls = await (await post("/api/classes", token, { name: "7A" })).json();
-    const umsId = [...umsClasses.keys()][0]!;
-    const samCookie = await signIn("sam");
-    const p = (await session(samCookie)).token;
+    umsClasses.get(cls.id)!.name = "7A Design (renamed)";
+    expect((await (await api("/api/classes", token)).json()).classes[0].name).toBe("7A Design (renamed)");
+    expect((await (await api(`/api/classes/${cls.id}`, token)).json()).class.name).toBe("7A Design (renamed)");
+  });
 
-    // Not let in yet: no class here, and the class can't be joined around UMS.
+  it("a pupil joins in UMS, waits, the teacher lets them in, and the pupil's games are recorded under their person id", async () => {
+    const { token } = await teacher();
+    const cls = await (await post("/api/classes", token, { name: "7A" })).json();
+    const p = (await session(await signIn("sam"))).token;
+
+    // Not let in yet: no class here, and its games can't be recorded.
     expect((await (await api("/api/my-classes", p)).json()).classes).toEqual([]);
-    expect((await post(`/api/class/${cls.code}/join`, p, {})).status).toBe(403);
-    const guest = await fetch(`${base}/api/class/${cls.code}/join`, { method: "POST", headers: json, body: JSON.stringify({ name: "Guest" }) });
-    expect(guest.status).toBe(403);
+    expect((await api(`/api/my-classes/${cls.id}`, p)).status).toBe(404);
 
-    askToJoin("sam", umsId);
+    askToJoin("sam", cls.id);
     const page = await (await api(`/api/classes/${cls.id}`, token)).json();
     expect(page.ums.waiting).toEqual([{ personId: "sam-w", name: "Sam Taylor", askedAt: expect.any(String) }]);
     expect((await post(`/api/classes/${cls.id}/waiting/sam-w/let-in`, token, {})).status).toBe(200);
-    expect(umsClasses.get(umsId)!.members.get("sam-w")!.status).toBe("active");
+    expect(umsClasses.get(cls.id)!.members.get("sam-w")!.status).toBe("active");
 
     const mine = await (await api("/api/my-classes", p)).json();
-    expect(mine.classes).toEqual([expect.objectContaining({ code: cls.code, name: "7A", teacher: "Leroy S." })]);
-    const joined = await (await post(`/api/class/${cls.code}/join`, p, {})).json();
-    expect(joined.name).toBe("Sam T.");
-    expect(db.prepare("SELECT dino_sub FROM class_pupils").all()).toEqual([{ dino_sub: "sam-w" }]);
+    expect(mine.classes).toEqual([{ id: cls.id, name: "7A", settings: null, tracking: true }]);
+    const status = await (await api(`/api/my-classes/${cls.id}`, p)).json();
+    expect(status).toMatchObject({ name: "Sam T.", class: { id: cls.id }, liveGame: null, homework: [] });
     const game = "22222222-2222-4222-8222-222222222222";
-    const settings = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
-    expect((await post(`/api/class/${cls.code}/pupils/${joined.pupilId}/plays/${game}`, joined.pupilToken, { settings, money: 50, served: 1, full: 1, finished: false })).status).toBe(200);
-    // On another device, the pupil's own sign-in is enough.
-    expect((await api(`/api/class/${cls.code}/pupils/${joined.pupilId}`, p)).status).toBe(200);
-    expect((await api(`/api/class/${cls.code}/pupils/${joined.pupilId}`, (await session(await signIn("noor"))).token)).status).toBe(401);
+    expect((await post(`/api/my-classes/${cls.id}/plays/${game}`, p, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false })).status).toBe(200);
+    expect(db.prepare("SELECT ums_class_id, person_id FROM class_plays").all()).toEqual([{ ums_class_id: cls.id, person_id: "sam-w" }]);
+    // Someone not in the class can't record games in it.
+    const noor = (await (await pick(await signIn("noor"), "g-school")).json()).token;
+    expect((await post(`/api/my-classes/${cls.id}/plays/${game}`, noor, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false })).status).toBe(404);
 
     const after = await (await api(`/api/classes/${cls.id}`, token)).json();
-    expect(after.pupils).toEqual([expect.objectContaining({ name: "Sam T.", inUms: true })]);
+    expect(after.pupils).toEqual([expect.objectContaining({ id: "sam-w", name: "Sam Taylor", inUms: true, games: 1, money: 50 })]);
+    // Removed from the class in UMS: the class is gone for them at once, and their games stay with the class.
+    umsClasses.get(cls.id)!.members.delete("sam-w");
+    expect((await api(`/api/my-classes/${cls.id}`, p)).status).toBe(404);
+    const games = await (await api(`/api/classes/${cls.id}/games`, token)).json();
+    expect(games.games).toEqual([expect.objectContaining({ pupilId: "sam-w", pupil: "A pupil who has left the class" })]);
   });
 
-  it("a class game: the teacher starts it for the class, only the class's pupils join, named as UMS names them; it's kept with the class", async () => {
+  it("a class game: the teacher starts it for the class, only the class's pupils join, named from UMS and never stored; it's kept with the class", async () => {
     const { token } = await teacher();
     const cls = await (await post("/api/classes", token, { name: "7A" })).json();
-    const settings = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
     const p = (await session(await signIn("sam"))).token;
     inClass("sam", cls.id);
-    const joined = await (await post(`/api/class/${cls.code}/join`, p, {})).json();
 
-    expect((await post("/api/sessions", p, { settings, classId: cls.id, live: true })).status).toBe(401);
-    const game = await post("/api/sessions", token, { settings, classId: cls.id, live: true, title: "Lesson 3" });
+    expect((await post("/api/sessions", p, { settings: SETTINGS, classId: cls.id, live: true })).status).toBe(401);
+    const game = await post("/api/sessions", token, { settings: SETTINGS, classId: cls.id, live: true, title: "Lesson 3" });
     expect(game.status).toBe(201);
     const g = await game.json();
     expect(g).toMatchObject({ quick: false, classId: cls.id, deletedAt: null });
     expect(g).not.toHaveProperty("hostToken");
-    const status = await (await api(`/api/class/${cls.code}/pupils/${joined.pupilId}`, joined.pupilToken)).json();
+    const status = await (await api(`/api/my-classes/${cls.id}`, p)).json();
     expect(status.liveGame).toMatchObject({ code: g.code });
 
     // Just the code isn't enough, and nobody can join with a name.
     const anon = await fetch(`${base}/api/sessions/${g.code}/join`, { method: "POST", headers: json, body: JSON.stringify({ name: "Guest" }) });
     expect(anon.status).toBe(401);
-    const sam = await fetch(`${base}/api/sessions/${g.code}/join`, { method: "POST", headers: json, body: JSON.stringify({ classPupilId: joined.pupilId, classPupilToken: joined.pupilToken }) });
+    const noor = (await (await pick(await signIn("noor"), "g-school")).json()).token;
+    expect((await post(`/api/sessions/${g.code}/join`, noor, {})).status).toBe(401);
+    const sam = await post(`/api/sessions/${g.code}/join`, p, {});
     expect(sam.status).toBe(201);
     expect((await sam.json()).name).toBe("Sam T.");
+    expect(db.prepare("SELECT person_id, name FROM players").all()).toEqual([{ person_id: "sam-w", name: "" }]);
 
     const board = await (await api(`/api/sessions/${g.code}/board`, token)).json();
     expect(board.players.map((x: { name: string }) => x.name)).toEqual(["Sam T."]);
     expect((await api(`/api/sessions/${g.code}/board`, p)).status).toBe(401);
-    expect((await api("/api/sessions", token)).status).toBe(200);
     expect((await (await api("/api/sessions", token)).json()).sessions).toEqual([expect.objectContaining({ code: g.code, players: 1 })]);
     // Ended: kept with the class (a school's data), not deleted like a quick game.
     expect((await post(`/api/sessions/${g.code}/end`, token, {})).status).toBe(400);
@@ -869,34 +871,28 @@ describe("classes in UMS", () => {
     expect(db.prepare("SELECT count(*) AS n FROM sessions").get()).toEqual({ n: 1 });
   });
 
-  it("a class from before school accounts takes no pupils or games; moving it to UMS drops its guest pupils", async () => {
+  it("homework: set for the UMS class, seen by its pupils, and the completion list names pupils from UMS", async () => {
     const { token } = await teacher();
-    await api("/api/teacher/me", token);
-    const teacherId = (db.prepare("SELECT id FROM teachers").get() as { id: string }).id;
-    db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('00000000-0000-4000-8000-0000000000c1', ?, 'Old', 'KLDAAA', '2026-11-01')").run(teacherId);
-    db.prepare("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000c1', ?, NULL, 'Guest', '2026-11-01')").run(createHash("sha256").update("guest-token").digest("hex"));
-    db.prepare("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000c1', 'x', 'sam-w', 'Sam T.', '2026-11-01')").run();
-    const view = await (await fetch(`${base}/api/class/KLDAAA`)).json();
-    expect(view).toMatchObject({ open: false, tracking: false });
-    const settings = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
-    const play = await fetch(`${base}/api/class/KLDAAA/pupils/00000000-0000-4000-8000-0000000000a1/plays/33333333-3333-4333-8333-333333333333`, {
-      method: "POST",
-      headers: { ...json, authorization: "Bearer guest-token" },
-      body: JSON.stringify({ settings, money: 0, served: 0, full: 0, finished: false }),
-    });
-    expect(play.status).toBe(410);
-    expect((await post("/api/sessions", token, { settings, classId: "00000000-0000-4000-8000-0000000000c1" })).status).toBe(404);
-    expect((await post("/api/classes/00000000-0000-4000-8000-0000000000c1/ums", token, {})).status).toBe(200);
-    expect(db.prepare("SELECT name FROM class_pupils").all()).toEqual([{ name: "Sam T." }]);
+    const cls = await (await post("/api/classes", token, { name: "7A" })).json();
+    const p = (await session(await signIn("sam"))).token;
+    inClass("sam", cls.id);
+    const due = new Date(clock + 86_400_000).toISOString();
+    const hw = await (await post(`/api/classes/${cls.id}/homework`, token, { title: "Woods", settings: SETTINGS, dueAt: due })).json();
+    const status = await (await api(`/api/my-classes/${cls.id}`, p)).json();
+    expect(status.homework).toEqual([expect.objectContaining({ id: hw.id, status: "not-started" })]);
+    const game = "66666666-6666-4666-8666-666666666666";
+    expect((await post(`/api/my-classes/${cls.id}/plays/${game}`, p, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false, homework: hw.id })).status).toBe(200);
+    const list = await (await api(`/api/classes/${cls.id}/homework/${hw.id}`, token)).json();
+    expect(list.pupils).toEqual([expect.objectContaining({ id: "sam-w", name: "Sam Taylor", status: "started", games: 1 })]);
+    expect((db.prepare("SELECT ums_class_id FROM homework").get() as { ums_class_id: string }).ums_class_id).toBe(cls.id);
   });
 
   it("the teacher can turn a pupil away", async () => {
     const { token } = await teacher();
     const cls = await (await post("/api/classes", token, { name: "7A" })).json();
-    askToJoin("sam", [...umsClasses.keys()][0]!);
+    askToJoin("sam", cls.id);
     expect((await post(`/api/classes/${cls.id}/waiting/sam-w/turn-away`, token, {})).status).toBe(200);
     expect((await (await api(`/api/classes/${cls.id}`, token)).json()).ums.waiting).toEqual([]);
-    expect(db.prepare("SELECT count(*) AS n FROM class_pupils").get()).toEqual({ n: 0 });
   });
 
   it("PIN cards: pupils made in UMS, their sign-ins shown once and never stored here", async () => {
@@ -909,31 +905,32 @@ describe("classes in UMS", () => {
       expect.objectContaining({ name: "Sara A", schoolCode: "westfield", username: expect.stringMatching(/^westfield\./), pin: "123456" }),
       expect.objectContaining({ name: "Omar B", pin: "123456" }),
     ]);
-    const dump = JSON.stringify(db.prepare("SELECT * FROM class_pupils").all());
-    expect(dump).not.toMatch(/123456|westfield\./);
+    const dump = JSON.stringify([db.prepare("SELECT * FROM shop_classes").all(), db.prepare("SELECT * FROM class_plays").all()]);
+    expect(dump).not.toMatch(/123456|westfield\.|Sara|Omar/);
     const page = await (await api(`/api/classes/${cls.id}`, token)).json();
-    expect(page.pupils.map((p: { name: string; pinCard: boolean }) => [p.name, p.pinCard])).toEqual([["Omar B.", true], ["Sara A.", true]]);
+    expect(page.pupils.map((p: { name: string; pinCard: boolean }) => [p.name, p.pinCard])).toEqual([["Omar B", true], ["Sara A", true]]);
     const reset = await (await post(`/api/classes/${cls.id}/pupils/${page.pupils[0].id}/pin`, token, {})).json();
-    expect(reset).toEqual({ name: "Omar B.", username: "westfield.p1", pin: "654321" });
+    expect(reset).toEqual({ name: "Omar B", username: "westfield.p1", pin: "654321" });
     expect((await post(`/api/classes/${cls.id}/pin-cards`, token, { pupils: [{ givenName: "" }] })).status).toBe(400);
   });
 
-  it("a teacher's UMS classes made elsewhere can be used here, and an older class can move to UMS", async () => {
+  it("a teacher's UMS classes made elsewhere can be added here, once", async () => {
     const { token } = await teacher();
-    // An older class, made before school accounts (no UMS class).
-    db.prepare("INSERT INTO teachers (id, dino_sub, name, created_at, trial_ends_at) VALUES ('t-l', 'leroy', 'Leroy Salih', '2026-01-01', '2026-01-01')").run();
-    db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('00000000-0000-4000-8000-000000000001', 't-l', 'Old 9C', 'OLD9CC', '2026-01-01')").run();
     const list = await (await api("/api/classes", token)).json();
-    expect(list.classes[0]).toMatchObject({ name: "Old 9C", ums: false });
+    expect(list.classes).toEqual([]);
     expect(list.umsClasses).toEqual([{ id: "c-7a", name: "7A Design", code: "7A-DT", school: "Westfield" }]);
-    const moved = await (await post("/api/classes/00000000-0000-4000-8000-000000000001/ums", token, {})).json();
-    expect(moved).toMatchObject({ ums: true, renew: true });
-    expect([...umsClasses.values()][0]).toMatchObject({ name: "Old 9C" });
-    expect((await post("/api/classes/00000000-0000-4000-8000-000000000001/ums", token, {})).status).toBe(409);
-    expect((await post("/api/classes", token, { umsClassId: "c-7a" })).status).toBe(201);
+    const added = await post("/api/classes", token, { umsClassId: "c-7a" });
+    expect(added.status).toBe(201);
+    expect(await added.json()).toMatchObject({ id: "c-7a", name: "7A Design", code: "7A-DT", ums: true });
+    expect((await post("/api/classes", token, { umsClassId: "c-7a" })).status).toBe(409);
+    expect((await post("/api/classes", token, { umsClassId: "not-mine" })).status).toBe(404);
+    expect((await (await api("/api/classes", token)).json()).umsClasses).toEqual([]);
+    // Taking it out of Materials Shop leaves the UMS class alone.
+    expect((await api("/api/classes/c-7a", token, { method: "DELETE" })).status).toBe(204);
+    expect((await (await api("/api/classes", token)).json()).umsClasses).toHaveLength(1);
   });
 
-  it("there is no free plan: without the School Licence a teacher can't make a class; the trial lifts it", async () => {
+  it("there is no free plan: without the School Licence a teacher can't add a class; the trial lifts it", async () => {
     defaultPlan = "free"; // UMS's base plan, which gives nothing here
     const { token } = await teacher();
     const refused = await post("/api/classes", token, { name: "7A" });
@@ -942,11 +939,16 @@ describe("classes in UMS", () => {
     expect(umsClasses.size).toBe(0); // nothing made in UMS for a class refused here
     expect((await post("/api/billing/trial", token, { plan: "teacher" })).status).toBe(400); // the Teacher plan is retired
     expect((await post("/api/billing/trial", token, { plan: "school" })).status).toBe(200);
-    const linked = await post("/api/classes", token, { umsClassId: "c-7a" });
-    expect(linked.status).toBe(201);
-    expect(await linked.json()).toMatchObject({ name: "7A Design", ums: true });
-    expect((await (await api("/api/classes", token)).json()).umsClasses).toEqual([]);
-    expect((await post("/api/classes", token, { umsClassId: "c-7a" })).status).toBe(409);
+    expect((await post("/api/classes", token, { umsClassId: "c-7a" })).status).toBe(201);
+  });
+
+  it("when UMS can't be reached, the teacher area says so: there is no stored copy to fall back on", async () => {
+    const { token } = await teacher();
+    await post("/api/classes", token, { umsClassId: "c-7a" });
+    umsDown = true;
+    const r = await api("/api/classes", token);
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toMatch(/Couldn't reach the school account service/);
   });
 
   it("?renew=1 gives a new context token straight away", async () => {
@@ -957,76 +959,77 @@ describe("classes in UMS", () => {
   });
 });
 
-describe("the classes a school's licence covers, as the school chose them in UMS", () => {
+describe("the classes a school's licence covers, read live from UMS", () => {
   beforeEach(() => {
     defaultPlan = "materials-shop-school";
   });
 
-  /** Leroy's classes, oldest first: A, B (in UMS) and Old (from before school accounts, no UMS class). */
+  /** Leroy's classes in Materials Shop, added in the order A, B. */
   async function setUp() {
-    const cookie = await signIn("leroy");
-    const token = (await session(cookie)).token as string;
-    await api("/api/teacher/me", token); // makes the teacher's row and school
-    const t = db.prepare("SELECT id FROM teachers WHERE dino_sub = 'leroy'").get() as { id: string };
-    const add = db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at, ums_class_id) VALUES (?, ?, ?, ?, ?, ?)");
-    add.run("00000000-0000-4000-8000-00000000000a", t.id, "A", "AAAAAA", "2026-01-01", "u-a");
-    add.run("00000000-0000-4000-8000-00000000000b", t.id, "B", "BBBBBB", "2026-02-01", "u-b");
-    add.run("00000000-0000-4000-8000-00000000000c", t.id, "Old", "CCCCCC", "2025-01-01", null);
-    return token;
+    const token = (await session(await signIn("leroy"))).token as string;
+    const a = await (await post("/api/classes", token, { name: "A" })).json();
+    clock += 1000;
+    const b = await (await post("/api/classes", token, { name: "B" })).json();
+    return { token, a: a.id as string, b: b.id as string };
   }
   const tracking = async (token: string) =>
     Object.fromEntries(((await (await api("/api/classes", token)).json()).classes as { name: string; tracking: boolean }[]).map((c) => [c.name, c.tracking]));
 
-  it("the school's chosen classes are covered, whatever their age", async () => {
-    const token = await setUp();
-    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-b"] }] };
-    expect(await tracking(token)).toEqual({ Old: false, A: false, B: true });
-    const r = await post("/api/classes/00000000-0000-4000-8000-00000000000a/code", token, {});
+  it("the school's chosen classes are covered, whatever order they were added in", async () => {
+    const { token, a, b } = await setUp();
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: [b] }] };
+    expect(await tracking(token)).toEqual({ A: false, B: true });
+    const r = await post(`/api/classes/${a}`, token, { settings: SETTINGS });
     expect(r.status).toBe(402);
     expect((await r.json()).error).toMatch(/isn't one of the classes your school's licence covers.*UMS school page/);
+    // The school admin changes the choice in UMS: it shows at once.
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: [a] }] };
+    expect(await tracking(token)).toEqual({ A: true, B: false });
   });
 
-  it("not chosen yet: the school's oldest classes, as before (a class with no UMS class is never covered)", async () => {
-    plans.set("leroy", { ...ent("materials-shop-school", "school_licence"), features: { ...ent("materials-shop-school").features, max_classes: 2 } });
-    const token = await setUp();
-    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 2, chosen: false, class_ids: [] }] };
-    expect(await tracking(token)).toEqual({ Old: false, A: true, B: false });
+  it("not chosen yet: the school's classes in the order they were added, up to the limit", async () => {
+    plans.set("leroy", { ...ent("materials-shop-school", "school_licence"), features: { ...ent("materials-shop-school").features, max_classes: 1 } });
+    const token = (await session(await signIn("leroy"))).token as string;
+    await post("/api/classes", token, { name: "A" });
+    // The limit is reached: another class would take no games, so it isn't added.
+    const r = await post("/api/classes", token, { name: "B" });
+    expect(r.status).toBe(402);
+    expect((await r.json()).error).toMatch(/covers 1 classes/);
+    expect(await tracking(token)).toEqual({ A: true });
   });
 
-  it("a class with no UMS class is never covered, even when chosen", async () => {
-    const token = await setUp();
-    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-a", "u-b", ""] }] };
-    expect(await tracking(token)).toEqual({ Old: false, A: true, B: true });
+  it("a pupil's games are recorded only in a covered class", async () => {
+    const { a, b } = await setUp();
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: [a] }] };
+    const p = (await session(await signIn("sam"))).token;
+    inClass("sam", a);
+    inClass("sam", b);
+    const mine = await (await api("/api/my-classes", p)).json();
+    // B is switched off for the shop in UMS (licensed: false): its pupils don't get it here at all.
+    expect(mine.classes.map((c: { name: string; tracking: boolean }) => [c.name, c.tracking])).toEqual([["A", true]]);
+    const game = "44444444-4444-4444-8444-444444444444";
+    expect((await post(`/api/my-classes/${b}/plays/${game}`, p, { settings: SETTINGS, money: 0, served: 0, full: 0, finished: false })).status).toBe(404);
+    expect((await post(`/api/my-classes/${a}/plays/${game}`, p, { settings: SETTINGS, money: 0, served: 0, full: 0, finished: false })).status).toBe(200);
   });
 
-  it("when UMS can't be reached, the stored choice stands", async () => {
-    const token = await setUp();
-    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-a"] }] };
-    expect(await tracking(token)).toEqual({ Old: false, A: true, B: false });
-    licensedDown = true;
-    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-b"] }] };
-    const calls = licensedCalls;
-    expect(await tracking(token)).toEqual({ Old: false, A: true, B: false });
-    expect(licensedCalls).toBe(calls + 1); // it did ask
-  });
-
-  it("an older class moves to school accounts by linking to the teacher's UMS class of the same name, and is then covered when chosen", async () => {
-    const token = await setUp();
-    const t = db.prepare("SELECT id FROM teachers WHERE dino_sub = 'leroy'").get() as { id: string };
-    db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('00000000-0000-4000-8000-00000000000d', ?, '7A Design', 'DDDDDD', '2025-06-01')").run(t.id);
+  it("a pupil in a class the school ticked for the shop in UMS has it here with no join step, even before its teacher opens it", async () => {
+    await setUp();
+    const p = (await session(await signIn("sam"))).token;
+    const names = async () => ((await (await api("/api/my-classes", p)).json()).classes as { name: string }[]).map((c) => c.name);
+    // Not chosen yet (licensed null) and never added here: not a shop class.
+    expect(await names()).not.toContain("7A Design");
     licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["c-7a"] }] };
-    expect((await tracking(token))["7A Design"]).toBe(false); // no UMS class yet: never covered
-    const before = umsClasses.size;
-    const r = await post("/api/classes/00000000-0000-4000-8000-00000000000d/ums", token, {});
+    expect(await names()).toEqual(["7A Design"]);
+    const r = await post("/api/my-classes/c-7a/plays/66666666-6666-4666-8666-666666666666", p, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false });
     expect(r.status).toBe(200);
-    expect(umsClasses.size).toBe(before); // linked, not made again
-    expect((db.prepare("SELECT ums_class_id FROM classes WHERE id = '00000000-0000-4000-8000-00000000000d'").get() as { ums_class_id: string }).ums_class_id).toBe("c-7a");
-    expect((await tracking(token))["7A Design"]).toBe(true);
+    // Taken off in UMS: gone here at once.
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: [] }] };
+    expect(await names()).toEqual([]);
   });
 
   it("the class page links a school admin to UMS's school page, and no one else", async () => {
-    const token = await setUp();
-    const page = async (t: string) => (await (await api("/api/classes/00000000-0000-4000-8000-00000000000a", t)).json()).umsSchoolPage;
+    const { token, a } = await setUp();
+    const page = async (t: string) => (await (await api(`/api/classes/${a}`, t)).json()).umsSchoolPage;
     expect(await page(token)).toBeNull();
     const caps = ACCOUNTS.leroy!.groups[0]!.caps;
     caps.push({ r: "school_admin", school: "s1" });
@@ -1037,14 +1040,27 @@ describe("the classes a school's licence covers, as the school chose them in UMS
       caps.pop();
     }
   });
+
+  it("another teacher in the school sees the class read-only, with its pupils unnamed when UMS won't show them the roster", async () => {
+    const { a } = await setUp();
+    const p = (await session(await signIn("sam"))).token;
+    inClass("sam", a);
+    await post(`/api/my-classes/${a}/plays/55555555-5555-4555-8555-555555555555`, p, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false });
+    const noor = (await (await pick(await signIn("noor"), "g-school")).json()).token;
+    const school = await (await api("/api/school", noor)).json();
+    expect(school.classes).toEqual(expect.arrayContaining([expect.objectContaining({ id: a, name: "Another teacher's class", mine: false, games: 1 })]));
+    const page = await (await api(`/api/classes/${a}`, noor)).json();
+    expect(page.class).toMatchObject({ mine: false });
+    expect(page.pupils.map((x: { name: string }) => x.name)).toEqual(["Pupil 1"]);
+    expect(page).not.toHaveProperty("ums");
+    expect((await post(`/api/classes/${a}`, noor, { settings: SETTINGS })).status).toBe(403);
+  });
 });
 
 describe("Your profile (/profile)", () => {
-  // Classes need the School Licence: there is no free plan (5 Dec 2026).
   beforeEach(() => {
     defaultPlan = "materials-shop-school";
   });
-  const json = { "content-type": "application/json" };
 
   it("shows a pupil their school account: account, groups with schools and roles, and classes, without storing it", async () => {
     const cookie = await signIn("sam");
@@ -1068,45 +1084,40 @@ describe("Your profile (/profile)", () => {
     expect((await api("/api/me/data", "forged")).status).toBe(401);
   });
 
-  it("lists everything the database holds about the person, and nobody else's", async () => {
+  it("lists everything the database holds about the person (game data only), and nobody else's", async () => {
     const t = (await session(await signIn("leroy"))).token;
-    const cls = await (await api("/api/classes", t, { method: "POST", headers: json, body: JSON.stringify({ name: "7A" }) })).json();
-    const samCookie = await signIn("sam");
-    const p = (await session(samCookie)).token;
+    const cls = await (await post("/api/classes", t, { name: "7A" })).json();
+    const p = (await session(await signIn("sam"))).token;
     inClass("sam", cls.id);
-    const joined = await (await api(`/api/class/${cls.code}/join`, p, { method: "POST", headers: json, body: "{}" })).json();
     const game = "11111111-1111-4111-8111-111111111111";
-    const play = await api(`/api/class/${cls.code}/pupils/${joined.pupilId}/plays/${game}`, joined.pupilToken, {
-      method: "POST",
-      headers: json,
-      body: JSON.stringify({ settings: { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false }, money: 75, served: 2, full: 1, finished: false, answers: [{ j: "kettle", m: "steel", c: "metals", o: "full" }, { j: "chair", m: "pine", c: "woods", o: "partial" }] }),
+    const play = await post(`/api/my-classes/${cls.id}/plays/${game}`, p, {
+      settings: SETTINGS,
+      money: 75,
+      served: 2,
+      full: 1,
+      finished: false,
+      answers: [{ j: "kettle", m: "steel", c: "metals", o: "full" }, { j: "chair", m: "pine", c: "woods", o: "partial" }],
     });
-    expect(play.status).toBeLessThan(300);
+    expect(play.status).toBe(200);
 
     const mine = await (await api("/api/me/data", p)).json();
     expect(mine.id).toBe("sam-w");
     expect(mine.provider).toBe("ums");
     expect(mine.teacher).toBeNull();
     expect(mine.signIns).toHaveLength(1);
-    expect(mine.signIns[0]).toEqual({ createdAt: expect.any(String), lastUsedAt: expect.any(String) });
     expect(mine.classes).toHaveLength(1);
-    expect(mine.classes[0]).toMatchObject({ className: "7A", teacher: "Leroy Salih", nameShown: "Sam T." });
+    expect(mine.classes[0].className).toBe("7A"); // from UMS, for this page
     expect(mine.classes[0].games[0]).toMatchObject({ money: 75, served: 2, full: 1, finished: false, answers: 2, homework: null, settings: { mode: "day", difficulty: "standard" } });
     expect(JSON.stringify(mine)).not.toMatch(/token|hash|pupilId/i);
 
-    // The plan UMS gave the teacher is stored as an object; the profile gives it in words.
-    expect((await api("/api/billing/status", t)).status).toBe(200);
-    expect(JSON.parse((db.prepare("SELECT ums_plan FROM teachers").get() as { ums_plan: string }).ums_plan).plan).toBeTypeOf("object");
+    await post("/api/sessions", t, { settings: SETTINGS, classId: cls.id });
     const teacher = await (await api("/api/me/data", t)).json();
-    expect(teacher.teacher.plan).toBe("School Licence");
-    expect(teacher.teacher).toMatchObject({ name: "Leroy Salih", classes: [{ name: "7A", code: cls.code, pupils: 1 }] });
+    expect(teacher.teacher.games).toEqual([expect.objectContaining({ className: "7A", players: 0 })]);
     expect(teacher.classes).toEqual([]);
   });
 });
 
 describe("plans from UMS", () => {
-  const json = { "content-type": "application/json" };
-  const post = (path: string, token: string, body: unknown) => api(path, token, { method: "POST", headers: json, body: JSON.stringify(body) });
   /** A fresh context token for `account` (as the browser gets one every 15 minutes). */
   const tokenFor = async (cookie: string) => {
     clock += 16 * 60_000;
@@ -1118,10 +1129,8 @@ describe("plans from UMS", () => {
     let t = (await session(cookie)).token;
     const status = await (await api("/api/billing/status", t)).json();
     expect(status).toMatchObject({ enabled: true, licence: { plan: "none", active: false, limits: { classes: 0, history: false, liveGames: false } }, school: { canManage: true, trialUsed: false, planCode: "free" } });
-    expect(status).not.toHaveProperty("teacher");
     expect((await post("/api/classes", t, { name: "7A" })).status).toBe(402);
 
-    // The Teacher plan is retired: no personal trial or checkout, and UMS's routes for them aren't called.
     for (const what of ["trial", "checkout"]) {
       const r = await post(`/api/billing/${what}`, t, { plan: "teacher" });
       expect(r.status).toBe(400);
@@ -1142,15 +1151,15 @@ describe("plans from UMS", () => {
     const checkout = await (await post("/api/billing/checkout", t, { plan: "school" })).json();
     expect(checkout).toEqual({ url: `${UMS}/billing/checkout?_ptxn=txn_2` });
 
-    // The trial ends in UMS: the next token has a new `ent`, so the app asks again. Classes paused, nothing deleted.
+    // The trial ends in UMS: the next request sees it. Classes paused, nothing deleted.
     for (const x of ACCOUNT_GROUPS()) plans.delete(x.person);
-    entVersion = "v-ended";
     t = await tokenFor(cookie);
     const me = await (await api("/api/teacher/me", t)).json();
     expect(me.licence).toMatchObject({ plan: "none", trial: false });
     const list = await (await api("/api/classes", t)).json();
     expect(list.classes.map((c: { tracking: boolean }) => c.tracking)).toEqual([false, false]);
     expect((await api(`/api/classes/${cls.id}/games`, t)).status).toBe(402);
+    expect(db.prepare("SELECT count(*) AS n FROM shop_classes").get()).toEqual({ n: 2 });
   });
 
   it("an unverified school can't start a trial or buy: UMS's answer is explained", async () => {
@@ -1162,27 +1171,27 @@ describe("plans from UMS", () => {
     }
   });
 
-  it("asks UMS once per plan version, not on every request, and never trusts the browser", async () => {
+  it("asks UMS on every request (nothing stored), and never trusts the browser", async () => {
     const t = (await session(await signIn("leroy"))).token;
-    for (let i = 0; i < 5; i++) await api("/api/teacher/me", t);
-    expect(entCalls).toBe(1);
+    const before = entCalls;
+    for (let i = 0; i < 3; i++) await api("/api/teacher/me", t);
+    expect(entCalls).toBe(before + 3);
     // A plan in the request body is ignored: only UMS's answer counts.
     expect((await post("/api/classes", t, { name: "7A", plan: "school" })).status).toBe(402);
+    // The plan changes in UMS: the very next request has it.
+    plans.set("leroy", ent("materials-shop-school", "school_licence"));
+    expect((await (await api("/api/teacher/me", t)).json()).licence.plan).toBe("school");
   });
 
   it("a school admin starts the School Licence trial for the group; colleagues are covered, and can't buy for the school", async () => {
     const leroy = (await session(await signIn("leroy"))).token;
     const r = await post("/api/billing/trial", leroy, { plan: "school" });
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ licence: { plan: "school", trial: true, school: { name: "Westfield" }, limits: { classes: 20, perSchool: true, analysis: true } }, school: { trial: true, planCode: "materials-shop-school" } });
-    // Noor teaches at the same school (group): covered, and their classes count across the school.
+    expect(await r.json()).toMatchObject({ licence: { plan: "school", trial: true, limits: { classes: 20, perSchool: true, analysis: true } }, school: { trial: true, planCode: "materials-shop-school" } });
     const noorCookie = await signIn("noor");
     const noor = (await (await pick(noorCookie, "g-school")).json()).token;
     const me = await (await api("/api/teacher/me", noor)).json();
-    expect(me.licence).toMatchObject({ plan: "school", school: { name: "Westfield" } });
-    const leroyRow = db.prepare("SELECT school_id FROM teachers WHERE dino_sub = 'leroy'").get() as { school_id: string };
-    const noorRow = db.prepare("SELECT school_id FROM teachers WHERE dino_sub = 'noor-w'").get() as { school_id: string };
-    expect(noorRow.school_id).toBe(leroyRow.school_id);
+    expect(me).toMatchObject({ licence: { plan: "school", school: { name: "Westfield" } }, school: { name: "Westfield" } });
     const st = await (await api("/api/billing/status", noor)).json();
     expect(st.school).toMatchObject({ canManage: false });
     const buy = await post("/api/billing/checkout", noor, { plan: "school" });
@@ -1191,12 +1200,12 @@ describe("plans from UMS", () => {
     expect((await post("/api/billing/trial", leroy, { plan: "school" })).status).toBe(409);
   });
 
-  it("a teacher covered by their school's licence sees it; there are no licence codes", async () => {
+  it("a teacher covered by their school's licence sees it; there are no licence codes or admin teacher lists", async () => {
     plans.set("leroy", ent("materials-shop-school", "school_licence"));
     const t = (await session(await signIn("leroy"))).token;
     expect(await (await api("/api/billing/status", t)).json()).toMatchObject({ licence: { plan: "school", ums: { source: "school_licence" } } });
     expect((await post("/api/teacher/redeem", t, { code: "ABCD-EFGH-JKLM" })).status).toBe(404);
-    expect((await api("/api/admin/codes", t)).status).toBe(404);
+    for (const p of ["/api/admin/codes", "/api/admin/teachers"]) expect((await api(p, t)).status).toBe(404);
   });
 
   it("an old Teacher plan answer from UMS counts as the School Licence's features, never as a plan of its own", async () => {
@@ -1205,56 +1214,44 @@ describe("plans from UMS", () => {
     expect((await (await api("/api/teacher/me", t)).json()).licence.plan).toBe("school");
   });
 
-  it("a class's pupils are counted against the teacher's last plan from UMS while the teacher is away", async () => {
+  it("a pupil's games are checked against the school's plan with the pupil's own token, the teacher needn't be signed in", async () => {
     plans.set("leroy", ent("materials-shop-school", "school_licence"));
     const t = (await session(await signIn("leroy"))).token;
-    await post("/api/classes", t, { name: "7A" });
-    const second = await (await post("/api/classes", t, { name: "7B" })).json();
-    const calls = entCalls;
+    const cls = await (await post("/api/classes", t, { name: "7A" })).json();
+    plans.set("sam-w", ent("materials-shop-school", "school_licence"));
     const p = (await session(await signIn("sam"))).token;
-    inClass("sam", second.id);
-    expect((await post(`/api/class/${second.code}/join`, p, {})).status).toBe(200);
-    expect(entCalls).toBe(calls);
+    inClass("sam", cls.id);
+    expect((await (await api("/api/my-classes", p)).json()).classes[0].tracking).toBe(true);
+    plans.delete("sam-w"); // the school's licence ends
+    expect((await (await api("/api/my-classes", p)).json()).classes[0].tracking).toBe(false);
+  });
+});
+
+describe("UMS answers remembered for a few seconds, in memory only", () => {
+  it("asks UMS once for the same question within the memo time, again after it, and at once after a write", async () => {
+    const calls: string[] = [];
+    let t = 0;
+    const f = (async (u: string) => {
+      calls.push(new URL(u).pathname);
+      return Response.json({ classes: [] });
+    }) as unknown as typeof fetch;
+    const umsApi = createUmsApi({ fetchImpl: f, now: () => new Date(t) }, { umsOrigin: UMS, memoSeconds: 20 });
+    await umsApi.myClasses("tok");
+    await umsApi.myClasses("tok");
+    expect(calls).toHaveLength(1);
+    await umsApi.myClasses("other");
+    expect(calls).toHaveLength(2);
+    t += 21_000;
+    await umsApi.myClasses("tok");
+    expect(calls).toHaveLength(3);
+    umsApi.forget("tok");
+    await umsApi.myClasses("tok");
+    expect(calls).toHaveLength(4);
   });
 });
 
 describe("UMS is the only sign-in", () => {
   it("the API won't start without UMS's settings", () => {
     expect(() => createApiServer({ db: openDb(":memory:") } as unknown as Parameters<typeof createApiServer>[0])).toThrow(/UMS settings/);
-  });
-});
-
-describe("mapping existing users to UMS", () => {
-  const people = parsePeopleCsv('person_id,email\r\n"dino-1",\nperson-mail,Kim@School.test\nperson-x,twice@s.test\nperson-y,twice@s.test\nperson-dup,dup@s.test\n');
-
-  it("reads the UMS export", () => {
-    expect(people[0]).toEqual({ personId: "dino-1", email: "" });
-    expect(people[1]).toEqual({ personId: "person-mail", email: "kim@school.test" });
-  });
-
-  it("matches by id first, then email, and reports everyone not matched by id", () => {
-    const plan = planMapping(
-      people,
-      [
-        { id: "t1", email: null, dino_sub: "dino-1" },
-        { id: "t2", email: "kim@school.test", dino_sub: null },
-        { id: "t3", email: "twice@s.test", dino_sub: null },
-        { id: "t4", email: "nobody@s.test", dino_sub: null },
-        { id: "t5", email: null, dino_sub: "dino-gone" },
-        { id: "t6", email: "dup@s.test", dino_sub: null },
-        { id: "t7", email: null, dino_sub: "person-dup" },
-      ],
-      ["dino-1", "dino-2"],
-    );
-    expect(plan.byId.map((r) => r.teacherId)).toEqual(["t1", "t7"]);
-    expect(plan.byEmail).toEqual([{ teacherId: "t2", email: "kim@school.test", personId: "person-mail", hadDinoSub: null }]);
-    expect(plan.ambiguous.map((r) => r.teacherId)).toEqual(["t3"]);
-    expect(plan.conflicts).toEqual([{ teacherId: "t6", email: "dup@s.test", personId: "person-dup", otherTeacherId: "t7" }]);
-    expect(plan.unmatched.map((r) => r.teacherId)).toEqual(["t4", "t5"]);
-    expect(plan.pupils).toEqual({ byId: 1, unmatched: 1 });
-  });
-
-  it("needs a person_id column", () => {
-    expect(() => parsePeopleCsv("id,email\n1,a@b.c")).toThrow(/person_id/);
   });
 });
