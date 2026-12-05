@@ -5,6 +5,8 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig(({ isSsrBuild }) => ({
   // `npm run api` runs the API (server/) on :3000 for local development.
+  // The build's time (UTC), shown in the footer so anyone can tell which version their browser runs.
+  define: { __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16).replace("T", " ")) },
   server: { proxy: { "/api": "http://localhost:3000" } },
   plugins: [
     react(),

@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
 import { checkClassMembership, membershipOf, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
-import { describeSettings, formatCode, getPlayerState, getSession, joinSession, loadLivePlay, normaliseCode, type Membership } from "../results/leaderboard";
+import { describeSettings, formatCode, getPlayerState, getSession, joinSession, loadLivePlay, normaliseCode, type Membership, type PlayerState } from "../results/leaderboard";
 import { Link } from "./router";
 import { CONTENT } from "../content";
-import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
+import { DAY_LENGTH, DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, timeLimitMs, type Difficulty, type Settings } from "../engine/game";
 import { Scene } from "./Scene";
 
 /** The materials wiki (the canonical materials data, scripts/sync-wiki.ts): "Study the materials" opens it. */
@@ -29,6 +29,7 @@ export function Home({
   onJoined,
   onLeave,
   onStartLive,
+  onRejoin,
   classroom,
   onJoinedClass,
   onHomework,
@@ -53,6 +54,7 @@ export function Home({
   onLeave: () => void;
   /** The teacher has started the live game this pupil is waiting for. */
   onStartLive: (m: Membership) => void;
+  onRejoin: (m: Membership, server: PlayerState | null) => void;
   classroom: ClassMembership | null;
   onJoinedClass: (m: ClassMembership | null) => void;
   /** Play a homework the teacher set. */
@@ -101,6 +103,7 @@ export function Home({
             onJoined={onJoined}
             onLeave={onLeave}
             onStartLive={onStartLive}
+            onRejoin={onRejoin}
           />
         )}
 
@@ -595,6 +598,7 @@ function ClassGame({
   onJoined,
   onLeave,
   onStartLive,
+  onRejoin,
 }: {
   auth: Auth;
   membership: Membership | null;
@@ -603,12 +607,15 @@ function ClassGame({
   onJoined: (m: Membership) => void;
   onLeave: () => void;
   onStartLive: (m: Membership) => void;
+  onRejoin: (m: Membership, server: PlayerState | null) => void;
 }) {
   const id = useId();
   const [code, setCode] = useState(joinCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
+  // A live game as the server has this player: their game so far, and whether it still takes scores.
+  const [server, setServer] = useState<PlayerState | null>(null);
 
   // A code typed for another game (on the front page, or a link) wins over the game this tab was
   // in: leave that one, and the form below joins the new one.
@@ -622,8 +629,10 @@ function ClassGame({
   useEffect(() => {
     if (!membership) return;
     let live = true;
+    setServer(null);
     getPlayerState(membership)
       .then((r) => {
+        if (live) setServer(r);
         // Learn when a live game started (its shared clock), for a place kept before this was recorded.
         if (live && membership.live && r.session.startedAt && !membership.startedAt) onJoined({ ...membership, startedAt: r.session.startedAt });
       })
@@ -683,13 +692,13 @@ function ClassGame({
           <b>{membership.name}</b>.
         </p>
         <p className="hint">Everyone plays: {describeSettings(membership.settings)}.</p>
-        {membership.played && loadLivePlay(membership) ? (
+        {membership.played && canRejoin(membership, server) ? (
           <>
             <p role="status">Your game is still going.</p>
             <p>
-              <Link to="/game" className="btn">
-                Back to your game
-              </Link>
+              <button type="button" className="btn" onClick={() => onRejoin(membership, server)}>
+                Rejoin game
+              </button>
             </p>
           </>
         ) : membership.played ? (
@@ -789,4 +798,19 @@ function AutoJoin({ when, join, children }: { when: boolean; join: () => Promise
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [when]);
   return <>{children}</>;
+}
+
+/**
+ * Can this player get back into their live game? Yes while this tab still holds it, or while the
+ * server says it still takes scores, their game hasn't finished, and (a timed game) the shared
+ * clock hasn't run out: then they carry on with the score the board has.
+ */
+function canRejoin(m: Membership, server: PlayerState | null): boolean {
+  if (loadLivePlay(m)) return true;
+  if (!server || !server.takesScores || !server.seed) return false;
+  const play = server.play;
+  if (play && (play.finished || (m.settings.mode === "day" && play.served >= DAY_LENGTH))) return false;
+  const startedAt = Date.parse(server.session.startedAt ?? m.startedAt ?? "");
+  if (m.settings.mode === "timed" && Number.isFinite(startedAt)) return Date.now() < startedAt + timeLimitMs(m.settings);
+  return true;
 }

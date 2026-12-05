@@ -5,6 +5,7 @@ import {
   DAY_LENGTH,
   DEFAULT_SETTINGS,
   START_STARS,
+  continueGame,
   jobPool,
   newGame,
   reduce,
@@ -165,5 +166,27 @@ describe("settings", () => {
   it("is repeatable for the same seed", () => {
     expect(day().queue.map((j) => j.id)).toEqual(day().queue.map((j) => j.id));
     expect(newGame(CONTENT, DEFAULT_SETTINGS, {}, 1).queue.map((j) => j.id)).not.toEqual(day().queue.map((j) => j.id));
+  });
+});
+
+describe("carrying on a live game the browser lost", () => {
+  it("a day game picks up at the next customer, with the takings and count so far, and ends after the day's last", () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, mode: "day" };
+    const fresh = newGame(CONTENT, settings, {}, 42);
+    let s = continueGame(CONTENT, settings, 42, { served: 3, full: 2, money: 120 });
+    expect(s.job.id).toBe(fresh.queue[3]!.id);
+    expect(s.money).toBe(120);
+    expect(s.stars).toBe(START_STARS);
+    for (let i = 3; i < DAY_LENGTH; i++) s = step(serve(s, "full"), { type: "next" });
+    expect(s.phase).toBe("end");
+    const sum = summarise(s);
+    expect(sum).toMatchObject({ served: DAY_LENGTH, full: 2 + DAY_LENGTH - 3 });
+    expect(sum.money).toBeGreaterThan(120);
+  });
+
+  it("a timed game keeps the same customers and adds its served count", () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, mode: "timed", minutes: 3 };
+    const s = serve(continueGame(CONTENT, settings, 7, { served: 5, full: 4, money: 200 }), "full");
+    expect(summarise(s)).toMatchObject({ served: 6, full: 5, money: 250 });
   });
 });

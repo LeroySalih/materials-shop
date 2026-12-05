@@ -8,6 +8,9 @@ export function SiteFooter() {
         <Link to="/terms">Terms of service</Link>
         <Link to="/privacy">Privacy</Link>
         <Link to="/contact">Contact</Link>
+        <span className="build" title="When this version of the site was built">
+          Version {__BUILD__} UTC
+        </span>
       </nav>
     </footer>
   );

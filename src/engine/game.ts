@@ -82,6 +82,12 @@ export interface GameState {
   elapsedMs: number;
   endedBy: "complete" | "stars" | "time" | null;
   rngState: number;
+  /**
+   * A live game carried on after the browser lost it: the customers served and served in full, and
+   * the takings, before this state began (the board's last score for the game). Counted in the
+   * game's totals; `answers` holds only the customers since.
+   */
+  before?: { served: number; full: number; money: number };
 }
 
 export type Action =
@@ -154,6 +160,25 @@ export function newGame(content: Content, settings: Settings, misses: Misses, se
   };
 }
 
+/**
+ * Carries on a live game the browser lost, from the board's last score for it: the same customers
+ * (the shared seed), the next one after those already served, and the takings so far. Stars lost
+ * before are not known, so a day game carries on with the stars it started with.
+ */
+export function continueGame(content: Content, settings: Settings, seed: number, before: { served: number; full: number; money: number }): GameState {
+  const fresh = newGame(content, settings, {}, seed);
+  const served = Math.max(0, Math.floor(before.served));
+  const queue = settings.mode === "day" ? fresh.queue.slice(Math.min(served, DAY_LENGTH - 1)) : fresh.queue;
+  const job = queue[0] as Job;
+  return { ...fresh, queue, job, tab: jobCategory(content, job), money: before.money, before: { served, full: before.full, money: before.money } };
+}
+
+/** Customers served in this game, counting any served before it was carried on. */
+export const servedSoFar = (state: GameState) => (state.before?.served ?? 0) + state.answers.length;
+
+/** Customers served in full in this game, counting any before it was carried on. */
+export const fullSoFar = (state: GameState) => (state.before?.full ?? 0) + state.answers.filter((a) => a.outcome === "full").length;
+
 function end(state: GameState, endedBy: GameState["endedBy"]): GameState {
   return { ...state, phase: "end", endedBy };
 }
@@ -161,7 +186,7 @@ function end(state: GameState, endedBy: GameState["endedBy"]): GameState {
 /** True when the game ends after the current result. */
 export function isLastCustomer(state: GameState): boolean {
   if (state.settings.mode === "timed") return timeLeftMs(state) <= 0;
-  return state.answers.length >= DAY_LENGTH || state.stars <= 0;
+  return servedSoFar(state) >= DAY_LENGTH || state.stars <= 0;
 }
 
 export function reduce(content: Content, state: GameState, action: Action): GameState {
@@ -200,7 +225,7 @@ export function reduce(content: Content, state: GameState, action: Action): Game
       if (state.phase !== "result") return state;
       if (state.settings.mode === "day") {
         if (state.stars <= 0) return end(state, "stars");
-        if (state.answers.length >= DAY_LENGTH) return end(state, "complete");
+        if (servedSoFar(state) >= DAY_LENGTH) return end(state, "complete");
       } else if (timeLeftMs(state) <= 0) {
         return end(state, "time");
       }
@@ -253,11 +278,11 @@ export function summarise(state: GameState): GameSummary {
     mode: state.settings.mode,
     money: state.money,
     stars: state.settings.mode === "day" ? state.stars : null,
-    served: state.answers.length,
-    full: count("full"),
+    served: servedSoFar(state),
+    full: fullSoFar(state),
     partial: count("partial"),
     lost: count("lost"),
-    perMinute: state.settings.mode === "timed" && minutes > 0 ? Math.round((state.answers.length / minutes) * 10) / 10 : null,
+    perMinute: state.settings.mode === "timed" && minutes > 0 ? Math.round((servedSoFar(state) / minutes) * 10) / 10 : null,
     endedBy: state.endedBy,
     revise: state.revise,
   };

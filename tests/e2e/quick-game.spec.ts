@@ -71,6 +71,20 @@ test("anyone hosts a live quick game: players join with made-up names, the host 
   await expect(b.locator(".mat").first()).toBeVisible({ timeout: 15_000 });
   await expect(b.getByRole("timer")).toHaveAttribute("aria-label", /Time left [0-4]:\d\d/);
 
+  // A browser that lost its copy of the game (an update, a crash) gets back in with Rejoin game,
+  // carrying on the same game with the score the board has.
+  await b.locator(".mat").first().click();
+  await b.locator(".reason").first().click();
+  const takings = (await b.getByText(/^Takings: £\d+$/).textContent())!;
+  await expect(page.getByRole("row", { name: new RegExp(nameB) })).toContainText(takings.replace("Takings: ", ""));
+  await b.evaluate(() => sessionStorage.removeItem("materials-shop.live-play"));
+  await b.goto("/play");
+  await expect(b.getByText("Your game is still going.")).toBeVisible();
+  await b.getByRole("button", { name: "Rejoin game" }).click();
+  await expect(b).toHaveURL(/\/game/);
+  await expect(b.getByText("Served: 1")).toBeVisible();
+  await expect(b.getByText(takings, { exact: true })).toBeVisible();
+
   // Ending the game deletes it: the board says so and the code no longer works.
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "End the game and delete it" }).click();

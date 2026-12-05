@@ -71,6 +71,19 @@ export interface PlayerState {
   session: ClassSession;
   seed?: number | null;
   played?: boolean;
+  /** A live game: the player's game so far, as the board has it (null before their first score). */
+  play?: LiveScore | null;
+  /** A live game: whether it still takes scores. */
+  takesScores?: boolean;
+}
+
+/** A player's game in a live game, as the board last had it. */
+export interface LiveScore {
+  gameId: string;
+  money: number;
+  served: number;
+  full: number;
+  finished: boolean;
 }
 
 export interface Progress {

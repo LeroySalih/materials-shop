@@ -90,4 +90,19 @@ and it keeps running between customers. A player who joins late gets the time th
 A player who refreshes the page mid-game picks up the same game where they were (same customers,
 takings and game, on the same clock). The game in progress is kept in that tab's sessionStorage
 (`materials-shop.live-play`: the game's own state, nothing about the player) and removed when the
-game ends or they leave. From `/play`, *Back to your game* returns to it.
+game ends or they leave.
+
+**Rejoin game.** The `/play` live game panel (and the front page, while the tab is in a live game)
+shows *Rejoin game* whenever the player's game is still running: this tab still holds it, or the
+server says the game takes scores, the player's game hasn't finished and (against the clock) the
+shared time hasn't run out. `GET /api/sessions/:code/players/:id` gives the player's last score
+(`play: {gameId, money, served, full, finished}`) and `takesScores`. If the tab lost its copy (a new
+version of the site took over, another tab, a crash), Rejoin carries on the **same game id** from
+that score (`continueGame` in `src/engine/game.ts`: the same customers from the shared seed, the next
+one after those served, the takings so far; `GameState.before` counts the earlier customers in the
+totals). A day game carries on with the stars it started with, since stars lost before aren't kept,
+and a class pupil's per-answer list (results by material type) holds only the answers after it.
+With no score yet, Rejoin starts their one game.
+
+The footer shows when the site was built (*Version YYYY-MM-DD HH:MM UTC*). The site works offline,
+so after a deploy the first load can still run the old version; the next load runs the new one.

@@ -274,6 +274,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .sitefoot nav, .legal-links { display: flex; flex-wrap: wrap; gap: 4px 16px; border-top: 2px solid var(--line); padding-top: 12px; font-size: 14px; }
 .sitefoot a, .legal-links a { color: var(--muted); min-height: 32px; display: inline-flex; align-items: center; }
 .legal-links { margin-top: 20px; }
+.sitefoot .build { margin-left: auto; color: var(--muted); font-size: 12px; align-self: center; }
 .legal h2 { font-size: 19px; margin-top: 22px; }
 .legal h3 { font-size: 16px; margin: 14px 0 4px; }
 .legal p, .legal li { max-width: 44em; }

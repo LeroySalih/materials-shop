@@ -211,6 +211,7 @@ export function createLeaderboard(db, h) {
        FROM plays g JOIN players p ON p.id = g.player_id WHERE p.session_id = ?`,
     ),
     play: db.prepare("SELECT * FROM plays WHERE player_id = ? AND game_id = ?"),
+    lastPlay: db.prepare("SELECT * FROM plays WHERE player_id = ? ORDER BY started_at DESC LIMIT 1"),
     playCount: db.prepare("SELECT count(*) AS n FROM plays WHERE player_id = ?"),
     insertPlay: db.prepare(
       `INSERT INTO plays (player_id, game_id, started_at, updated_at, money, served, full, finished)
@@ -276,10 +277,20 @@ export function createLeaderboard(db, h) {
     return player && player.token_hash === hash(bearer) ? player : null;
   }
 
-  /** What a player needs to play: in a live game, the shared seed once it has started, and whether they've played. */
+  /**
+   * What a player needs to play: in a live game, the shared seed once it has started, whether
+   * they've played, their game so far (so a player whose browser lost it can carry on with the same
+   * game and score), and whether the game still takes scores.
+   */
   function playerState(s, playerId) {
     if (!s.live) return {};
-    return { seed: s.started_at ? s.seed : null, played: q.playCount.get(playerId).n > 0 };
+    const p = q.lastPlay.get(playerId);
+    return {
+      seed: s.started_at ? s.seed : null,
+      played: Boolean(p),
+      play: p ? { gameId: p.game_id, money: p.money, served: p.served, full: p.full, finished: Boolean(p.finished) } : null,
+      takesScores: takesUpdates(s),
+    };
   }
 
   /**

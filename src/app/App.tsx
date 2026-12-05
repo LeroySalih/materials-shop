@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CONTENT, jobCategory } from "../content";
-import { DAY_LENGTH, summarise, type GameState, type Settings } from "../engine/game";
+import { DAY_LENGTH, continueGame, fullSoFar, servedSoFar, summarise, type GameState, type Settings } from "../engine/game";
 import type { Misses } from "../engine";
 import { useAuth, type Auth } from "../auth/useAuth";
 import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership, type PupilHomework } from "../results/classroom";
-import { createProgressReporter, createReporter, loadLivePlay, loadMembership, saveLivePlay, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
+import { createProgressReporter, createReporter, loadLivePlay, loadMembership, saveLivePlay, saveMembership, type Membership, type PlayerState, type ReportResult } from "../results/leaderboard";
 import { Account } from "../teacher/Account";
 import { ClassView } from "../teacher/ClassView";
 import { SchoolResults } from "../teacher/SchoolResults";
@@ -159,6 +159,24 @@ export function App() {
     navigate(`/game${kept()}`);
   };
 
+  /**
+   * Back into a live game: from this tab's copy when it has one, otherwise carried on from the
+   * board's last score for the same game (the browser lost it: an update, another tab, a crash),
+   * or, with no score yet, their one game from the start.
+   */
+  const rejoin = (m: Membership, server: PlayerState | null) => {
+    const local = loadLivePlay<GameState>(m);
+    const seed = local?.state.seed ?? server?.seed ?? m.seed ?? null;
+    if (seed === null || seed === undefined) return;
+    const startedAt = m.startedAt ?? server?.session.startedAt ?? null;
+    joined({ ...m, played: true, seed, startedAt });
+    games.current += 1;
+    if (local) setGame({ key: games.current, seed, resume: { gameId: local.gameId, state: local.state } });
+    else if (server?.play) setGame({ key: games.current, seed, resume: { gameId: server.play.gameId, state: continueGame(CONTENT, m.settings, seed, server.play) } });
+    else setGame({ key: games.current, seed });
+    navigate(`/game${kept()}`);
+  };
+
   const startHomework = (hw: PupilHomework) => {
     if (membership) return;
     setHomework(hw);
@@ -236,19 +254,13 @@ export function App() {
       <Landing
         auth={auth}
         teacherName={teacherName}
+        liveCode={membership?.live ? membership.code : null}
         onJoinGame={(code: string) => {
           setLink({ joinCode: code, autoJoin: true });
           navigate("/play");
         }}
       />,
     );
-  // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
-  if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
-  // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
-  if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
-  // Retired plans (the Teacher plan; the school free plan, removed 5 Dec 2026) go to the School Licence.
-  // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
-  if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
   // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
   if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
   if (path === "/terms") return withBar(<Terms />);
@@ -278,6 +290,7 @@ export function App() {
         onJoined={joined}
         onLeave={() => joined(null)}
         onStartLive={startLive}
+        onRejoin={rejoin}
         classroom={classroom}
         onJoinedClass={joinedClass}
         onHomework={startHomework}
@@ -417,7 +430,7 @@ function Game({
   const finished = state.phase === "end";
   useEffect(() => {
     if (!classReporter) return;
-    const full = state.answers.filter((a) => a.outcome === "full").length;
+    const full = fullSoFar(state);
     // Each answer with its job's material type, for the school licence's results by material type.
     const answers = state.answers.map((a) => ({
       j: a.jobId,
@@ -427,7 +440,7 @@ function Game({
     }));
     void classReporter.send({
       money: state.money,
-      served: state.answers.length,
+      served: servedSoFar(state),
       full,
       finished,
       answers,
@@ -436,12 +449,12 @@ function Game({
   }, [state.answers.length, finished]);
   useEffect(() => {
     if (!reporter) return;
-    const full = state.answers.filter((a) => a.outcome === "full").length;
+    const full = fullSoFar(state);
     if (finished) setClassResult("sending");
     void reporter
       .send({
         money: state.money,
-        served: state.answers.length,
+        served: servedSoFar(state),
         full,
         finished,
       })

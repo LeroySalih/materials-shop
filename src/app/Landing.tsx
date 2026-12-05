@@ -5,6 +5,7 @@ import type { Auth } from "../auth/useAuth";
 import { CONTENT } from "../content";
 import { useState } from "react";
 import { Link } from "./router";
+import { formatCode } from "../results/leaderboard";
 import { Scene } from "./Scene";
 
 /** Anyone not a teacher types the code from the board: the Play page joins them to that game. */
@@ -31,7 +32,18 @@ function JoinGameBox({ onJoin }: { onJoin: (code: string) => void }) {
   );
 }
 
-export function Landing({ auth, teacherName, onJoinGame }: { auth: Auth; teacherName: string | null; onJoinGame?: (code: string) => void }) {
+export function Landing({
+  auth,
+  teacherName,
+  onJoinGame,
+  liveCode = null,
+}: {
+  auth: Auth;
+  teacherName: string | null;
+  onJoinGame?: (code: string) => void;
+  /** The live game this tab is in, if any: a way back to it. */
+  liveCode?: string | null;
+}) {
   const materials = CONTENT.materials.length;
   return (
     <main className="wrap landing">
@@ -60,6 +72,14 @@ export function Landing({ auth, teacherName, onJoinGame }: { auth: Auth; teacher
             </Link>
           )}
         </div>
+        {liveCode && (
+          <p className="row center" role="status">
+            You're in live game {formatCode(liveCode)}.{" "}
+            <Link to="/play" className="btn">
+              Rejoin game
+            </Link>
+          </p>
+        )}
         {!teacherName && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
         {!teacherName && !auth.user && (
           <p className="hint">

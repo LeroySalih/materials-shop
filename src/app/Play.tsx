@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CONTENT } from "../content";
 import { FULL, jobCategory, validReasonsFor } from "../engine";
-import { DAY_LENGTH, DIFFICULTY, START_STARS, isLastCustomer, timeLeftMs, type Action, type GameState } from "../engine/game";
+import { DAY_LENGTH, DIFFICULTY, START_STARS, isLastCustomer, servedSoFar, timeLeftMs, type Action, type GameState } from "../engine/game";
 import { FLAG_REASONS, sendFlag, type FlagReason } from "../results/flags";
 import { Scene, type Mood } from "./Scene";
 import { Tabs } from "./Tabs";
@@ -27,7 +27,7 @@ function Hud({ state, best }: { state: GameState; best: number }) {
         </span>
       ) : (
         <span>
-          Customer {Math.min(state.answers.length + (state.phase === "result" ? 0 : 1), DAY_LENGTH)} of {DAY_LENGTH}
+          Customer {Math.min(servedSoFar(state) + (state.phase === "result" ? 0 : 1), DAY_LENGTH)} of {DAY_LENGTH}
         </span>
       )}
       {!timed && (
@@ -36,7 +36,7 @@ function Hud({ state, best }: { state: GameState; best: number }) {
           <span className="lost">{"★".repeat(START_STARS - state.stars)}</span>
         </span>
       )}
-      {timed && <span>Served: {state.answers.length}</span>}
+      {timed && <span>Served: {servedSoFar(state)}</span>}
       <span>Takings: £{state.money}</span>
       <span className="muted">Best: £{best}</span>
     </div>

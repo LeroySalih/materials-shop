@@ -267,6 +267,10 @@ describe("quick class games (zero personal data)", () => {
 
     expect((await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false })).status).toBe(200);
     expect((await state(a)).body.played).toBe(true);
+    // The player's game so far, so a browser that lost it can carry on with the same game.
+    expect((await report(code, a, G1, { money: 50, served: 1, full: 1, finished: false })).status).toBe(200);
+    expect((await state(a)).body).toMatchObject({ takesScores: true, play: { gameId: G1, money: 50, served: 1, full: 1, finished: false } });
+    expect(sb).toMatchObject({ played: false, play: null });
     expect((await report(code, a, G2, { money: 0, served: 0, full: 0, finished: false })).status).toBe(409); // one game each
     const late = (await join(code)).body;
     expect(late).toMatchObject({ seed: sa.seed, played: false });
