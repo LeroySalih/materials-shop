@@ -200,7 +200,7 @@ test("Your profile never blanks the page on data it doesn't expect", async ({ pa
 test("Your profile signed out says nothing is kept and shows only this browser", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.goto("/profile");
-  await expect(page.getByText("You're not signed in, so nothing about you is kept.")).toBeVisible();
+  await expect(page.getByText("You're a guest (not signed in), so nothing about you is kept.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your school account" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "In this browser" })).toBeVisible();
   await noA11y(page);

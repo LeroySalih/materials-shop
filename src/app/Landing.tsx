@@ -74,7 +74,7 @@ export function Landing({ auth, teacherName, onJoinGame }: { auth: Auth; teacher
           <p>
             Serve a day of customers, or race the clock. {materials} materials from timbers, metals, polymers, textiles, papers and boards.
           </p>
-          <p className="hint">No account needed to play. Without one, nothing about you is kept.</p>
+          <p className="hint">Play as a guest: no account needed, and nothing about guests is kept.</p>
         </li>
         <li>
           <h2>For teachers</h2>

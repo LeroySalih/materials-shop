@@ -431,10 +431,10 @@ export function Profile({
         </p>
         <p>
           The site works in one of two ways. <b>Signed in with your school account</b>, your classes and games are kept on this site's server for your
-          school, under your school's agreement. <b>Playing without signing in</b> (on your own, or in a quick class game with a made-up name), nothing
+          school, under your school's agreement. <b>As a guest</b> (not signed in: on your own, or in a quick class game with a made-up name), nothing
           about you is kept: not on our server, and not in your browser apart from your game settings.
         </p>
-        {auth.ready && <p className="hint">{signedIn || teacher.me ? "You're signed in with your school account." : "You're not signed in, so nothing about you is kept."}</p>}
+        {auth.ready && <p className="hint">{signedIn || teacher.me ? "You're signed in with your school account." : "You're a guest (not signed in), so nothing about you is kept."}</p>}
         {!auth.ready && <p role="status">Loading…</p>}
         {auth.ready && !signedIn && !teacher.me && (
           <p>

@@ -33,7 +33,7 @@ export const STATIC_PAGES: StaticPage[] = [
   { path: "/contact", ...PAGE_META["/contact"]!, page: () => <Contact /> },
 ];
 
-/** One page's body, as the app shows it to someone signed out. */
+/** One page's body, as the app shows it to a guest (signed out). */
 export function renderPage(p: StaticPage): string {
   return renderToString(
     <>

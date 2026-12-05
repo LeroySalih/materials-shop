@@ -61,7 +61,7 @@ export function Terms() {
       <h2>Two ways to use it</h2>
       <ul>
         <li>
-          <b>Without an account.</b> Anyone can play, and anyone can host a quick class game. Nothing about the players is kept: players in a quick game get a
+          <b>As a guest (without an account).</b> Anyone can play as a guest, and guests can create a quick class game. Nothing about the players is kept: players in a quick game get a
           made-up name from the game, and the game, its players and their scores are deleted when it ends.
         </li>
         <li>
@@ -89,7 +89,7 @@ export function Terms() {
 
       <h2>The School Licence</h2>
       <p>
-        Playing and quick class games need no account. A school's classes, pupil history, homework and shared results need the School Licence, which the
+        Guests can play and create quick class games with no account. A school's classes, pupil history, homework and shared results need the School Licence, which the
         school arranges through its school account. Its terms are agreed there, not on this site.
       </p>
 
@@ -154,7 +154,7 @@ export function Privacy() {
       <h2>Two ways to use the site</h2>
       <ul>
         <li>
-          <b>Without an account, nothing about you is kept.</b> Playing on your own, or in a quick class game with a made-up name, nothing that identifies you is
+          <b>As a guest, nothing about you is kept.</b> Playing on your own, or in a quick class game with a made-up name, nothing that identifies you is
           stored on our server or in your browser. The only thing your browser keeps is your game settings (game mode, minutes, topics, difficulty), which say
           nothing about you.
         </li>
@@ -173,7 +173,7 @@ export function Privacy() {
         </li>
       </ul>
 
-      <h2>Without an account</h2>
+      <h2>Guests (without an account)</h2>
       <h3>Playing</h3>
       <p>
         Your scores, your last games and the materials you find hard last only while the page is open. To keep them, you can save them to a file on your own

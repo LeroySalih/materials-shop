@@ -96,7 +96,7 @@ test("the terms, privacy and contact pages open from the footer", async ({ page 
 
   await page.goto("/privacy");
   await expect(page.getByRole("link", { name: "privacy notice" }).first()).toHaveAttribute("href", "https://ums.mr-salih.org/legal/privacy");
-  await expect(page.getByText(/Without an account, nothing about you is kept\./)).toBeVisible();
+  await expect(page.getByText(/As a guest, nothing about you is kept\./)).toBeVisible();
 });
 
 test("the public pages are built as HTML with their own title and description, and the app takes over in the browser", async ({ browser }) => {

@@ -6,7 +6,7 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 
 | Address | Page | Who |
 | --- | --- | --- |
-| `/` | Landing page: what the game is, **Play now**, sign in, **Create a game** (to `/host`, for anyone signed out and for teachers) and a game-code box (for everyone but teachers). | Everyone |
+| `/` | Landing page: what the game is, **Play now**, sign in, **Create a game** (to `/host`, for guests and teachers) and a game-code box (for everyone but teachers). | Everyone |
 | `/play` | The start screen: school sign-in (optional), the pupil's class and its homework, join a game with the code on the board, choose the game, **Open the shop**, and save or open a progress file. | Pupils, guests |
 | `/game` | The game itself, then the end-of-game summary. Opened directly it starts a practice game; a live game can't be restarted, so it goes back to `/play`. | Pupils, guests |
 | `/host` | **Create a game**: a quick class game with no account ([LEADERBOARD.md](LEADERBOARD.md)): pick the game, then the board with the code, lobby, Remove, Start and *End the game and delete it*. The host token stays in that tab. | Anyone |
@@ -38,7 +38,7 @@ sign-in that fails comes back to `/` with the reason shown.
 
 The landing page, `/terms`, `/privacy` and `/contact` are built as
 HTML at build time (`npm run build` runs `npm run prerender`: `src/prerender.tsx` renders each page
-as someone signed out, and `scripts/prerender.mjs` writes `dist/_pages/<page>.html` with the page's
+as a guest, and `scripts/prerender.mjs` writes `dist/_pages/<page>.html` with the page's
 `<title>`, meta description, canonical address and Open Graph tags, plus `dist/sitemap.xml` and
 `dist/robots.txt`). nginx serves those files at the pages' addresses (`deploy/nginx.conf`); every
 other address (the game, sign-in, the teacher pages) gets the app's shell as before. In the browser

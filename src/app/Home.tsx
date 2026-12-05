@@ -345,7 +345,7 @@ function Account({ auth }: { auth: Auth }) {
 /**
  * Under UMS (school accounts): a pupil joins a class in UMS (the teacher's UMS link or code, then
  * the teacher lets them in). Signed in, their class here is found by itself: there is no join step
- * in this site. Signed out, the start screen offers "Sign in with a pupil card".
+ * in this site. For guests (signed out), the start screen offers "Sign in with a pupil card".
  */
 function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: ClassMembership | null; onJoined: (m: ClassMembership) => void }) {
   const [none, setNone] = useState(false);
@@ -388,7 +388,7 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
         <>
           <p>
             <b>Play together</b> Create a game and share its code: everyone who joins plays the same game, and the board shows who has joined and their
-            scores as they play. No account needed, and the game is deleted when it ends.
+            scores as they play. Guests are welcome (no account needed), and the game is deleted when it ends.
           </p>
           <div className="row">
             <Link to="/host" className="btn">

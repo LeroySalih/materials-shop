@@ -12,7 +12,7 @@ of schools that UMS has verified.
 
 | Mode | Who | What is kept |
 | --- | --- | --- |
-| No account | anyone playing; anyone hosting or joining a quick class game | nothing that identifies anyone. Game settings in the browser (`materials-shop.v3`, settings only). A quick game, its players (made-up names) and their scores until the game ends. Flags (a fixed reason, no name). |
+| Guest (signed out, no account) | anyone playing; anyone creating or joining a quick class game | nothing that identifies anyone. Game settings in the browser (`materials-shop.v3`, settings only). A quick game, its players (made-up names) and their scores until the game ends. Flags (a fixed reason, no name). |
 | School account | teachers and pupils of a verified school, signed in through UMS | classes, pupils' games, homework, class games, keyed on UMS person ids, under the school's agreement (UMS terms and privacy: `https://ums.mr-salih.org/legal/terms`, `/legal/privacy`) |
 
 ## What was done (5 Dec 2026)
@@ -60,6 +60,8 @@ data against UMS provided IDs"; "fine to remove existing data and clean start"):
 Later on 5 Dec Leroy removed all pricing information: no `/pricing`, `/refunds`, prices, trials or
 buy buttons, and no `/api/billing/*` ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)).
 
-Later still on 5 Dec Leroy asked that anyone not signed in can create a game and share its code:
+Later still on 5 Dec Leroy asked that guests can create a game and share its code:
 **Create a game** (`/host`) is on the landing page and the `/play` start screen for signed-out
-visitors and teachers, with a game-code box for joining. Signed-in pupils get the code box only.
+guests and teachers, with a game-code box for joining. Signed-in pupils get the code box only.
+
+Leroy, 5 Dec: **signed-out visitors are called guests**, on the site and in these docs.

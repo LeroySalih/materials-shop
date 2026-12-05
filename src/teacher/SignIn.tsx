@@ -79,7 +79,7 @@ function SchoolAccountSignIn({ auth, notTeacher }: { auth: Auth; notTeacher: boo
             </>
           )}
           <Link to="/play" className="btn ghost">
-            Play without signing in
+            Play as a guest
           </Link>
         </div>
         <p className="hint">Teachers get an account from their school.</p>

@@ -1,6 +1,6 @@
 // The bar across the top of every page except the game itself: the name (back to the landing page),
 // Play, and when signed in the teacher's page, Your profile and Sign out; else just Sign in
-// (Leroy, 5 Dec 2026: no join, host or ask-your-school links in the bar for someone signed out).
+// (Leroy, 5 Dec 2026: no join, host or ask-your-school links in the bar for a guest).
 import { useEffect, useState } from "react";
 import { Link } from "./router";
 

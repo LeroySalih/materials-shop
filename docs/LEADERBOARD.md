@@ -14,8 +14,8 @@ Two kinds of game put a live **leaderboard** on the classroom screen (`server/le
 
 ## Hosting a quick game
 
-1. Press **Create a game** (`/host`; on the landing page and the start screen for anyone
-   signed out, and for teachers). Pick the game (mode, minutes, topics, difficulty) and how players start:
+1. Press **Create a game** (`/host`; on the landing page and the start screen for guests
+   and teachers). Pick the game (mode, minutes, topics, difficulty) and how players start:
    - **Live game** (the default): players wait in a lobby; **Start the game for everyone** starts
      every game at once with the same customers (one shared seed). Each player plays one game;
      anyone who joins later starts straight away.

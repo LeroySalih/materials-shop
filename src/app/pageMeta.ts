@@ -8,7 +8,7 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
   },
   "/host": {
     title: "Create a game | The Materials Shop",
-    description: "Run a class game with no account: players get made-up names, and everything is deleted when the game ends.",
+    description: "Create a class game as a guest, with no account: players get made-up names, and everything is deleted when the game ends.",
   },
   "/profile": {
     title: "Your profile | The Materials Shop",

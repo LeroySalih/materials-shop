@@ -94,7 +94,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
           </p>
         )}
         <p>
-          No account needed. Put the code on the board; players type it on the Play page and the game gives each of them a made-up name, like
+          Guests welcome: no account needed. Put the code on the board; players type it on the Play page and the game gives each of them a made-up name, like
           "red-wood-fox", so nobody types their own. Nothing about the players is kept: when you end the game, or 3 hours after it starts, the board,
           the players and their games are deleted.
         </p>
