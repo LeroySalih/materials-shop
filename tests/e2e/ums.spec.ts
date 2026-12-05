@@ -246,14 +246,19 @@ test("no prices, trials or buying anywhere; old pricing pages go to the front pa
 // UMS owns accounts, joining and class rosters: this site only signs in (docs/CLASSES.md).
 const page404 = (title: string) => ({ status: 200, contentType: "text/html", body: `<title>${title}</title><h1>${title}</h1>` });
 
-test("a guest's start screen offers Sign in and the pupil card, and no join step", async ({ page }) => {
+test("a guest's start screen offers Create a game, a game code box, Sign in and the pupil card, and no class join step", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/login**", (r) => r.fulfill(page404("Pupil card")));
   await page.goto("/play");
-  await expect(page.getByRole("group", { name: "Your class" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Play together" })).toBeVisible();
   await expect(page.getByText("Playing a game in class?")).toBeVisible();
   await expect(page.getByRole("link", { name: /Join/ })).toHaveCount(0);
+  await expect(page.getByLabel("Game code")).toBeVisible();
   await noA11y(page);
+  await page.getByRole("link", { name: "Create a game" }).click();
+  await expect(page).toHaveURL(/\/host$/);
+  await expect(page.getByRole("heading", { name: "Create a game", level: 1 })).toBeVisible();
+  await page.goto("/play");
   await page.getByRole("button", { name: "Sign in with a pupil card" }).click();
   await expect(page.getByRole("heading", { name: "Pupil card" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("pin")).toBe("1");
@@ -264,7 +269,7 @@ test("no page offers sign-up or joining a class", async ({ page }) => {
   for (const path of ["/", "/signin", "/signup", "/join"]) {
     await page.goto(path);
     await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
-    await expect(page.getByText(/Join your class|Ask your school to join|How teachers get one|Create .*account/)).toHaveCount(0);
+    await expect(page.getByText(/Join your class|Ask your school to join|How teachers get one|Create (an? |your )?(pupil |teacher )?account/i)).toHaveCount(0);
     await expect(page.getByLabel(/Join code|Password/)).toHaveCount(0);
   }
   await page.goto("/signin");
@@ -287,7 +292,7 @@ test("a signed-in pupil types a game code on the front page and joins the game; 
     return json(r, { error: "no" }, 404);
   });
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Host a quick class game" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Create a game" })).toHaveCount(0); // signed-in pupils join, they don't host
   await noA11y(page);
   await page.getByLabel("Game code from the board").fill("k7q-m2x");
   await page.getByRole("button", { name: "Join the game" }).click();

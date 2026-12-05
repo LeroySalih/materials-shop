@@ -86,7 +86,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
     <main className="wrap">
       <section className="panel" aria-labelledby={`${id}-h`}>
         <h1 id={`${id}-h`} ref={heading} tabIndex={-1}>
-          Host a quick class game
+          Create a game
         </h1>
         {ended && (
           <p className="notice" role="status">

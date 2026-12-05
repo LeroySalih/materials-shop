@@ -383,12 +383,25 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
     ) : null;
   }
   return (
-    <div className="classgame" role="group" aria-label="Your class">
+    <div className="classgame" role="group" aria-label="Play together">
+      {auth.config.leaderboard && (
+        <>
+          <p>
+            <b>Play together</b> Create a game and share its code: everyone who joins plays the same game, and the board shows who has joined and their
+            scores as they play. No account needed, and the game is deleted when it ends.
+          </p>
+          <div className="row">
+            <Link to="/host" className="btn">
+              Create a game
+            </Link>
+          </div>
+        </>
+      )}
       <p>
         <b>In a class?</b> Sign in with your school account and your class's games are kept for your teacher. You can always play as a guest instead.
       </p>
       <div className="row">
-        <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
+        <button type="button" className="btn ghost" onClick={auth.signIn} disabled={auth.signingIn}>
           Sign in
         </button>
         <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>

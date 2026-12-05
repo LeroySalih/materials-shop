@@ -7,7 +7,7 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
       "Run a shop, read each customer's job, pick the right material and say why. A free GCSE Design and Technology materials game for pupils, with quick class games for anyone and classes for schools.",
   },
   "/host": {
-    title: "Host a quick class game | The Materials Shop",
+    title: "Create a game | The Materials Shop",
     description: "Run a class game with no account: players get made-up names, and everything is deleted when the game ends.",
   },
   "/profile": {

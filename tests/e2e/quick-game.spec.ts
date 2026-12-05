@@ -29,7 +29,7 @@ test("anyone hosts a live quick game: players join with made-up names, the host 
   await page.setExtraHTTPHeaders({ "cf-connecting-ip": `10.2.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
   await config(page);
   await page.goto("/host");
-  await expect(page.getByRole("heading", { name: "Host a quick class game" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Create a game" })).toBeVisible();
   await noA11y(page);
   await page.getByRole("button", { name: "Open the lobby" }).click();
   const code = (await page.locator(".code.big").textContent())!.replace("-", "");

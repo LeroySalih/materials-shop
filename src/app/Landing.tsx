@@ -1,13 +1,13 @@
 // The front page: what the game is, and the way in for pupils (play now, no account), teachers
-// (sign in with the school account) and schools (join). Hosting a quick class game is offered to
-// signed-in teachers only (Leroy, 5 Dec 2026), from their teacher page.
+// (sign in with the school account), and a quick game anyone can create or join with a code, with
+// no account (Leroy, 5 Dec 2026). Signed-in pupils get the code box but not "Create a game".
 import type { Auth } from "../auth/useAuth";
 import { CONTENT } from "../content";
 import { useState } from "react";
 import { Link } from "./router";
 import { Scene } from "./Scene";
 
-/** A signed-in pupil types the code from the board: the Play page joins them to that game. */
+/** Anyone not a teacher types the code from the board: the Play page joins them to that game. */
 function JoinGameBox({ onJoin }: { onJoin: (code: string) => void }) {
   const [code, setCode] = useState("");
   const clean = code.replace(/[^a-z0-9]/gi, "").toUpperCase();
@@ -50,17 +50,17 @@ export function Landing({ auth, teacherName, onJoinGame }: { auth: Auth; teacher
             Play now
           </Link>
           {teacherName && (
-            <>
-              <Link to="/teacher" className="btn ghost">
-                Your teacher page
-              </Link>
-              <Link to="/host" className="btn ghost">
-                Host a quick class game
-              </Link>
-            </>
+            <Link to="/teacher" className="btn ghost">
+              Your teacher page
+            </Link>
+          )}
+          {(teacherName || !auth.user) && auth.config.leaderboard && (
+            <Link to="/host" className="btn ghost">
+              Create a game
+            </Link>
           )}
         </div>
-        {!teacherName && auth.user && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
+        {!teacherName && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
         {!teacherName && !auth.user && (
           <p className="hint">
             Teachers and pupils with a school account: <Link to="/signin">Sign in</Link>. Teachers get an account from their school.

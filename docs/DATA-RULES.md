@@ -59,3 +59,7 @@ data against UMS provided IDs"; "fine to remove existing data and clean start"):
 
 Later on 5 Dec Leroy removed all pricing information: no `/pricing`, `/refunds`, prices, trials or
 buy buttons, and no `/api/billing/*` ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)).
+
+Later still on 5 Dec Leroy asked that anyone not signed in can create a game and share its code:
+**Create a game** (`/host`) is on the landing page and the `/play` start screen for signed-out
+visitors and teachers, with a game-code box for joining. Signed-in pupils get the code box only.

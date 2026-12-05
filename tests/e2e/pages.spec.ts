@@ -33,10 +33,12 @@ test("the landing page leads to the game; signed out, the top bar has only Sign 
   await expect(site.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   for (const name of ["Join your class", "Host a quick class game", "Ask your school to join", "Sign up"]) await expect(site.getByRole("link", { name })).toHaveCount(0);
 
-  await expect(page.getByRole("link", { name: "Host a quick class game" })).toHaveCount(0); // for signed-in teachers only
   await expect(page.getByRole("heading", { name: "Built on the specification" })).toHaveCount(0);
-  await page.goto("/host"); // the page itself still opens from its address
-  await expect(page.getByRole("heading", { name: "Host a quick class game", level: 1 })).toBeVisible();
+  // Signed out, anyone can join a game with its code, or create one (Leroy, 5 Dec 2026).
+  await expect(page.getByLabel("Game code from the board")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Create a game" }).click();
+  await expect(page).toHaveURL(/\/host$/);
+  await expect(page.getByRole("heading", { name: "Create a game", level: 1 })).toBeVisible();
 });
 
 test("the teacher page needs a sign-in", async ({ page }) => {
