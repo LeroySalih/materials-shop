@@ -1,5 +1,14 @@
 # Classes
 
+> **Since 5 Dec 2026** ([DATA-RULES.md](DATA-RULES.md)): every class is a UMS class in a verified
+> school. Pupils join through UMS with their teacher's code and are keyed on their UMS person id;
+> nobody joins with a typed name, and a teacher can't rename a pupil (names come from UMS). A
+> class made before school accounts takes no pupils or games until moved to UMS, and
+> `retire-legacy.mjs` deletes it. A pupil's place in a class is kept for the browser tab and found
+> again from their school account at the next sign-in. Where the text below mentions guests,
+> DINO, sign-up or the teacher plan, it describes what was removed; pupil history and homework now
+> come with the School Licence.
+
 A teacher with a licence ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)) makes **classes**. Each class
 has a six-character code. A pupil joins once, and from then on every game they play on that
 device is recorded for the teacher. This is different from a **class game**

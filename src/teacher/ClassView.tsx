@@ -1,5 +1,5 @@
 // One class: its join code, settings, live games, homework (Homework.tsx), and (with pupil
-// history, the teacher plan and up) each pupil's games. The teacher can rename or remove pupils, stop new pupils joining, make a new
+// history, the School Licence) each pupil's games. Pupils' names come from the school account (UMS). The teacher can remove pupils, stop new pupils joining, make a new
 // code, or delete the class. On a school licence another teacher's class in the school opens here
 // read-only, and the results by material type are shown.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -18,7 +18,6 @@ import {
   newClassCode,
   resetPupilPin,
   removePupil,
-  renamePupil,
   updateClass,
   type ClassInfo,
   type ClassGame,
@@ -183,8 +182,6 @@ export function ClassView({
       {mine && (
         <PupilActions
           p={p}
-          active={active}
-          onRename={(name) => void act((t) => renamePupil(t, classId, p.id, name))}
           onRemove={() => void act((t) => removePupil(t, classId, p.id))}
         />
       )}
@@ -484,22 +481,10 @@ export function ClassView({
   );
 }
 
-/** Rename (while the class is within the plan) and remove, for one pupil. */
-function PupilActions({ p, active, onRename, onRemove }: { p: PupilRow; active: boolean; onRename: (name: string) => void; onRemove: () => void }) {
+/** Remove one pupil (a pupil in the school account's class is removed there). */
+function PupilActions({ p, onRemove }: { p: PupilRow; onRemove: () => void }) {
   return (
     <>
-      {active && (
-        <button
-          type="button"
-          className="linkbtn"
-          onClick={() => {
-            const name = window.prompt(`New name for ${p.name}`, p.name);
-            if (name && name.trim()) onRename(name);
-          }}
-        >
-          Rename<span className="visually-hidden"> {p.name}</span>
-        </button>
-      )}{" "}
       {p.inUms ? (
         <small className="muted">In the class in your school account</small>
       ) : (

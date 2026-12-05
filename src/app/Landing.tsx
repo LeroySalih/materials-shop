@@ -1,5 +1,5 @@
-// The front page: what the game is, and the way in for pupils (play now, no account) and teachers
-// (sign in, or sign up free), and the plans.
+// The front page: what the game is, and the way in for pupils (play now, no account), teachers
+// (sign in with the school account, or host a quick game with no account) and schools (join).
 import type { Auth } from "../auth/useAuth";
 import { CONTENT } from "../content";
 import { Link } from "./router";
@@ -11,7 +11,6 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
     <main className="wrap landing">
       {auth.error && (
         <p className="notice" role="alert">
-          {auth.providerName === "DINO" ? "DINO sign-in didn't work: " : ""}
           {auth.error} <Link to="/signin">Try signing in again</Link>
         </p>
       )}
@@ -29,14 +28,15 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
               Your teacher page
             </Link>
           ) : (
-            <Link to="/signup" className="btn ghost">
-              Teachers: sign up free
+            <Link to="/host" className="btn ghost">
+              Host a quick class game
             </Link>
           )}
         </div>
         {!teacherName && !auth.user && (
           <p className="hint">
-            Already have an account? <Link to="/signin">Sign in</Link>
+            Teachers and pupils with a school account: <Link to="/signin">Sign in</Link>. No school account yet?{" "}
+            <Link to="/signup">Ask your school to join</Link>.
           </p>
         )}
       </section>
@@ -47,12 +47,12 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
           <p>
             Serve a day of customers, or race the clock. {materials} materials from timbers, metals, polymers, textiles, papers and boards.
           </p>
-          <p className="hint">No account needed: play as a guest, or join your class with its code.</p>
+          <p className="hint">No account needed to play or join a quick class game. Nothing about you is kept.</p>
         </li>
         <li>
           <h2>For teachers</h2>
-          <p>Make classes, follow every pupil's games, and run live class games with a leaderboard on the board.</p>
-          <p className="hint">Free for one class of up to 30 pupils, no card needed.</p>
+          <p>Host a quick class game with no account, or, with your school's account, follow every pupil's games and set homework.</p>
+          <p className="hint">Accounts come from your school, under the school's agreement.</p>
         </li>
         <li>
           <h2>Built on the specification</h2>
@@ -61,7 +61,8 @@ export function Landing({ auth, teacherName }: { auth: Auth; teacherName: string
         </li>
       </ul>
       <p className="hint price">
-        Pupils always play free. Teachers: free for 1 class with live games, £20 a year for 5 classes with pupil history and homework, and £100 a year for a school licence.{" "}
+        Pupils always play free. Schools: free for 1 class with live games, or £100 a year for a school licence with pupil history, homework and results by
+        material type.{" "}
         <Link to="/pricing">See pricing</Link>
       </p>
     </main>

@@ -1,6 +1,5 @@
-// A page for each plan on the pricing page (/pricing/pupils, /pricing/teacher-free,
-// /pricing/teacher-paid, /pricing/school-licence): what the plan includes, in full. The limits
-// match PLANS in server/accounts.mjs, as the pricing page does.
+// A page for each plan on the pricing page (/pricing/pupils, /pricing/free, /pricing/school-licence):
+// what the plan includes, in full. Accounts come from schools only (docs/DATA-RULES.md).
 import type { ReactNode } from "react";
 import { PlanButtons } from "../teacher/PlanActions";
 import type { Teacher } from "../teacher/useTeacher";
@@ -9,30 +8,12 @@ import { Link } from "./router";
 
 export const PLAN_PAGES = {
   pupils: "/pricing/pupils",
-  free: "/pricing/teacher-free",
-  teacher: "/pricing/teacher-paid",
+  free: "/pricing/free",
   school: "/pricing/school-licence",
 } as const;
 
-/** The free trial UMS gives (docs/SUBSCRIPTIONS.md). */
+/** The free trial UMS gives a verified school (docs/SUBSCRIPTIONS.md). */
 const TRIAL_DAYS = 7;
-
-type Buyer = { signedIn: boolean; teacher?: Teacher | null; umsBilling?: boolean };
-
-function TrialSection({ plan, who }: { plan: string; who: string }) {
-  return (
-    <>
-      <h2>Free trial</h2>
-      <ul>
-        <li>
-          Try {plan} free for {TRIAL_DAYS} days, signed in with your school account: {who} starts it here or in Your account. No card is needed.
-        </li>
-        <li>Nothing to cancel: when the trial ends you go back to Teacher Free, unless you buy the plan. Nothing is deleted.</li>
-        <li>Each trial can be used once. Buy during the trial or after, and everything you set up carries on.</li>
-      </ul>
-    </>
-  );
-}
 
 function PlanPage({
   id,
@@ -64,9 +45,8 @@ function PlanPage({
         {children}
         <p className="row">{action}</p>
         <nav className="legal-links" aria-label="Plans">
-          <Link to={PLAN_PAGES.pupils}>Pupils</Link>
-          <Link to={PLAN_PAGES.free}>Teacher Free</Link>
-          <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link>
+          <Link to={PLAN_PAGES.pupils}>Pupils and quick games</Link>
+          <Link to={PLAN_PAGES.free}>School: free plan</Link>
           <Link to={PLAN_PAGES.school}>School Licence</Link>
           <Link to="/pricing">Compare the plans</Link>
         </nav>
@@ -79,19 +59,24 @@ export function PupilsPlan() {
   return (
     <PlanPage
       id="plan-pupils"
-      title="Pupils"
+      title="Pupils and quick games"
       price="Free, always"
-      intro="Pupils play the whole game for free, with or without an account. A school or teacher never pays for pupils to play."
+      intro="Pupils play the whole game for free, with or without an account, and anyone can host a quick class game with no account. Without an account, nothing about the player is kept."
       action={
-        <Link to="/play" className="btn">
-          Play now
-        </Link>
+        <>
+          <Link to="/play" className="btn">
+            Play now
+          </Link>
+          <Link to="/host" className="btn ghost">
+            Host a quick class game
+          </Link>
+        </>
       }
     >
       <h2>Playing</h2>
       <ul>
         <li>
-          <b>Every game mode</b>: a day in the shop (8 customers, 3 stars), or against the clock.
+          <b>Every game mode</b>: a day in the shop (8 customers, 5 stars), or against the clock.
         </li>
         <li>
           <b>Every topic and difficulty</b>: timbers, metals, polymers, textiles, and papers and boards, at starter, standard or expert level, with past-paper customers
@@ -101,146 +86,78 @@ export function PupilsPlan() {
           <b>Study the materials</b>: every material and property, to revise before or after a game.
         </li>
         <li>
-          <b>Revision that adapts</b>: the customers a pupil got wrong come back more often in their next games.
+          <b>Revision that adapts</b>: the customers a player got wrong come back more often while they play.
         </li>
-        <li>Works on phones, tablets and computers, and can be installed and played offline.</li>
+        <li>Works on phones, tablets and computers.</li>
       </ul>
-      <h2>Accounts</h2>
+      <h2>Without an account</h2>
       <ul>
-        <li>
-          <b>No account needed</b>: play as a guest. Progress and best scores are kept on the device.
-        </li>
+        <li>Nothing about the player is kept on our server. Only the game settings are kept in the browser.</li>
+        <li>Scores last until the page is closed. To keep them, save them to a file and open it next time.</li>
       </ul>
-      <h2>Classes and live games</h2>
+      <h2>Quick class games</h2>
       <ul>
-        <li>
-          <b>Join a class</b> once with the code the teacher gives, and every game played on that device is recorded for the teacher.
-        </li>
-        <li>
-          <b>Live games</b>: when the teacher starts one in a lesson, it appears on the start screen. One tap to join; everyone gets the same customers, and the
-          leaderboard is on the board.
-        </li>
-        <li>A pupil can leave a class at any time, and their teacher can remove them.</li>
+        <li>Anyone hosts one, with no account: pick the game, and put the code on the board.</li>
+        <li>Players type the code and get a made-up name, like "red-wood-fox". Nobody types their own name.</li>
+        <li>The host can remove a player, start a live game for everyone, and end the game.</li>
+        <li>When the game ends, or 3 hours after it starts, the board, the players and their games are deleted.</li>
       </ul>
-      <h2>Privacy</h2>
+      <h2>In a school's class</h2>
       <p>
-        In a class a pupil is known by a first name and initial, or the name they type. No email address is needed. See the <Link to="/privacy">privacy notice</Link>.
+        A pupil whose school has joined signs in with their school account and joins their class with their teacher's code. Their games are then kept for their
+        teacher, under the school's agreement. See the <Link to="/privacy">privacy notice</Link>.
       </p>
     </PlanPage>
   );
 }
 
-export function TeacherFreePlan({ signedIn }: { signedIn: boolean }) {
+export function FreePlan({ signedIn }: { signedIn: boolean }) {
   return (
     <PlanPage
       id="plan-free"
-      title="Teacher Free"
+      title="School: free plan"
       price="Free"
-      intro="For a teacher trying the Materials Shop with one class: run live games in lessons with a leaderboard, for as long as you like."
+      intro="For each teacher in a school that has joined and that we have checked, before the school buys the School Licence: run live games with one class, for as long as you like."
       action={
         <Link to={signedIn ? "/teacher" : "/signup"} className="btn">
-          {signedIn ? "Your teacher page" : "Sign up free"}
+          {signedIn ? "Your teacher page" : "Ask your school to join"}
         </Link>
       }
     >
       <h2>What you get</h2>
       <ul>
         <li>
-          <b>1 class</b> of up to <b>30 pupils</b>, with its own join code and link.
+          <b>1 class</b> of up to <b>30 pupils</b>, made in your school's account, with its join code, link and pupil cards.
         </li>
         <li>
           <b>Live games in the lesson</b>: open a lobby, the class's pupils join from their start screen with one tap, and you start the game for everyone at once.
-          Everyone gets the same customers.
         </li>
         <li>
-          <b>A game leaderboard</b> to show on the board, live as pupils play, and kept afterwards to look back on.
-        </li>
-        <li>
-          <b>Quick class games</b>: a game code for any group, with no class needed.
+          <b>A game leaderboard</b> to show on the board, live as pupils play.
         </li>
         <li>
           <b>Set the game</b> for the class (mode, minutes, topics, difficulty), or let pupils choose.
-        </li>
-        <li>
-          <b>See who's in your class</b>, rename or remove pupils, stop new pupils joining, or make a new code.
         </li>
         <li>No card, and no time limit.</li>
       </ul>
       <h2>What isn't included</h2>
       <ul>
         <li>
-          <b>Pupil history</b>: each pupil's games, takings, best day and share of full sales, and the spreadsheet download. Your pupils' games are still recorded, so
-          they're all there when you upgrade.
+          <b>Pupil history</b>: each pupil's games, takings and best day, and the spreadsheet download. Your pupils' games are still recorded, so they're there when
+          your school buys the licence.
         </li>
         <li>More than one class, homework, shared school results and results by material type.</li>
       </ul>
+      <h2>How teachers get an account</h2>
       <p>
-        Want more? <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link> adds pupil history, homework and 5 classes for £20 a year.
+        There are no accounts for individual teachers. Your school joins, we check it, and your school's admin invites you. Until then you can{" "}
+        <Link to="/host">host a quick class game</Link> with no account.
       </p>
     </PlanPage>
   );
 }
 
-export function TeacherPaidPlan({ signedIn, teacher = null, umsBilling = false }: Buyer) {
-  return (
-    <PlanPage
-      id="plan-teacher"
-      title="Teacher Paid"
-      price={
-        <>
-          £20 <small>a year + tax</small>
-        </>
-      }
-      intro="For a teacher using the Materials Shop with several classes through the year, who wants to follow every pupil's progress."
-      trial
-      action={<PlanButtons plan="teacher" teacher={signedIn ? teacher : null} umsBilling={umsBilling} />}
-    >
-      <h2>What you get</h2>
-      <ul>
-        <li>
-          <b>
-            Everything in <Link to={PLAN_PAGES.free}>Teacher Free</Link>
-          </b>
-          : live games, the game leaderboard, quick class games.
-        </li>
-        <li>
-          <b>Up to 5 classes</b> of up to <b>30 pupils</b> each.
-        </li>
-        <li>
-          <b>Pupil history</b>: for every pupil, the games they've played, their takings, best day and share of full sales, and when they last played. Open a pupil to see
-          each game: when, the settings, and whether it was on their own, in a class game or a live game. Sort the class by any column.
-        </li>
-        <li>
-          <b>Every game in one list</b>, with a <b>spreadsheet download (CSV)</b> for your markbook.
-        </li>
-        <li>
-          <b>Homework</b>: set a class a game as homework, with a due date and how many games to play to the end. Pupils see it on their start screen. For each homework,
-          see who has done it, who did it late, who has started, who hasn't, and who is late, with their scores and a spreadsheet download.
-        </li>
-      </ul>
-      <TrialSection plan="Teacher Paid" who="you" />
-      <h2>Paying</h2>
-      <ul>
-        <li>£20 a year. Prices exclude tax, which is added at checkout. Payments are handled by Paddle, our merchant of record, who send your receipt.</li>
-        <li>Renews each year; cancel at any time with the link in Paddle's receipt email, and keep the plan to the end of the year you paid for.</li>
-        <li>
-          A full refund within {LEGAL.refundDays} days of paying (<Link to="/refunds">refund policy</Link>).
-        </li>
-        <li>Discount codes go in Paddle's checkout.</li>
-      </ul>
-      <h2>If the plan ends</h2>
-      <p>
-        You go back to Teacher Free. Nothing is deleted. Your oldest class carries on; the others are paused (no new pupils, games not recorded) and pupil history is
-        hidden until you upgrade again.
-      </p>
-      <p>
-        A whole department? A <Link to={PLAN_PAGES.school}>School Licence</Link> covers 20 classes for £100 a year.
-      </p>
-    </PlanPage>
-  );
-}
-
-export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null, umsBilling = false }: Buyer & { quoteEmail: string }) {
+export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null }: { signedIn: boolean; quoteEmail: string; teacher?: Teacher | null }) {
   const invoice = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence by invoice")}` : "";
   return (
     <PlanPage
@@ -251,41 +168,47 @@ export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null, umsBil
           £100 <small>a year + tax</small>
         </>
       }
-      intro="For a school or department: every teacher on one licence, sharing their pupils' results, with an analysis of how pupils do on each type of material."
+      intro="For a school or department: every teacher on one licence, following every pupil's progress, sharing their results, with an analysis of how pupils do on each type of material."
       trial
-      action={<PlanButtons plan="school" teacher={signedIn ? teacher : null} umsBilling={umsBilling} />}
+      action={<PlanButtons teacher={signedIn ? teacher : null} />}
     >
       <h2>What you get</h2>
       <ul>
         <li>
-          <b>
-            Everything in <Link to={PLAN_PAGES.teacher}>Teacher Paid</Link>
-          </b>
-          , for every teacher on the licence: live games, pupil history, homework and the spreadsheet download.
-        </li>
-        <li>
           <b>20 classes across the school</b>, of up to <b>30 pupils</b> each, shared between the school's teachers however you like.
         </li>
         <li>
-          <b>Every teacher at the school</b>: everyone who teaches in the school's account is covered, with nothing to share or enter.
+          <b>Every teacher at the school</b>: everyone who teaches in the school's account is covered.
         </li>
         <li>
-          <b>Shared pupil results</b>: every teacher on the licence sees every class in the school, with each class's pupils, games and share of full sales, and can open
-          any class to see its pupils' results. Only a class's own teacher can change it.
+          <b>Pupil history</b>: for every pupil, the games they've played, their takings, best day and share of full sales, with a spreadsheet download (CSV).
         </li>
         <li>
-          <b>Results by material type</b>: for timbers, metals, polymers, textiles, and papers and boards, the share of answers given full marks, part marks or lost; the
-          customers' jobs pupils lose most often; and the wrong materials they pick most. For each class, each pupil, and the whole school, to show where to teach next.
+          <b>Homework</b>: set a class a game as homework, with a due date and how many games to play to the end, and see who has done it.
         </li>
+        <li>
+          <b>Shared pupil results</b>: every teacher on the licence sees every class in the school. Only a class's own teacher can change it.
+        </li>
+        <li>
+          <b>Results by material type</b>: for timbers, metals, polymers, textiles, and papers and boards, the share of answers given full marks, part marks or lost.
+        </li>
+        <li>Live games, the game leaderboard and quick class games, as on the free plan.</li>
       </ul>
-      <TrialSection plan="the School Licence" who="your school's admin" />
-      <p>The trial covers every teacher in the school while it runs. A teacher who isn't the school's admin asks them to start it.</p>
+      <h2>Free trial</h2>
+      <ul>
+        <li>
+          A school we have checked can try the School Licence free for {TRIAL_DAYS} days. The school's admin starts it here or in Your account, signed in with their
+          school account. No card is needed.
+        </li>
+        <li>Nothing to cancel: when the trial ends the school goes back to the free plan, unless it buys the licence. Nothing is deleted.</li>
+        <li>The trial can be used once.</li>
+      </ul>
       <h2>Paying</h2>
       <ul>
-        <li>£100 a year plus tax, through Paddle, our merchant of record, bought by the school's admin for the whole school.</li>
-        <li>Renews each year; cancel at any time. A full refund within {LEGAL.refundDays} days of paying.</li>
+        <li>£100 a year plus tax, bought by the school's admin for the whole school. Payments are handled by Paddle, the merchant of record for our school account service.</li>
+        <li>Renews each year; cancel at any time. A full refund within {LEGAL.refundDays} days of paying (<Link to="/refunds">refund policy</Link>).</li>
         <li>
-          Paying by invoice instead, after the trial or without one?{" "}
+          Paying by invoice instead?{" "}
           {invoice ? (
             <>
               <a href={invoice}>Email us</a> and we'll set up the licence once the school has paid.
@@ -297,8 +220,8 @@ export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null, umsBil
       </ul>
       <h2>If the licence ends</h2>
       <p>
-        Each teacher goes back to Teacher Free, or to Teacher Paid if they have their own. Nothing is deleted: classes and results are kept, and show again when the
-        school renews.
+        The school goes back to the free plan. Classes and results are kept, and show again when the school renews. If the school's agreement with us ends, its data
+        is deleted.
       </p>
     </PlanPage>
   );

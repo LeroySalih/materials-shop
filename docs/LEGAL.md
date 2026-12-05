@@ -1,13 +1,15 @@
 # Terms, privacy and refunds
 
 Three pages, in `src/app/Legal.tsx`, linked from the footer of every page (`src/app/SiteFooter.tsx`),
-the pricing page, the sign-up page (both sign-in modes) and the *Upgrade* box in *Your account*,
-next to the Paddle *Subscribe* button:
+the pricing page and *Your account*. Rewritten 5 Dec 2026 for the site's two modes
+([DATA-RULES.md](DATA-RULES.md), M12): no account and nothing kept, or a school account under the
+school's agreement, which is UMS's terms and privacy notice (`UMS_LEGAL` in `src/app/legal.ts`:
+`https://ums.mr-salih.org/legal/terms` and `/legal/privacy`, both drafts on UMS's side).
 
 | Address | Page |
 | --- | --- |
-| `/terms` | Terms of service: the service, pupils and guests, teachers and schools, plans and paying (with Paddle's required Merchant of Record wording), plan end, fair use, liability, law. |
-| `/privacy` | Privacy notice: school as controller for pupils' data, what is kept (device, flags, class games, classes, school sign-in, teachers, Paddle, results callback, logs and backups), how long, where (server, Cloudflare, UMS in KSA, Paddle, DINO and Gmail where used), cookies, rights. |
+| `/terms` | Terms of service: the service, the two modes, teachers and schools, the free plan and the School Licence (with Paddle's required Merchant of Record wording), licence end, fair use, liability, law. |
+| `/privacy` | Privacy notice: the two modes; without an account (settings only in the browser, progress files, quick games deleted when they end, flags with a fixed reason); with a school account (school as controller, sign-in, classes, class games, teachers, Paddle through UMS); logs with no IP addresses and backups; where (server, UMS in KSA, Cloudflare while `VIA_CLOUDFLARE`, Paddle); cookies and browser storage; rights. |
 | `/refunds` | Refund policy: full refund within 14 days of a payment or renewal (BILLING-DECISIONS G3, recommended, not yet confirmed), then cancel any time; school licences per quote. |
 
 They are a **draft written from what the code does, not legal advice**: have them checked before
@@ -44,10 +46,11 @@ Points still open that the privacy page words neutrally: data residency outside 
 the VPS, Paddle; BILLING-DECISIONS B3), and the legal basis wording, which depends on the
 governing law.
 
-## Logs: 14 days
+## Logs: no IP addresses, 14 days
 
-The privacy page says web server logs (which hold IP addresses) are kept 14 days. Docker keeps the
-containers' output with no age limit, so:
+nginx keeps no access log and logs errors at `crit` only, and the API logs no addresses (M11), so
+the logs hold no IP addresses. The privacy page says the servers' own error messages are kept 14
+days. Docker keeps the containers' output with no age limit, so:
 
 - `compose.yml` sets the `json-file` log driver for both containers, at most 5 files of 20 MB each;
 - `scripts/prune-logs.sh` deletes log lines older than 14 days (`KEEP_DAYS`) from both containers'
@@ -62,6 +65,7 @@ containers' output with no age limit, so:
   gets a systemd timer instead (`materials-shop-prune-logs.timer`; output in
   `journalctl -u materials-shop-prune-logs`). With neither, it says to install cron.
 
-Only this project's containers are covered. The `cloudflared` container belongs to the DINO compose
-project: check its logs (`docker logs <cloudflared container>`) for visitors' IP addresses; at its
-default log level it normally logs tunnel connections, not each visitor.
+Only this project's containers are covered. While the site is still behind the tunnel, the
+`cloudflared` container belongs to the DINO compose project; at its default log level it logs
+tunnel connections, not each visitor. Once the site has its own DNS and certificate (M10), set
+`VIA_CLOUDFLARE` to false in `src/app/legal.ts` so the privacy page stops listing Cloudflare.

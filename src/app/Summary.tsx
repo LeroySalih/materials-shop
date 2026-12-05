@@ -1,16 +1,8 @@
 import { useEffect, useRef } from "react";
 import { CONTENT } from "../content";
 import { START_STARS, type GameSummary } from "../engine/game";
-import type { SendOutcome } from "../results/callback";
 import { ordinal, percentOf, type ReportResult } from "../results/leaderboard";
 import { Scene } from "./Scene";
-
-const SENT_TEXT: Record<SendOutcome | "sending", string> = {
-  sending: "Sending your result to your teacher…",
-  sent: "Your result has been sent to your teacher.",
-  queued: "Your result is saved and will be sent when you're back online.",
-  rejected: "Your result couldn't be sent. Ask your teacher to check the game link.",
-};
 
 const mat = (id: string) => CONTENT.materials.find((m) => m.id === id)!;
 const prop = (id: string) => CONTENT.properties.find((p) => p.id === id)!;
@@ -18,7 +10,6 @@ const prop = (id: string) => CONTENT.properties.find((p) => p.id === id)!;
 export function Summary({
   summary,
   newBest,
-  sent,
   classResult = null,
   homeworkNote = null,
   onAgain,
@@ -26,7 +17,6 @@ export function Summary({
 }: {
   summary: GameSummary;
   newBest: boolean;
-  sent: SendOutcome | "sending" | null;
   classResult?: ReportResult | "sending" | null;
   /** Whether the game counted towards the homework it was played for. */
   homeworkNote?: string | null;
@@ -74,20 +64,15 @@ export function Summary({
           {summary.full} full sales, {summary.partial} smaller sales, {summary.lost} lost.
           {summary.served > 0 ? ` You took ${percentOf(summary.money, summary.served)}% of the money on offer (£${50 * summary.served}).` : ""}
         </p>
-        {sent && (
-          <p className={`sent ${sent}`} role="status">
-            {SENT_TEXT[sent]}
-          </p>
-        )}
         {classResult && (
           <p className={`sent ${classResult === "sending" ? "" : classResult.ok ? "sent" : "rejected"}`} role="status">
             {classResult === "sending"
-              ? "Sending your score to the class leaderboard…"
+              ? "Sending your score to the leaderboard…"
               : !classResult.ok
-                ? `Your score couldn't go on the class leaderboard: ${classResult.error}`
+                ? `Your score couldn't go on the leaderboard: ${classResult.error}`
                 : classResult.rank
-                  ? `You're ${ordinal(classResult.rank)} of ${classResult.of} on the class leaderboard.`
-                  : "Your score is on the class leaderboard."}
+                  ? `You're ${ordinal(classResult.rank)} of ${classResult.of} on the leaderboard.`
+                  : "Your score is on the leaderboard."}
           </p>
         )}
         {homeworkNote && (

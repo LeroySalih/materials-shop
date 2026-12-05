@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
-import { checkClassMembership, getClassPublic, joinClass, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
+import { checkClassMembership, joinClass, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
 import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
 import { Link } from "./router";
 import { CONTENT } from "../content";
@@ -19,8 +19,10 @@ export function Home({
   onStart,
   best,
   onClear,
+  onSaveProgress,
+  onOpenProgress,
+  hasProgress,
   auth,
-  sendsResults,
   membership,
   joinCode,
   onJoined,
@@ -37,8 +39,11 @@ export function Home({
   onStart: () => void;
   best: Record<string, number>;
   onClear: () => void;
+  /** Save this visit's scores to a file, or open a saved file (nothing about the player is kept in the browser). */
+  onSaveProgress: () => void;
+  onOpenProgress: (file: File) => Promise<void>;
+  hasProgress: boolean;
   auth: Auth;
-  sendsResults: boolean;
   membership: Membership | null;
   /** A code from the game link (?join=CODE). */
   joinCode: string;
@@ -73,8 +78,8 @@ export function Home({
       <section className="panel start" aria-labelledby={`${id}-h`}>
         <h1 id={`${id}-h`}>Get ready to open the shop</h1>
 
-        <Account auth={auth} sendsResults={sendsResults} />
-        {auth.ready && auth.provider === "ums" && <UmsClassJoin auth={auth} classroom={classroom} onJoined={onJoinedClass} />}
+        <Account auth={auth} />
+        {auth.ready && <UmsClassJoin auth={auth} classroom={classroom} onJoined={onJoinedClass} />}
         {auth.ready && (
           <Classroom
             classroom={classroom}
@@ -94,8 +99,7 @@ export function Home({
             onJoined={onJoined}
             onLeave={onLeave}
             onStartLive={onStartLive}
-            onJoinedClass={onJoinedClass}
-            inClass={Boolean(classroom)}
+            classroom={classroom}
           />
         )}
 
@@ -211,12 +215,7 @@ export function Home({
             </Link>
           </p>
         )}
-        <p className="hint small">
-          Progress is saved on this device only.{" "}
-          <button type="button" className="linkbtn" onClick={onClear}>
-            Reset my progress
-          </button>
-        </p>
+        <ProgressFile hasProgress={hasProgress} onSave={onSaveProgress} onOpen={onOpenProgress} onClear={onClear} />
       </section>
     </main>
   );
@@ -253,24 +252,73 @@ export function GroupPicker({ auth, groups }: { auth: Auth; groups: UmsGroup[] }
   );
 }
 
-function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) {
+/**
+ * Scores last only while the page is open: nothing about the player is kept in the browser
+ * (docs/DATA-RULES.md). To keep them, the player saves them to a file and opens it next time.
+ */
+function ProgressFile({ hasProgress, onSave, onOpen, onClear }: { hasProgress: boolean; onSave: () => void; onOpen: (file: File) => Promise<void>; onClear: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <div className="hint small progressfile">
+      <p>
+        Your scores and the materials you've missed last until you close this page. Nothing about you is kept in your browser. To keep them, save them to a
+        file and open it next time.
+      </p>
+      <div className="row">
+        <button type="button" className="linkbtn" onClick={onSave} disabled={!hasProgress}>
+          Save my progress to a file
+        </button>
+        <button type="button" className="linkbtn" onClick={() => input.current?.click()}>
+          Open a progress file
+        </button>
+        {hasProgress && (
+          <button type="button" className="linkbtn" onClick={onClear}>
+            Reset my progress
+          </button>
+        )}
+        <input
+          ref={input}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          aria-label="Progress file"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            onOpen(file).then(
+              () => setMessage({ ok: true, text: "Your progress is back." }),
+              (err: unknown) => setMessage({ ok: false, text: err instanceof Error ? err.message : "Couldn't open that file." }),
+            );
+          }}
+        />
+      </div>
+      {message && (
+        <p className={message.ok ? "hint" : "notice"} role={message.ok ? "status" : "alert"}>
+          {message.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Account({ auth }: { auth: Auth }) {
   if (!auth.ready) return null;
   return (
     <>
       {auth.error && (
         <p className="notice" role="alert">
-          {auth.providerName === "DINO" ? "DINO sign-in didn't work: " : ""}
           {auth.error}
         </p>
       )}
       {auth.groupChoice && <GroupPicker auth={auth} groups={auth.groupChoice} />}
-      {auth.provider && !auth.groupChoice && auth.user && (
+      {!auth.groupChoice && auth.user && (
         <div className="account">
           <p>
-            Signed in with {auth.provider === "ums" ? "your school account" : "DINO"}
+            Signed in with your school account
             {auth.user.name ? ` as ${auth.user.name}` : ""}
             {auth.user.group && auth.groups.length > 1 ? ` (${auth.user.group})` : ""}.
-            {sendsResults ? " Your results go to your teacher." : ""}
           </p>
           {auth.groups.length > 1 && (
             <label className="field">
@@ -289,7 +337,6 @@ function Account({ auth, sendsResults }: { auth: Auth; sendsResults: boolean }) 
           </button>
         </div>
       )}
-      {!auth.user && auth.startupToken && sendsResults && <p className="hint">You opened this from your teacher's link, so your results will be sent to them.</p>}
     </>
   );
 }
@@ -314,7 +361,7 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
         if (!live) return;
         const first = classes.find((c) => c.tracking) ?? null;
         if (!first) return setNone(true);
-        onJoined(await joinClass(first.code, { dinoToken: token }));
+        onJoined(await joinClass(first.code, token));
       } catch {
         /* try again next time the start screen opens */
       }
@@ -525,8 +572,9 @@ function HomeworkList({ homework, inClassGame, onPlay }: { homework: PupilHomewo
 }
 
 /**
- * Joining with a code from the teacher: a class game (a leaderboard for one lesson) or a class
- * (joined once; every game recorded). Or the class game this pupil is in.
+ * Joining a game with the code on the board: a quick game (anyone; the game gives each player a
+ * random name, nobody types one) or, for a pupil in the class, their class's game. Or the game
+ * this player is in.
  */
 function ClassGame({
   auth,
@@ -535,8 +583,7 @@ function ClassGame({
   onJoined,
   onLeave,
   onStartLive,
-  onJoinedClass,
-  inClass,
+  classroom,
 }: {
   auth: Auth;
   membership: Membership | null;
@@ -544,12 +591,10 @@ function ClassGame({
   onJoined: (m: Membership) => void;
   onLeave: () => void;
   onStartLive: (m: Membership) => void;
-  onJoinedClass: (m: ClassMembership) => void;
-  inClass: boolean;
+  classroom: ClassMembership | null;
 }) {
   const id = useId();
   const [code, setCode] = useState(joinCode);
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
@@ -602,14 +647,14 @@ function ClassGame({
         </p>
         <p className="hint">Everyone plays: {describeSettings(membership.settings)}.</p>
         {membership.played ? (
-          <p role="status">You've played your game. Your score is on your teacher's board.</p>
+          <p role="status">You've played your game. Your score is on the board.</p>
         ) : finished ? (
           <p className="notice" role="status">
             This live game has finished.
           </p>
         ) : (
           <p className="waiting" role="status">
-            <span className="dot" aria-hidden="true" /> Waiting for your teacher to start the game… It starts by itself, so keep this page open.
+            <span className="dot" aria-hidden="true" /> Waiting for the game to start… It starts by itself, so keep this page open.
           </p>
         )}
         <button type="button" className="btn ghost" onClick={onLeave}>
@@ -623,10 +668,10 @@ function ClassGame({
     return (
       <div className="classgame" role="group" aria-labelledby={`${id}-in`}>
         <p id={`${id}-in`}>
-          <b>Class game{membership.title ? `: ${membership.title}` : ""}</b> (code {formatCode(membership.code)}). You're on the
+          <b>Game{membership.title ? `: ${membership.title}` : ""}</b> (code {formatCode(membership.code)}). You're on the
           leaderboard as <b>{membership.name}</b>.
         </p>
-        <p className="hint">Your teacher has set the game: {describeSettings(membership.settings)}.</p>
+        <p className="hint">Everyone plays: {describeSettings(membership.settings)}.</p>
         {finished && (
           <p className="notice" role="status">
             This class game has finished, so new games won't go on its leaderboard.
@@ -639,25 +684,16 @@ function ClassGame({
     );
   }
 
-  const signedIn = Boolean(auth.user);
   const join = async () => {
     setError(null);
     setBusy(true);
     try {
-      const dinoToken = signedIn ? await auth.userToken() : null;
-      if (signedIn && !dinoToken) throw new Error("Your sign-in has ended. Sign in again, or sign out and join as a guest.");
-      const who = signedIn ? { dinoToken } : { name };
-      // The code is a class game's or a class's: try the class game first.
       const game = await getSession(code).catch((e: { status?: number }) => (e.status === 404 ? null : Promise.reject(e)));
-      if (game) onJoined(await joinSession(code, who));
-      else {
-        if (inClass) throw new Error("There's no class game with that code. You're already in a class: leave it first to join another.");
-        await getClassPublic(code).catch((e: { status?: number; message: string }) =>
-          Promise.reject(e.status === 404 ? new Error("There's no class or class game with that code. Check it with your teacher.") : e),
-        );
-        onJoinedClass(await joinClass(code, who));
-        setCode("");
-      }
+      if (!game) throw new Error("There's no game with that code. Check it on the board. A code for joining your class goes in Join your class instead.");
+      if (game.quick) onJoined(await joinSession(code));
+      else if (classroom) onJoined(await joinSession(code, { classPupil: { id: classroom.pupilId, token: classroom.pupilToken } }));
+      else throw new Error(auth.user ? "This game is for a class you're not in here yet." : "This game is for your teacher's class. Sign in with your school account to join it.");
+      setCode("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't join.");
     } finally {
@@ -675,25 +711,17 @@ function ClassGame({
       }}
     >
       <p id={`${id}-h`}>
-        <b>{inClass || auth.provider === "ums" ? "Playing a class game?" : "Join your class"}</b>{" "}
-        {inClass || auth.provider === "ums" ? "Type the code from the board to join the class leaderboard." : "Type the code from your teacher or the board."}
+        <b>Playing a game in class?</b> Type the code from the board. The game gives you a name for the leaderboard, so you don't type yours.
       </p>
       <div className="joinrow">
         <label className="field">
-          Class code
+          Game code
           <input value={code} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={9} onChange={(e) => setCode(e.target.value)} />
         </label>
-        {!signedIn && (
-          <label className="field">
-            Your name
-            <input value={name} maxLength={20} autoComplete="off" onChange={(e) => setName(e.target.value)} />
-          </label>
-        )}
-        <button type="submit" className="btn" disabled={busy || code.trim().length < 6 || (!signedIn && !name.trim())}>
+        <button type="submit" className="btn" disabled={busy || code.trim().length < 6}>
           {busy ? "Joining…" : "Join"}
         </button>
       </div>
-      {!signedIn && <p className="hint small">Use your first name, or a nickname your teacher will recognise.</p>}
       {error && (
         <p className="notice" role="alert">
           {error}

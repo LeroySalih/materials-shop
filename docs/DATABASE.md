@@ -1,12 +1,13 @@
 # The database
 
 The game's API (`server/`) keeps everything shared between devices in one **SQLite** database:
-the flagged answers, the class leaderboard (class games, players and their games; deleted
-after 30 days, see [LEADERBOARD.md](LEADERBOARD.md)), teachers, sign-ins, licence codes, school
-licences and Paddle subscriptions ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)), and classes with their
-pupils and games ([CLASSES.md](CLASSES.md)), and UMS sign-ins (`ums_sessions`, with Keycloak's
-tokens encrypted; [UMS-LOGIN.md](UMS-LOGIN.md)). It uses Node's built-in
-`node:sqlite`; the API's only dependency is nodemailer, for password-reset emails.
+the flagged answers ([FLAGS.md](FLAGS.md)), class games (kept 30 days) and quick class games
+(deleted when they end; [LEADERBOARD.md](LEADERBOARD.md)), teachers and their schools with the plan
+UMS gave them ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)), classes with their pupils, games and homework
+([CLASSES.md](CLASSES.md)), and UMS sign-ins (`ums_sessions`, with Keycloak's tokens encrypted;
+[UMS-LOGIN.md](UMS-LOGIN.md)). What it may keep follows [DATA-RULES.md](DATA-RULES.md); migration 13
+dropped the Paddle, licence-code and email sign-in tables. It uses Node's built-in `node:sqlite`
+and has no dependencies.
 
 | What | Where |
 | --- | --- |

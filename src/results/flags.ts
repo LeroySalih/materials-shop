@@ -1,8 +1,19 @@
-// Flagging an answer the pupil thinks is wrong. Flags go to this site's own API
-// (server/api.mjs, stored in SQLite) at /api/flags. Ones that can't be sent wait on the device and are retried.
+// Flagging an answer the pupil thinks is wrong. Flags go to this site's own API (server/api.mjs,
+// stored in SQLite) at /api/flags, with a reason picked from a fixed list: never typed text, and
+// nothing that says who flagged it (docs/DATA-RULES.md). Ones that can't be sent wait in memory and
+// are retried while the page is open; nothing is written to the browser's storage.
 import type { Outcome } from "../engine";
 
 export const FLAGS_PATH = "/api/flags";
+
+/** The reasons a pupil can pick: the same list as FLAG_REASONS in server/api.mjs. */
+export const FLAG_REASONS = {
+  "wrong-material": "This material should have scored better (or worse)",
+  "wrong-reason": "The reason given for this material is wrong",
+  "unclear-question": "The customer's job isn't clear",
+  other: "Something else is wrong",
+} as const;
+export type FlagReason = keyof typeof FLAG_REASONS;
 
 export interface FlagInput {
   jobId: string;
@@ -10,34 +21,27 @@ export interface FlagInput {
   propId: string;
   outcome: Outcome;
   contentVersion: string;
-  comment: string;
+  reason: FlagReason;
 }
 
-export interface StoredFlag extends FlagInput {
+export interface StoredFlag extends Omit<FlagInput, "reason"> {
   id: string;
   at: string;
   checkedAt: string | null;
+  reason: FlagReason | null;
+  /** Typed before 5 Dec 2026, when flags took a comment; cleared by server/retire-legacy.mjs. */
+  comment?: string | null;
 }
 
-const QUEUE = "materials-shop.pending-flags";
 const QUEUE_LIMIT = 50;
+let queue: FlagInput[] = [];
 
 function readQueue(): FlagInput[] {
-  try {
-    const q = JSON.parse(localStorage.getItem(QUEUE) ?? "[]");
-    return Array.isArray(q) ? q : [];
-  } catch {
-    return [];
-  }
+  return queue;
 }
 
 function writeQueue(q: FlagInput[]) {
-  try {
-    if (q.length) localStorage.setItem(QUEUE, JSON.stringify(q.slice(-QUEUE_LIMIT)));
-    else localStorage.removeItem(QUEUE);
-  } catch {
-    /* ignore */
-  }
+  queue = q.slice(-QUEUE_LIMIT);
 }
 
 type Sent = "sent" | "queued" | "rejected";

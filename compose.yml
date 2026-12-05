@@ -1,29 +1,26 @@
 # Builds the game and serves it with nginx (port 8080 inside the container).
-# Deploy: git pull && docker compose up -d --build. Config change (.env): docker compose up -d.
-# The server already runs a Cloudflare tunnel (container "cloudflared") on the external
-# "dino-app" network, so this stack joins that network and the tunnel reaches it as
-# http://materials-shop-web:8080. No second cloudflared is needed.
-# "api" (server/) keeps the SQLite database (flags, class games, teachers, licences, classes) in the api-data volume; only "web" can reach it.
+# Deploy: ./scripts/deploy.sh on the server (backup, pull, build, health checks). Config change (.env): docker compose up -d.
+# For now the server's Cloudflare tunnel (container "cloudflared" on the external "dino-app"
+# network) reaches this stack as http://materials-shop-web:8080. docs/DATA-RULES.md (M10) moves
+# the site to its own DNS record and certificate on the server, as auth and ums already are.
+# "api" (server/) keeps the SQLite database (classes, class games, quick games while they last,
+# flags, teachers) in the api-data volume; only "web" can reach it.
 services:
   web:
     build: .
     image: materials-shop:latest
     container_name: materials-shop-web
     restart: unless-stopped
-    # Logs hold IP addresses: Docker's json-file logs, capped in size; scripts/prune-logs.sh (daily, root's
-    # cron) deletes lines older than 14 days, as the privacy page says.
+    # nginx keeps no access log (no IP addresses); what remains (errors, start-up) is capped in
+    # size, and scripts/prune-logs.sh (daily, root's cron) deletes lines older than 14 days.
     logging: &logging
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
     environment:
       # Set these in a .env file next to this one (see .env.example).
-      AUTH_PROVIDER: ${AUTH_PROVIDER:-legacy}   # "ums": sign in with the school account (docs/UMS-LOGIN.md)
-      DINO_ORIGIN: ${DINO_ORIGIN:-}
-      DINO_CLIENT_ID: ${DINO_CLIENT_ID:-materials_shop}
-      CALLBACK_URL: ${CALLBACK_URL:-}
       FLAGS: ${FLAGS:-on}   # "off" hides the "Flag this answer" button
       QUOTE_EMAIL: ${QUOTE_EMAIL:-}   # where a school that pays by invoice writes (the pricing page)
-      LEADERBOARD: ${LEADERBOARD:-on}   # "off" hides class games (join codes and the teacher's leaderboard)
+      LEADERBOARD: ${LEADERBOARD:-on}   # "off" hides class games and quick class games
     ports:
       - "127.0.0.1:8081:8080"   # for curl checks on the server only (8080 is taken by mr-salih-web)
     networks: [default, dino-app]
@@ -36,8 +33,7 @@ services:
     restart: unless-stopped
     logging: *logging
     environment:
-      # Sign-in: "legacy" (DINO + email teachers) or "ums" (docs/UMS-LOGIN.md).
-      AUTH_PROVIDER: ${AUTH_PROVIDER:-legacy}
+      # Everyone signs in with their school account (UMS, docs/UMS-LOGIN.md).
       MATERIAL_SHOP_OIDC_SECRET: ${MATERIAL_SHOP_OIDC_SECRET:-}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
       OIDC_ISSUER: ${OIDC_ISSUER:-https://auth.mr-salih.org/realms/mrsalih}
@@ -46,16 +42,8 @@ services:
       UMS_ISSUER: ${UMS_ISSUER:-}
       UMS_AUDIENCE: ${UMS_AUDIENCE:-material-shop}
       ADMIN_PERSON_IDS: ${ADMIN_PERSON_IDS:-}
-      # DINO teachers are checked against DINO (flags, class games, classes) when AUTH_PROVIDER=legacy.
-      DINO_ORIGIN: ${DINO_ORIGIN:-}
-      # Teacher accounts and licences: see docs/SUBSCRIPTIONS.md. Plans and paying are UMS's (UMS_ORIGIN).
+      # This site's own address: the sign-in redirect URI is $APP_ORIGIN/api/auth/callback.
       APP_ORIGIN: ${APP_ORIGIN:-}
-      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      MAIL_FROM: ${MAIL_FROM:-}
     volumes:
       - api-data:/data   # materials-shop.db lives here
     networks: [default]

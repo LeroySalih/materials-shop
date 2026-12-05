@@ -3,24 +3,24 @@
 A GCSE Design and Technology (Edexcel 1DT0) game: customers describe a job, the pupil picks a
 material and says why. Two ways to play (a day of 8 customers, or against the clock), three
 difficulty levels, a topic picker and a study mode. Works offline and installs on phones and
-Chromebooks. Progress is saved on the device only.
+Chromebooks.
 
-Pupils can sign in or play as guests. Sign-in is DINO (`AUTH_PROVIDER=legacy`, the default) or
-the school account through UMS and Keycloak (`AUTH_PROVIDER=ums`, being tested). When a game ends
-it can be sent to a results server, secured by a token (a startup token in the game link, or with
-DINO the pupil's DINO token). See [docs/UMS-LOGIN.md](docs/UMS-LOGIN.md),
-[docs/DINO-LOGIN.md](docs/DINO-LOGIN.md) and [docs/CALLBACK.md](docs/CALLBACK.md).
-Pupils can flag an answer they think is wrong; teachers see every flag in one list
-([docs/FLAGS.md](docs/FLAGS.md)). A teacher can start a class game with a join code and put a live
-leaderboard on the classroom screen ([docs/LEADERBOARD.md](docs/LEADERBOARD.md)).
-Pupils always play free. Teachers are free for 1 class of up to 30 pupils, with live games but no
-pupil history; the teacher plan (£20 a year through Paddle, or a code from the admin) gives up to
-5 classes with pupil history; a school licence (£100 a year) gives 20 classes across a school,
-shared results and results by material type (`/pricing`). Classes record every pupil's games and run class leaderboards ([docs/SUBSCRIPTIONS.md](docs/SUBSCRIPTIONS.md),
-[docs/CLASSES.md](docs/CLASSES.md)).
+The site works in two modes ([docs/DATA-RULES.md](docs/DATA-RULES.md)):
 
-The site has a landing page (`/`), sign-in (`/signin`), sign-up (`/signup`), pricing (`/pricing`), the teacher page
-(`/teacher`), the start screen (`/play`) and the game (`/game`): see [docs/PAGES.md](docs/PAGES.md).
+- **No account, nothing kept.** Anyone plays, and anyone hosts a quick class game at `/host`:
+  players get made-up names ("red-wood-fox"), and the game is deleted when it ends
+  ([docs/LEADERBOARD.md](docs/LEADERBOARD.md)). Only the game settings stay in the browser;
+  scores can be saved to and opened from a file.
+- **School accounts, under the school's agreement.** Teachers and pupils of a school that has
+  joined (and that we have checked) sign in with their school account through UMS and Keycloak
+  ([docs/UMS-LOGIN.md](docs/UMS-LOGIN.md)). Classes record pupils' games, run live games and
+  homework ([docs/CLASSES.md](docs/CLASSES.md)). A school is on the free plan (1 class per
+  teacher, live games, no pupil history) or the School Licence (£100 a year through UMS: 20
+  classes, pupil history, homework, shared results, results by material type;
+  [docs/SUBSCRIPTIONS.md](docs/SUBSCRIPTIONS.md)).
+
+Players can flag an answer they think is wrong, with a reason from a list
+([docs/FLAGS.md](docs/FLAGS.md)). Pages: see [docs/PAGES.md](docs/PAGES.md).
 
 ## Layout
 
@@ -29,12 +29,12 @@ The site has a landing page (`/`), sign-in (`/signin`), sign-up (`/signup`), pri
 | `content/*.json` | All game content: categories, properties, materials, customer jobs. Edit these to change the game. |
 | `src/content/` | Content schemas (`schema.ts`) and the cross-checks (`validate.ts`). |
 | `src/engine/` | Pure game logic: scoring, reason choices, job picking (`index.ts`) and the game state machine (`game.ts`). No React, no storage. |
-| `src/app/` | The React app: pages and router (`router.tsx`, [docs/PAGES.md](docs/PAGES.md)), shop scene, device storage, runtime config. |
-| `src/auth/` | Sign-in in the browser: DINO (OAuth 2 + PKCE) or UMS (`ums.ts`; the server side is `server/oidc.mjs` and `server/ums.mjs`). |
-| `src/results/` | The completion callback, startup token and retry queue. |
-| `server/` | The game's API and its SQLite database: flagged answers, the class leaderboard, teacher accounts, licences, Paddle, classes (Node; nodemailer for reset emails). |
-| `src/teacher/` | The teacher page: sign-in and sign-up pages, classes, account and licence, Paddle checkout, admin codes. |
-| `docs/` | DINO setup, the callback format, flagged answers, the class leaderboard, classes, licences and Paddle, the database. |
+| `src/app/` | The React app: pages and router (`router.tsx`, [docs/PAGES.md](docs/PAGES.md)), shop scene, settings storage and the progress file, runtime config. |
+| `src/auth/` | Sign-in in the browser with the school account (`ums.ts`; the server side is `server/oidc.mjs` and `server/ums.mjs`). |
+| `src/results/` | Class games and quick games, a pupil's class, flags. |
+| `server/` | The game's API and its SQLite database: flagged answers, class games and quick games, teachers, classes, homework; plans come from UMS (plain Node, no dependencies). `retire-legacy.mjs` clears data from before the school-only rules. |
+| `src/teacher/` | The teacher page: sign-in, classes, homework, account and the School Licence's trial and checkout (through UMS), the admin's teacher list. |
+| `docs/` | The data rules, school sign-in, flagged answers, class games, classes, plans, the database. |
 | `tests/e2e/` | Playwright end-to-end and accessibility (axe) tests, desktop and phone. |
 | `tests/parity.test.ts` | Proves the engine and content give the prototype's exact results. |
 | `prototype/materials-shop.html` | The original single-file prototype, kept for reference. |
@@ -62,24 +62,23 @@ Change a file in `content/`, run `npm run validate`, and bump `contentVersion` i
 joined by hyphens. A job's `good` materials must each have at least one of its `needs`,
 or no reason can score. `paper` names the Paper 1D past paper a job is based on.
 
-## Deploying (VPS behind the existing Cloudflare Tunnel)
+## Deploying
 
-The server already runs DINO's compose project, which owns the external `dino-app` network and
-the `cloudflared` tunnel container. This stack joins that network, so no second tunnel is needed.
+The server already runs DINO's compose project, which owns the external `dino-app` network and,
+for now, the `cloudflared` tunnel container, which reaches this stack as
+`http://materials-shop-web:8080`. Under the data rules the site moves off the tunnel to its own
+DNS record and certificate on the server, as `auth.mr-salih.org` and `ums.mr-salih.org` already
+are (docs/DATA-RULES.md, M10): point the TLS proxy that serves those at `127.0.0.1:8081`.
 
 First time:
 
 ```bash
 git clone https://github.com/LeroySalih/materials-shop.git && cd materials-shop
-cp .env.example .env   # set DINO_ORIGIN, DINO_CLIENT_ID, CALLBACK_URL, APP_ORIGIN (and Paddle: docs/SUBSCRIPTIONS.md)
+cp .env.example .env   # set MATERIAL_SHOP_OIDC_SECRET, ADMIN_PERSON_IDS, APP_ORIGIN
 docker compose up -d --build
 curl -s http://127.0.0.1:8081/healthz   # ok
 curl -s http://127.0.0.1:8081/api/health   # {"ok":true} (the API and its database)
 ```
-
-Then, in the Cloudflare Zero Trust dashboard, add a public hostname to the existing tunnel
-(for example `materials.mr-salih.org`) with the service `http://materials-shop-web:8080`.
-Use that hostname in the DINO redirect URI (`https://<host>/auth/callback`).
 
 Updates: run `./scripts/deploy.sh`. It backs up the database to `./backups/` (a checked,
 consistent copy; the newest 14 are kept, `KEEP_BACKUPS=n` to change), runs `git pull --ff-only`,
@@ -90,16 +89,13 @@ is pulled or rebuilt. The prune is host-wide: DINO's next build also starts with
 stopped container is kept but one with no container at all is deleted (it is pulled or rebuilt
 when next needed).
 The manual equivalent is `git pull && docker compose up -d --build`. `.env` is read when the container starts and
-written into `/config.json`, so a config change needs only `docker compose up -d`. Empty values
-turn DINO sign-in or the callback off. The DINO compose project must be running first, because
-it creates the `dino-app` network.
+written into `/config.json`, so a config change needs only `docker compose up -d`.
 
-The stack has two containers: `materials-shop-web` (nginx: the game, and `/api/` passed on) and
-`materials-shop-api` (Node + SQLite: flags, class games, teachers and licences, classes; Paddle's webhook). Nothing new goes on the
-tunnel for the leaderboard: pupils and the teacher's board reach it through `/api/` on the game's
-own hostname. An update that changes `server/` rebuilds both images with the same
-`git pull && docker compose up -d --build`; the database schema upgrades itself when the API starts. The database lives in the `api-data` volume; see
-[docs/DATABASE.md](docs/DATABASE.md) for backups. Never use `docker compose down -v`.
+The stack has two containers: `materials-shop-web` (nginx: the game, and `/api/` passed on; no
+access log) and `materials-shop-api` (Node + SQLite: flags, class games and quick games, teachers,
+classes). The database schema upgrades itself when the API starts. The database lives in the
+`api-data` volume; see [docs/DATABASE.md](docs/DATABASE.md) for backups. Never use
+`docker compose down -v`.
 
 The app is a PWA: after the first visit it works offline, and a new deploy is picked up on the
 next visit. Regenerate the PNG icons from `public/icon.svg` with `node scripts/make-icons.cjs`.

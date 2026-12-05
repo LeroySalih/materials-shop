@@ -4,10 +4,9 @@ A teacher sets a class a game as homework, with a due date. Pupils in the class 
 start screen and play it. The class page shows a completion list for each homework: who has done
 it, who did it late, who has started, who hasn't, and who is late, with their results.
 
-Homework comes with the **teacher plan** (£20 a year) and the **school licence** (£100 a year):
-`homework` in `PLANS` (`server/accounts.mjs`). Leroy chose the teacher plan on 04-12-2026; the
-school licence has everything in the teacher plan, so it has homework too. On the free plan the
-class page says what homework does and offers the upgrade.
+Homework comes with the **School Licence** (£100 a year), the only paid plan since 5 Dec 2026: the
+`homework` feature from UMS ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)). On the free plan the class page
+says what homework does and points to the licence.
 
 ## For the teacher
 

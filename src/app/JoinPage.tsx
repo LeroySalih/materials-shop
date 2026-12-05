@@ -14,14 +14,12 @@ export function cleanJoinCode(raw: string): string {
 export function JoinPage({ auth }: { auth: Auth }) {
   const id = useId();
   const [code, setCode] = useState(() => cleanJoinCode(new URLSearchParams(window.location.search).get("code") ?? ""));
-  const ums = auth.provider === "ums";
   const ok = code.length >= 4;
 
   return (
     <main className="wrap">
       <h1>Join your class</h1>
-      {ums ? (
-        <>
+      <>
           <p>Type the join code your teacher gave you. Next you make your account: your first name, family name, a username or email, and a password.</p>
           <form
             onSubmit={(e) => {
@@ -50,12 +48,10 @@ export function JoinPage({ auth }: { auth: Auth }) {
             Your teacher lets you in, then your games are kept for them. Already have an account? <button type="button" className="linkbtn" onClick={auth.signIn}>Sign in</button>{" "}
             or <button type="button" className="linkbtn" onClick={auth.signInWithCard}>sign in with a pupil card</button>.
           </p>
-        </>
-      ) : (
-        <p>
-          Type your teacher's class code on the <Link to="/play">play page</Link>.
+        <p className="hint">
+          Playing a game in class with a code on the board? Type that code on the <Link to="/play">play page</Link> instead.
         </p>
-      )}
+      </>
     </main>
   );
 }

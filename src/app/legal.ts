@@ -11,10 +11,10 @@ export const LEGAL = {
   law: "the laws of the Kingdom of Saudi Arabia, and its courts",
   /** The country the server (the VPS holding the database) is in. */
   serverCountry: "Saudi Arabia",
-  /** How long the web server's logs (which hold IP addresses) are kept. */
+  /** How long the servers' own logs (errors and start-up lines; no IP addresses) are kept. */
   logDays: "14 days",
   /** When these versions take effect (DD-MM-YYYY). */
-  updated: "04-12-2026",
+  updated: "05-12-2026",
   /** Days after a payment (first or renewal) in which a refund is given in full (BILLING-DECISIONS G3). */
   refundDays: 14,
 };
@@ -27,3 +27,16 @@ export const isPlaceholder = (v: string) => v.startsWith("[");
 export function missingLegal(): LegalKey[] {
   return (Object.keys(LEGAL) as (keyof typeof LEGAL)[]).filter((k): k is LegalKey => k !== "refundDays" && isPlaceholder(String(LEGAL[k])));
 }
+
+/** The school account service's own terms and privacy notice, which schools agree to (drafts as of 05-12-2026). */
+export const UMS_LEGAL = {
+  terms: "https://ums.mr-salih.org/legal/terms",
+  privacy: "https://ums.mr-salih.org/legal/privacy",
+};
+
+/**
+ * True while the site is reached through Cloudflare's tunnel (TLS ends at Cloudflare). Set it to false
+ * once the site has its own DNS record and certificate on the server, as auth and ums do
+ * (docs/DATA-RULES.md, M10): the privacy notice then stops listing Cloudflare.
+ */
+export const VIA_CLOUDFLARE = true;

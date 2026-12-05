@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { CONTENT } from "../content";
 import { FULL, jobCategory, validReasonsFor } from "../engine";
 import { DAY_LENGTH, DIFFICULTY, START_STARS, isLastCustomer, timeLeftMs, type Action, type GameState } from "../engine/game";
-import { sendFlag } from "../results/flags";
+import { FLAG_REASONS, sendFlag, type FlagReason } from "../results/flags";
 import { Scene, type Mood } from "./Scene";
 import { Tabs } from "./Tabs";
 
@@ -120,21 +120,21 @@ function Reason({ state, dispatch }: { state: GameState; dispatch: (a: Action) =
 function FlagAnswer({ state }: { state: GameState }) {
   const answer = state.answers.at(-1)!;
   const [open, setOpen] = useState(false);
-  const [comment, setComment] = useState("");
+  const [reason, setReason] = useState<FlagReason | null>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "queued" | "rejected">("idle");
   const id = useId();
-  const box = useRef<HTMLTextAreaElement>(null);
+  const first = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (open) box.current?.focus();
+    if (open) first.current?.focus();
   }, [open]);
 
   if (status === "sent" || status === "queued" || status === "rejected") {
     return (
       <p className="hint flagged" role="status">
         {status === "sent"
-          ? "Thanks. You flagged this answer and your teacher will check it."
+          ? "Thanks. You flagged this answer and it will be checked."
           : status === "queued"
-            ? "Thanks. Your flag is saved and will be sent when you're back online."
+            ? "Thanks. Your flag will be sent when you're back online, while this page is open."
             : "Sorry, your flag couldn't be sent."}
       </p>
     );
@@ -148,16 +148,24 @@ function FlagAnswer({ state }: { state: GameState }) {
   }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!reason) return;
     setStatus("sending");
     const { jobId, matId, propId, outcome } = answer;
-    setStatus(await sendFlag({ jobId, matId, propId, outcome, contentVersion: CONTENT.meta.contentVersion, comment: comment.trim() }));
+    setStatus(await sendFlag({ jobId, matId, propId, outcome, contentVersion: CONTENT.meta.contentVersion, reason }));
   };
   return (
     <form className="flagform" onSubmit={submit}>
-      <label htmlFor={`${id}-c`}>Think the game got this one wrong? Tell your teacher why (optional).</label>
-      <textarea id={`${id}-c`} ref={box} rows={2} maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} />
+      <fieldset>
+        <legend>Think the game got this one wrong? What's wrong?</legend>
+        {(Object.keys(FLAG_REASONS) as FlagReason[]).map((r, i) => (
+          <label key={r} className="choice">
+            <input ref={i === 0 ? first : undefined} type="radio" name={`${id}-r`} checked={reason === r} onChange={() => setReason(r)} />
+            <span>{FLAG_REASONS[r]}</span>
+          </label>
+        ))}
+      </fieldset>
       <div className="row">
-        <button type="submit" className="btn ghost" disabled={status === "sending"}>
+        <button type="submit" className="btn ghost" disabled={status === "sending" || !reason}>
           Send flag
         </button>
         <button type="button" className="linkbtn" onClick={() => setOpen(false)}>

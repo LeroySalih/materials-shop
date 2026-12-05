@@ -1,14 +1,18 @@
 // The bar across the top of every page except the game itself: the name (back to the landing page),
-// Play, Pricing, and when signed in the teacher's page, Your profile and Sign out; else the Sign In / Up menu.
+// Play, Pricing, and when signed in the teacher's page, Your profile and Sign out; else the Sign in menu.
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "./router";
 
-/** The Sign In / Up menu, in Leroy's order (4 Dec 2026): sign-in, then each account's own page, which has its sign-up. Pupils have no account of their own here, so theirs is the pupils' page. No school sign-up (Leroy, 4 Dec 2026): a school licence is bought by a teacher who is signed in. */
+/**
+ * The Sign in menu. Accounts come from schools only (docs/DATA-RULES.md): there is no public sign-up,
+ * so beside Sign in a pupil joins their class with their teacher's code, anyone hosts a quick game
+ * with no account, and a teacher without an account asks their school to join.
+ */
 const ACCOUNT_LINKS = [
-  { to: "/signin", label: "Sign In" },
-  { to: "/pricing/pupils", label: "Create Pupil Account" },
-  { to: "/pricing/teacher-free", label: "Create Free Teacher Account" },
-  { to: "/pricing/teacher-paid", label: "Create Teacher Paid Account" },
+  { to: "/signin", label: "Sign in" },
+  { to: "/join", label: "Join your class" },
+  { to: "/host", label: "Host a quick class game" },
+  { to: "/signup", label: "Ask your school to join" },
 ];
 
 /** A disclosure button with a list of links: Escape, a click outside or picking a link closes it. */
@@ -38,7 +42,7 @@ function AccountMenu({ path, onSignIn }: { path: string; onSignIn?: () => void }
   return (
     <div className="accountmenu" ref={box}>
       <button ref={button} type="button" className="cta" aria-expanded={open} aria-controls={`${id}-menu`} onClick={() => setOpen((o) => !o)}>
-        Sign In / Up <span aria-hidden="true">▾</span>
+        Sign in <span aria-hidden="true">▾</span>
       </button>
       <ul id={`${id}-menu`} hidden={!open}>
         {ACCOUNT_LINKS.map((l) => (
@@ -53,11 +57,6 @@ function AccountMenu({ path, onSignIn }: { path: string; onSignIn?: () => void }
               >
                 {l.label}
               </button>
-            ) : onSignIn && l.to === "/pricing/pupils" ? (
-              // School accounts: a pupil's account is made on UMS's join page with their teacher's code.
-              <Link to="/join" aria-current={path === "/join" ? "page" : undefined} onClick={() => setOpen(false)}>
-                {l.label}
-              </Link>
             ) : (
               <Link to={l.to} aria-current={path === l.to ? "page" : undefined} onClick={() => setOpen(false)}>
                 {l.label}

@@ -1,8 +1,7 @@
-# The game's API: plain Node with its built-in SQLite; nodemailer for password-reset emails.
+# The game's API: plain Node with its built-in SQLite, no dependencies.
 FROM node:22-alpine
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY package.json ./
 # Every server module, so a new one can never be left out of the image.
 COPY *.mjs ./
 RUN mkdir /data && chown node /data

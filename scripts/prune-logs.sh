@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deletes log lines older than 14 days from this project's Docker containers (the game's web server
-# and the API), so the server keeps logs, which hold IP addresses, only as long as the privacy page
-# says (/privacy, src/app/legal.ts `logDays`).
+# and the API), so the server keeps its logs only as long as the privacy page says (/privacy,
+# src/app/legal.ts `logDays`). They hold no IP addresses: nginx keeps no access log and the API logs
+# none (docs/DATA-RULES.md M11), but older lines written before that may.
 #
 # Docker keeps each container's output in json-file logs (one JSON object per line with a "time"
 # field) under /var/lib/docker, which only root can change, so run this as root. Lines are kept

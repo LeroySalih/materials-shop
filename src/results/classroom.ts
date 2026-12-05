@@ -1,6 +1,6 @@
-// A pupil's class (docs/CLASSES.md): joined once with the class code, kept on this device in
-// localStorage (unlike a class game, which ends with the tab), so every game they play is recorded
-// for their teacher until they leave the class or the teacher removes them.
+// A pupil's class (docs/CLASSES.md): a signed-in pupil's place in a class UMS has let them into.
+// Kept in sessionStorage, so it ends when the tab closes; it is picked up again from their school
+// account at the next sign-in (docs/DATA-RULES.md: nothing about a pupil in the browser's storage).
 import type { Settings } from "../engine/game";
 import { normaliseCode } from "./leaderboard";
 
@@ -29,7 +29,7 @@ const KEY = "materials-shop.classroom";
 
 export function loadClassMembership(): ClassMembership | null {
   try {
-    const m = JSON.parse(localStorage.getItem(KEY) ?? "null") as ClassMembership | null;
+    const m = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as ClassMembership | null;
     return m && typeof m.pupilToken === "string" && typeof m.code === "string" ? m : null;
   } catch {
     return null;
@@ -38,8 +38,8 @@ export function loadClassMembership(): ClassMembership | null {
 
 export function saveClassMembership(m: ClassMembership | null): void {
   try {
-    if (m) localStorage.setItem(KEY, JSON.stringify(m));
-    else localStorage.removeItem(KEY);
+    if (m) sessionStorage.setItem(KEY, JSON.stringify(m));
+    else sessionStorage.removeItem(KEY);
   } catch {
     /* ignore */
   }
@@ -68,15 +68,6 @@ export const getClassPublic = (code: string, f?: typeof fetch) => request<ClassP
 
 /** Under UMS: the classes here that UMS has let this signed-in pupil into. */
 export const myClasses = (token: string, f?: typeof fetch) => request<{ classes: ClassPublic[] }>("/api/my-classes", { token }, f);
-
-export async function joinClass(code: string, opts: { dinoToken?: string | null; name?: string }, f?: typeof fetch): Promise<ClassMembership> {
-  const r = await request<{ pupilId: string; pupilToken: string; name: string; class: ClassPublic }>(
-    `${at(code)}/join`,
-    { token: opts.dinoToken, body: opts.name ? { name: opts.name } : {} },
-    f,
-  );
-  return { code: r.class.code, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilId: r.pupilId, pupilToken: r.pupilToken, pupilName: r.name };
-}
 
 /** A live game the teacher has opened for the class, offered on the pupil's start screen. */
 export interface LiveGameOffer {
@@ -113,6 +104,12 @@ export async function checkClassMembership(
     liveGame: r.liveGame ?? null,
     homework: r.homework ?? [],
   };
+}
+
+/** A signed-in pupil takes their place in a class UMS has let them into (UMS context token). */
+export async function joinClass(code: string, umsToken: string, f?: typeof fetch): Promise<ClassMembership> {
+  const r = await request<{ pupilId: string; pupilToken: string; name: string; class: ClassPublic }>(`${at(code)}/join`, { token: umsToken, body: {} }, f);
+  return { code: r.class.code, name: r.class.name, teacher: r.class.teacher, settings: r.class.settings, pupilId: r.pupilId, pupilToken: r.pupilToken, pupilName: r.name };
 }
 
 export const classPlayUrl = (m: ClassMembership, gameId: string) => `${at(m.code)}/pupils/${m.pupilId}/plays/${gameId}`;

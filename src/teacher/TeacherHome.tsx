@@ -1,6 +1,6 @@
 // The teacher page (/teacher): the licence, the teacher's classes, and the way to class games, their account,
 // flagged answers and (for the admin) licence codes.
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { describeSettings } from "../results/leaderboard";
 import { formatCode } from "../results/leaderboard";
 import type { Settings } from "../engine/game";
@@ -34,7 +34,6 @@ export function TeacherHome({
   onAccount,
   onAdmin,
   onSchool,
-  deviceSettings,
 }: {
   teacher: Teacher;
   settings: Settings;
@@ -47,8 +46,6 @@ export function TeacherHome({
   onAdmin: () => void;
   /** The school's classes and results (school licence). */
   onSchool: () => void;
-  /** The callback URL for this device, shown at the foot of the page. */
-  deviceSettings: ReactNode;
 }) {
   const me = teacher.me!;
   const [classes, setClasses] = useState<ClassInfo[] | null>(null);
@@ -234,7 +231,7 @@ export function TeacherHome({
         <div className="row">
           {leaderboard && (
             <button type="button" className="btn ghost" onClick={onClassGames}>
-              Quick class game (no class needed)
+              Quick class game (no class, no names kept)
             </button>
           )}
           {schoolLicence && (
@@ -245,18 +242,17 @@ export function TeacherHome({
           <button type="button" className="btn ghost" onClick={onAccount}>
             Your account and licence
           </button>
-          {flags && me.via !== "email" && (
+          {flags && (
             <button type="button" className="btn ghost" onClick={onFlags}>
               Flagged answers
             </button>
           )}
           {me.admin && (
             <button type="button" className="btn ghost" onClick={onAdmin}>
-              {me.via === "ums" ? "Teachers (admin)" : "Licence codes (admin)"}
+              Teachers (admin)
             </button>
           )}
         </div>
-        {deviceSettings}
       </section>
     </main>
   );

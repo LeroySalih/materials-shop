@@ -7,14 +7,14 @@ import { renderToString } from "react-dom/server";
 import type { Auth } from "./auth/useAuth";
 import { Landing } from "./app/Landing";
 import { Contact, Privacy, Refunds, Terms } from "./app/Legal";
-import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./app/PlanPages";
+import { FreePlan, PupilsPlan, SchoolLicencePlan } from "./app/PlanPages";
 import { PAGE_META } from "./app/pageMeta";
 import { Pricing } from "./app/Pricing";
 import { SiteFooter } from "./app/SiteFooter";
 import { SiteHeader } from "./app/SiteHeader";
 
 /** Nobody is signed in at build time. */
-const SIGNED_OUT = { error: null, user: null, providerName: "" } as unknown as Auth;
+const SIGNED_OUT = { error: null, user: null } as unknown as Auth;
 
 export interface StaticPage {
   path: string;
@@ -40,14 +40,9 @@ export const STATIC_PAGES: StaticPage[] = [
     page: () => <PupilsPlan />,
   },
   {
-    path: "/pricing/teacher-free",
-    ...PAGE_META["/pricing/teacher-free"]!,
-    page: () => <TeacherFreePlan signedIn={false} />,
-  },
-  {
-    path: "/pricing/teacher-paid",
-    ...PAGE_META["/pricing/teacher-paid"]!,
-    page: () => <TeacherPaidPlan signedIn={false} />,
+    path: "/pricing/free",
+    ...PAGE_META["/pricing/free"]!,
+    page: () => <FreePlan signedIn={false} />,
   },
   {
     path: "/pricing/school-licence",

@@ -1,14 +1,13 @@
-// The trial and buy buttons for Teacher and the School Licence, on the pricing page, the plan
-// pages and Your account. Plans, trials and paying are UMS's (server/billing.mjs): what shows
-// depends on what UMS says about the signed-in teacher, so the static pages (src/prerender.tsx)
-// render the signed-out links and the buttons appear once the app has loaded.
+// The trial and buy buttons for the School Licence (the only plan to buy), on the pricing page, the
+// plan page and Your account. Plans, trials and paying are UMS's (server/billing.mjs): what shows
+// depends on what UMS says about the signed-in teacher's school, so the static pages
+// (src/prerender.tsx) render the signed-out links and the buttons appear once the app has loaded.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "../app/router";
 import { ApiError, billingStatus, startCheckout, startTrial, type BillingStatus } from "./api";
 import type { Teacher } from "./useTeacher";
 
-export const UMS_PLAN = { teacher: "materials-shop-teacher-paid", school: "materials-shop-school" } as const;
-type Plan = "teacher" | "school";
+export const UMS_PLAN = { school: "materials-shop-school" } as const;
 const PENDING = "ms-checkout-started";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -16,7 +15,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * The teacher's plan as UMS has it, loaded once for the page. After coming back from a checkout
  * (within 15 minutes) it is read again for a couple of minutes, as UMS hears from Paddle.
  */
-export function useBilling(teacher: Teacher | null | undefined, enabled: boolean) {
+export function useBilling(teacher: Teacher | null | undefined) {
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const signedIn = Boolean(teacher?.me);
@@ -24,7 +23,7 @@ export function useBilling(teacher: Teacher | null | undefined, enabled: boolean
   const refreshMe = teacher?.refresh;
 
   const load = useCallback(async () => {
-    if (!enabled || !signedIn || !token) return null;
+    if (!signedIn || !token) return null;
     try {
       const s = await billingStatus(await token());
       setStatus(s);
@@ -33,7 +32,7 @@ export function useBilling(teacher: Teacher | null | undefined, enabled: boolean
       setStatus(null);
       return null;
     }
-  }, [enabled, signedIn, token]);
+  }, [signedIn, token]);
 
   useEffect(() => {
     let live = true;
@@ -63,14 +62,12 @@ export function useBilling(teacher: Teacher | null | undefined, enabled: boolean
 }
 
 function Buttons({
-  plan,
   trial,
   buy,
   teacher,
   onStatus,
   buyLabel,
 }: {
-  plan: Plan;
   trial: boolean;
   buy: boolean;
   teacher: Teacher;
@@ -79,7 +76,7 @@ function Buttons({
 }) {
   const [busy, setBusy] = useState<"trial" | "buy" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const name = plan === "school" ? "the School Licence" : "Teacher Paid";
+  const name = "the School Licence";
 
   const run = async (what: "trial" | "buy") => {
     setBusy(what);
@@ -87,10 +84,10 @@ function Buttons({
     try {
       const token = await teacher.token();
       if (what === "trial") {
-        onStatus(await startTrial(token, plan));
+        onStatus(await startTrial(token));
         void teacher.refresh();
       } else {
-        const { url } = await startCheckout(token, plan);
+        const { url } = await startCheckout(token);
         sessionStorage.setItem(PENDING, String(Date.now()));
         window.location.assign(url);
         return;
@@ -135,66 +132,30 @@ function Buttons({
 }
 
 /**
- * What a teacher can do about one plan. Signed out (or on the static page): a link to sign up or
- * sign in. Without UMS billing: a link to Your account.
+ * What a teacher can do about the School Licence. Signed out (or on the static page): a link to
+ * sign in. A school that isn't verified yet, or a teacher who isn't its admin, is told who to ask.
  */
 export function PlanActions({
-  plan,
   teacher,
   status,
   onStatus,
-  umsBilling,
   primary = false,
 }: {
-  plan: Plan;
   teacher?: Teacher | null;
   status: BillingStatus | null;
   onStatus: (s: BillingStatus) => void;
-  umsBilling: boolean;
   primary?: boolean;
 }) {
-  const label = plan === "school" ? "School Licence" : "Teacher";
   const cls = primary ? "btn" : "btn ghost";
   if (!teacher?.me) {
     return (
-      // Self sign-up is for teachers only (Leroy, 4 Dec 2026): no school sign-up, so under UMS the
-      // School Licence asks a teacher to sign in, then start its trial or buy it for their school.
-      <Link
-        to={
-          umsBilling
-            ? plan === "school"
-              ? `/signin?next=${encodeURIComponent("/pricing/school-licence")}`
-              : `/signup?next=${encodeURIComponent("/pricing/teacher-paid")}`
-            : "/signup?next=%2Fteacher%2Faccount"
-        }
-        className={cls}
-      >
-        {plan === "school" ? (umsBilling ? "Sign in to try the School Licence" : "Try the School Licence free") : "Try Teacher Paid free"}
+      <Link to={`/signin?next=${encodeURIComponent("/pricing/school-licence")}`} className={cls}>
+        Sign in to try the School Licence
       </Link>
     );
   }
-  if (!umsBilling || !status) {
-    if (umsBilling) return <p className="hint small plan-status">Checking your plan…</p>;
-    return (
-      <Link to="/teacher/account" className={cls}>
-        Your account<span className="visually-hidden"> and {label}</span>
-      </Link>
-    );
-  }
-  if (!status.enabled) return <p className="hint small plan-status">Plans are bought with a school account.</p>;
-  const l = status.licence;
-
-  if (plan === "teacher") {
-    const t = status.teacher;
-    if (t.coveredBySchool || l.plan === "school") return <p className="plan-status covered">Covered by your school</p>;
-    if (t.planCode === UMS_PLAN.teacher && !t.trial) return <p className="plan-status covered">You're on Teacher Paid</p>;
-    return (
-      <div className="plan-status">
-        {t.trial && <p className="trial-note">Your free trial is on.</p>}
-        <Buttons plan="teacher" trial={!t.trial && !t.trialUsed} buy buyLabel={t.trial ? "Buy now" : "Buy"} teacher={teacher} onStatus={onStatus} />
-      </div>
-    );
-  }
+  if (!status) return <p className="hint small plan-status">Checking your plan…</p>;
+  if (!status.enabled) return <p className="hint small plan-status">Plans are bought by a school.</p>;
 
   const s = status.school;
   if (!s) return <p className="hint small plan-status">Couldn't check your school's plan just now.</p>;
@@ -212,14 +173,14 @@ export function PlanActions({
   return (
     <div className="plan-status">
       {trying && <p className="trial-note">Your school's free trial is on.{days}</p>}
-      <Buttons plan="school" trial={!trying && !s.trialUsed} buy buyLabel={trying ? "Buy now" : "Buy for your school"} teacher={teacher} onStatus={onStatus} />
+      <Buttons trial={!trying && !s.trialUsed} buy buyLabel={trying ? "Buy now" : "Buy for your school"} teacher={teacher} onStatus={onStatus} />
     </div>
   );
 }
 
 /** PlanActions with its own copy of the plan, for a page that shows one plan. */
-export function PlanButtons({ plan, teacher, umsBilling }: { plan: Plan; teacher?: Teacher | null; umsBilling: boolean }) {
-  const { status, setStatus, checking } = useBilling(teacher, umsBilling);
+export function PlanButtons({ teacher }: { teacher?: Teacher | null }) {
+  const { status, setStatus, checking } = useBilling(teacher);
   return (
     <>
       {checking && (
@@ -227,7 +188,7 @@ export function PlanButtons({ plan, teacher, umsBilling }: { plan: Plan; teacher
           Checking for your payment: your plan updates within a minute.
         </span>
       )}
-      <PlanActions plan={plan} teacher={teacher} status={status} onStatus={setStatus} umsBilling={umsBilling} primary />
+      <PlanActions teacher={teacher} status={status} onStatus={setStatus} primary />
     </>
   );
 }

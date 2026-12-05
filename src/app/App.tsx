@@ -2,27 +2,24 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CONTENT, jobCategory } from "../content";
 import { DAY_LENGTH, summarise, type Settings } from "../engine/game";
 import type { Misses } from "../engine";
-import { CALLBACK_PATH } from "../auth/dino";
 import { useAuth, type Auth } from "../auth/useAuth";
-import { buildPayload, sendResult, type SendOutcome } from "../results/callback";
 import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership, type PupilHomework } from "../results/classroom";
 import { createProgressReporter, createReporter, loadMembership, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
 import { Account } from "../teacher/Account";
 import { Admin } from "../teacher/Admin";
 import { ClassView } from "../teacher/ClassView";
 import { SchoolResults } from "../teacher/SchoolResults";
-import { DeviceSettings } from "../teacher/DeviceSettings";
-import { ResetPassword, SignInPage, SignUpPage } from "../teacher/SignIn";
+import { SignInPage, SignUpPage } from "../teacher/SignIn";
 import { TeacherHome } from "../teacher/TeacherHome";
 import { useTeacher, type Teacher } from "../teacher/useTeacher";
-import { Board, ClassGames } from "./ClassGames";
-import { isAllowedCallbackUrl } from "./config";
+import { Board } from "./ClassGames";
+import { HostPage } from "./Host";
 import { Flags } from "./Flags";
 import { GroupPicker, Home } from "./Home";
 import { Landing } from "./Landing";
 import { Contact, Privacy, Refunds, Terms } from "./Legal";
 import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
-import { PupilsPlan, SchoolLicencePlan, TeacherFreePlan, TeacherPaidPlan } from "./PlanPages";
+import { PupilsPlan, SchoolLicencePlan, FreePlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
 import { Profile } from "./Profile";
 import { JoinPage } from "./JoinPage";
@@ -31,7 +28,7 @@ import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
 import { Play } from "./Play";
 import { Summary } from "./Summary";
-import { bestKey, clearProgress, load, save, type Saved } from "./storage";
+import { bestKey, clearProgress, downloadProgress, hasProgress, load, readProgressFile, save, type Saved } from "./storage";
 import { useGame } from "./useGame";
 
 const NO_MISSES: Misses = {};
@@ -43,23 +40,17 @@ function addMisses(a: Misses, b: Misses): Misses {
 }
 
 /**
- * Reads the parameters a link can carry, once, before the first page is drawn, and takes them out of
- * the address bar: a class code (`?join=K7QM2X`, from a class link) and a password-reset token
- * (`/reset-password?token=…`, or the older `/?reset=…`). Old links to `/` with a class code now
- * open the Play page, and old reset links the reset page.
+ * Reads the game code a link can carry (`?join=K7QM2X`), once, before the first page is drawn, and
+ * takes it out of the address bar. Old links to `/` with a code open the Play page.
  */
-function takeLinkParams(): { joinCode: string; resetToken: string } {
+function takeLinkParams(): { joinCode: string } {
   const url = new URL(window.location.href);
   const joinCode = (url.searchParams.get("join") ?? "").slice(0, 12);
-  const resetToken = (url.searchParams.get("reset") ?? (url.pathname === "/reset-password" ? url.searchParams.get("token") : null) ?? "").slice(0, 200);
   url.searchParams.delete("join");
-  url.searchParams.delete("reset");
-  if (url.pathname === "/reset-password") url.searchParams.delete("token");
   if (joinCode && url.pathname === "/") url.pathname = "/play";
-  if (resetToken) url.pathname = "/reset-password";
   const next = url.pathname + url.search + url.hash;
   if (next !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(null, "", next);
-  return { joinCode, resetToken };
+  return { joinCode };
 }
 
 /** The query kept between the Play page and the game page, so `?seed=` lasts for every game. */
@@ -69,12 +60,6 @@ const kept = () => window.location.search;
 function seedFor(gameNo: number): number {
   const fixed = Number(new URLSearchParams(window.location.search).get("seed"));
   return Number.isFinite(fixed) && fixed > 0 ? fixed + gameNo : Math.floor(Math.random() * 2 ** 31);
-}
-
-/** The callback URL in use: the teacher's override on this device, else config.json. */
-export function effectiveCallbackUrl(saved: Saved, auth: Auth): string {
-  const url = saved.callbackUrl || auth.config.callbackUrl;
-  return url && isAllowedCallbackUrl(url) ? url : "";
 }
 
 /** Pages that already show sign-in problems and the group picker themselves. */
@@ -87,9 +72,8 @@ function AuthNotice({ auth }: { auth: Auth }) {
     <div className="wrap authnotice">
       {auth.error && (
         <p className="notice" role="alert">
-          {auth.providerName === "DINO" ? "DINO sign-in didn't work: " : ""}
           {auth.error}{" "}
-          {!auth.user && auth.provider && (
+          {!auth.user && (
             <button type="button" className="linkbtn" onClick={auth.signIn}>
               Sign in again
             </button>
@@ -129,7 +113,7 @@ function NotFound() {
 }
 
 export function App() {
-  const [{ joinCode, resetToken }] = useState(takeLinkParams);
+  const [{ joinCode }] = useState(takeLinkParams);
   const path = usePath();
   const auth = useAuth();
   const baseTeacher = useTeacher(auth);
@@ -198,14 +182,10 @@ export function App() {
     document.title = PAGE_META[path]?.title ?? DEFAULT_TITLE;
   }, [path]);
 
-  // The top bar's Sign out: every sign-in on this device. Under UMS the teacher's sign-out is the
-  // school account's (it ends the Keycloak session and leaves for Keycloak); under DINO a teacher
-  // signed in with DINO is also signed out of DINO, and an email teacher's token is revoked.
+  // The top bar's Sign out: the school account's (it ends the Keycloak session and leaves for Keycloak).
   const signOutEverywhere = () => {
-    const ums = auth.provider === "ums";
     if (teacher.me) baseTeacher.signOut();
-    if ((auth.user || auth.session !== "none") && !(ums && teacher.me)) auth.signOut();
-    if (!ums) navigate("/");
+    else if (auth.user || auth.session !== "none") auth.signOut();
   };
 
   const withBar = (page: ReactNode) => (
@@ -214,7 +194,7 @@ export function App() {
         path={path}
         teacherName={teacherName}
         signedIn={Boolean(auth.user) || auth.session !== "none"}
-        onSignIn={auth.provider === "ums" ? auth.signIn : undefined}
+        onSignIn={auth.signIn}
         onSignOut={signOutEverywhere}
       />
       {!OWN_AUTH_NOTICES.has(path) && <AuthNotice auth={auth} />}
@@ -245,15 +225,12 @@ export function App() {
       />
     );
   }
-  if (path === CALLBACK_PATH) return <Loading />; // DINO's sign-in coming back; useAuth moves on
   if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
-  const umsBilling = auth.config.authProvider === "ums";
-  if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} pupilSignedIn={Boolean(auth.user) && teacher.me === null} teacher={teacher} umsBilling={umsBilling} />);
+  if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} teacher={teacher} />);
   if (path === "/pricing/pupils") return withBar(<PupilsPlan />);
-  if (path === "/pricing/teacher-free") return withBar(<TeacherFreePlan signedIn={Boolean(teacherName)} />);
-  if (path === "/pricing/teacher-paid") return withBar(<TeacherPaidPlan signedIn={Boolean(teacherName)} teacher={teacher} umsBilling={umsBilling} />);
-  if (path === "/pricing/school-licence")
-    return withBar(<SchoolLicencePlan signedIn={Boolean(teacherName)} quoteEmail={auth.config.quoteEmail} teacher={teacher} umsBilling={umsBilling} />);
+  if (path === "/pricing/free" || path === "/pricing/teacher-free") return withBar(<FreePlan signedIn={Boolean(teacherName)} />);
+  if (path === "/pricing/teacher-paid") return <Redirect to="/pricing/school-licence" />;
+  if (path === "/pricing/school-licence") return withBar(<SchoolLicencePlan signedIn={Boolean(teacherName)} quoteEmail={auth.config.quoteEmail} teacher={teacher} />);
   if (path === "/terms") return withBar(<Terms />);
   if (path === "/privacy") return withBar(<Privacy />);
   if (path === "/refunds") return withBar(<Refunds />);
@@ -262,7 +239,7 @@ export function App() {
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
   if (path === "/join") return withBar(<JoinPage auth={auth} />);
   if (path === "/signup") return withBar(<SignUpPage auth={auth} teacher={teacher} />);
-  if (path === "/reset-password") return withBar(<ResetPassword token={resetToken} onDone={() => navigate("/signin")} />);
+  if (path === "/host") return withBar(<HostPage settings={saved.settings} leaderboard={auth.config.leaderboard} />);
   if (path === "/play") {
     return withBar(
       <Home
@@ -271,10 +248,12 @@ export function App() {
         onStart={start}
         best={saved.best}
         onClear={() => {
-          if (window.confirm("Reset your best scores and the materials you've missed on this device?")) setSaved(clearProgress(saved));
+          if (window.confirm("Reset your best scores and the materials you've missed?")) setSaved(clearProgress(saved));
         }}
+        onSaveProgress={() => downloadProgress(saved)}
+        onOpenProgress={async (file) => setSaved(readProgressFile(await file.text(), saved))}
+        hasProgress={hasProgress(saved)}
         auth={auth}
-        sendsResults={Boolean(effectiveCallbackUrl(saved, auth) && (auth.startupToken || (auth.provider === "dino" && auth.user)))}
         membership={membership}
         joinCode={joinCode}
         onJoined={joined}
@@ -292,7 +271,7 @@ export function App() {
   if (path === "/teacher" || path.startsWith("/teacher/")) {
     if (!auth.ready || teacher.me === undefined) return withBar(<Loading />);
     if (teacher.me === null) return <Redirect to={path === "/teacher" ? "/signin" : `/signin?next=${encodeURIComponent(path)}`} />;
-    return withBar(<TeacherPages path={path} teacher={teacher} auth={auth} saved={saved} onSave={update} />);
+    return withBar(<TeacherPages path={path} teacher={teacher} auth={auth} saved={saved} />);
   }
   return withBar(<NotFound />);
 }
@@ -310,7 +289,7 @@ function StartOnMount({ onStart }: { onStart: () => void }) {
 }
 
 /** The teacher's pages, under /teacher, for a signed-in teacher. */
-function TeacherPages({ path, teacher, auth, saved, onSave }: { path: string; teacher: Teacher; auth: Auth; saved: Saved; onSave: (s: Saved) => void }) {
+function TeacherPages({ path, teacher, auth, saved }: { path: string; teacher: Teacher; auth: Auth; saved: Saved }) {
   const home = () => navigate("/teacher");
   const account = () => navigate("/teacher/account");
   const classPage = (id: string) => navigate(`/teacher/classes/${encodeURIComponent(id)}`);
@@ -323,12 +302,11 @@ function TeacherPages({ path, teacher, auth, saved, onSave }: { path: string; te
         flags={auth.config.flags}
         leaderboard={auth.config.leaderboard}
         onClass={classPage}
-        onClassGames={() => navigate("/teacher/quick-games")}
+        onClassGames={() => navigate("/host")}
         onFlags={() => navigate("/teacher/flags")}
         onAccount={account}
         onAdmin={() => navigate("/teacher/admin")}
         onSchool={() => navigate("/teacher/school")}
-        deviceSettings={<DeviceSettings value={saved.callbackUrl} fallback={auth.config.callbackUrl} onChange={(callbackUrl) => onSave({ ...saved, callbackUrl })} />}
       />
     );
   }
@@ -336,12 +314,9 @@ function TeacherPages({ path, teacher, auth, saved, onSave }: { path: string; te
   if (path === "/teacher/admin") return <Admin teacher={teacher} onBack={home} />;
   if (path === "/teacher/school") return <SchoolResults teacher={teacher} onBack={home} onClass={classPage} />;
   if (path === "/teacher/flags") return <Flags auth={auth} onBack={home} />;
-  if (path === "/teacher/quick-games") {
-    return <ClassGames token={teacher.token} settings={settings} onBoard={(code) => navigate(`/teacher/quick-games/${encodeURIComponent(code)}`)} onBack={home} />;
-  }
-  let m = matchPath("/teacher/quick-games/:code", path);
-  if (m) return <Board token={teacher.token} code={m.code!} onBack={() => navigate("/teacher/quick-games")} />;
-  m = matchPath("/teacher/classes/:id/games/:code", path);
+  // Quick games need no account: they moved to /host.
+  if (path === "/teacher/quick-games" || path.startsWith("/teacher/quick-games/")) return <Redirect to="/host" />;
+  let m = matchPath("/teacher/classes/:id/games/:code", path);
   if (m) {
     const id = m.id!;
     return <Board token={teacher.token} code={m.code!} onBack={() => classPage(id)} />;
@@ -396,9 +371,7 @@ function Game({
   const [missesBefore] = useState(saved.misses);
   const missesNow = live ? addMisses(missesBefore, state.misses) : state.misses;
   const [result, setResult] = useState<{ newBest: boolean } | null>(null);
-  const [sent, setSent] = useState<SendOutcome | "sending" | null>(null);
   const [classResult, setClassResult] = useState<ReportResult | "sending" | null>(null);
-  const startedAt = useRef(new Date());
   const [gameId] = useState(() => crypto.randomUUID());
   const [reporter] = useState(() => (membership ? createReporter(membership, gameId) : null));
   // A pupil in a class: every game is recorded for their teacher, with the settings it was played
@@ -458,7 +431,7 @@ function Game({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.misses]);
 
-  // Record the finished game once, and send it to the callback URL when there is one.
+  // Record the finished game once (for this visit; the player can save it to a file).
   useEffect(() => {
     if (state.phase !== "end" || result) return;
     const sum = summarise(state);
@@ -480,16 +453,6 @@ function Game({
       ],
     });
     setResult({ newBest });
-
-    const url = effectiveCallbackUrl(saved, auth);
-    if (!url || sum.served === 0) return;
-    setSent("sending");
-    void (async () => {
-      const token = await auth.callbackToken();
-      if (!token) return setSent(null);
-      const payload = buildPayload(state, CONTENT.meta.contentVersion, startedAt.current, new Date(), crypto.randomUUID());
-      setSent(await sendResult(url, token, payload));
-    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase]);
 
@@ -503,7 +466,7 @@ function Game({
         : "You stopped before the end, so this game doesn't count towards your homework. Play it to the end to count it."
       : null;
     return (
-      <Summary summary={sum} newBest={result?.newBest ?? false} sent={sent} classResult={classResult} homeworkNote={homeworkNote} onAgain={onAgain} onHome={onHome} />
+      <Summary summary={sum} newBest={result?.newBest ?? false} classResult={classResult} homeworkNote={homeworkNote} onAgain={onAgain} onHome={onHome} />
     );
   }
   return <Play state={state} dispatch={dispatch} best={saved.best[key] ?? 0} canFlag={auth.config.flags} />;

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Auth } from "../auth/useAuth";
 import { CONTENT } from "../content";
-import { listFlags, setChecked, type StoredFlag } from "../results/flags";
+import { FLAG_REASONS, listFlags, setChecked, type FlagReason, type StoredFlag } from "../results/flags";
 
 const jobOf = (id: string) => CONTENT.jobs.find((j) => j.id === id);
 const matName = (id: string) => CONTENT.materials.find((m) => m.id === id)?.name ?? id;
 const propName = (id: string) => CONTENT.properties.find((p) => p.id === id)?.name.toLowerCase() ?? id;
 const OUTCOME = { full: "full sale", partial: "smaller sale", lost: "no sale" } as const;
+/** How many of a group's flags gave each reason, most first. */
+function countReasons(flags: StoredFlag[]): [FlagReason, number][] {
+  const n = new Map<FlagReason, number>();
+  for (const f of flags) if (f.reason && f.reason in FLAG_REASONS) n.set(f.reason, (n.get(f.reason) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1]);
+}
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 interface Group {
@@ -40,7 +46,7 @@ export function Flags({ auth, onBack }: { auth: Auth; onBack: () => void }) {
     setError(null);
     try {
       const token = await auth.userToken();
-      if (!token) throw new Error(`Sign in with your ${auth.providerName} as a teacher to see flagged answers.`);
+      if (!token) throw new Error(`Sign in with your school account as a teacher to see flagged answers.`);
       setFlags(await listFlags(token));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load flagged answers.");
@@ -74,7 +80,7 @@ export function Flags({ auth, onBack }: { auth: Auth; onBack: () => void }) {
           Flagged answers
         </h2>
         <p className="hint">
-          Answers pupils think the game got wrong, from every device. The same answer to the same customer is grouped.
+          Answers players think the game got wrong, with the reason they picked. Nothing says who flagged them. The same answer to the same customer is grouped.
         </p>
         <div className="row">
           <button type="button" className="btn ghost" onClick={onBack}>
@@ -102,6 +108,7 @@ export function Flags({ auth, onBack }: { auth: Auth; onBack: () => void }) {
           {groups.map((g) => {
             const job = jobOf(g.jobId);
             const checked = g.flags.every((f) => f.checkedAt);
+            const reasons = countReasons(g.flags);
             const comments = g.flags.filter((f) => f.comment);
             return (
               <li key={g.key} className={checked ? "done" : ""}>
@@ -120,8 +127,17 @@ export function Flags({ auth, onBack }: { auth: Auth; onBack: () => void }) {
                 <p className="hint">
                   Flagged {g.flags.length} time{g.flags.length === 1 ? "" : "s"}, last on {when(g.flags[0]!.at)} (content {g.flags[0]!.contentVersion}).
                 </p>
+                {reasons.length > 0 && (
+                  <ul className="reasons">
+                    {reasons.map(([r, n]) => (
+                      <li key={r}>
+                        {FLAG_REASONS[r]}: {n}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {comments.length > 0 && (
-                  <ul className="comments">
+                  <ul className="comments" aria-label="Comments typed before December 2026">
                     {comments.map((f) => (
                       <li key={f.id}>“{f.comment}”</li>
                     ))}

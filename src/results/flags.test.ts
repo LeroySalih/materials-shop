@@ -2,16 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { groupFlags } from "../app/Flags";
 import { flushFlags, sendFlag, type StoredFlag } from "./flags";
 
-beforeEach(() => {
-  const m = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, v),
-    removeItem: (k: string) => void m.delete(k),
-  });
+beforeEach(async () => {
+  // Empty the in-memory queue left by an earlier test.
+  await flushFlags(vi.fn(async () => new Response(null, { status: 400 })));
 });
 
-const flag = { jobId: "bench", matId: "pine", propId: "durability", outcome: "lost" as const, contentVersion: "1.2.0", comment: "" };
+const flag = { jobId: "bench", matId: "pine", propId: "durability", outcome: "lost" as const, contentVersion: "1.2.0", reason: "wrong-material" as const };
 
 describe("flags", () => {
   it("queues a flag when offline and sends it later", async () => {
@@ -24,6 +20,14 @@ describe("flags", () => {
   it("drops a flag the server rejects", async () => {
     expect(await sendFlag(flag, vi.fn(async () => new Response(null, { status: 400 })))).toBe("rejected");
     expect(await flushFlags(vi.fn())).toBe(0);
+  });
+
+  it("never writes to the browser's storage", async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem, removeItem: vi.fn() });
+    await sendFlag(flag, vi.fn(async () => Promise.reject(new Error("offline"))));
+    expect(setItem).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it("groups the same answer to the same customer, most-flagged first", () => {

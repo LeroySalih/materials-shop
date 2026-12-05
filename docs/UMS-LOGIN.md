@@ -1,17 +1,17 @@
 # Sign-in with the school account (UMS)
 
-Material-Shop can sign people in with **UMS**, the school identity service
-(`https://ums.mr-salih.org`), instead of DINO and its own email accounts. Design:
-`LeroySalih/dino-ums`, `docs/design/02-auth-and-tokens.md` and `03-api.md`.
+Everyone who signs in to Material-Shop uses their school account in **UMS**, the school identity
+service (`https://ums.mr-salih.org`). Design: `LeroySalih/dino-ums`,
+`docs/design/02-auth-and-tokens.md` and `03-api.md`.
 
-It is behind a switch while it is tested:
+Since 5 Dec 2026 UMS is the only sign-in ([DATA-RULES.md](DATA-RULES.md)): the `AUTH_PROVIDER`
+switch, DINO sign-in, the app's own email-and-password teacher accounts, reset emails and the
+`/api/auth/signup` route are gone. Accounts exist only for schools UMS has verified. Sign-in shows
+a plain message for UMS's `no_school`, `app_holds_no_personal_data` and `invitation_required`
+refusals. Guests and pupils who don't sign in play as before, and nothing about them is kept.
 
-| `AUTH_PROVIDER` | Who signs in |
-| --- | --- |
-| `legacy` (default) | DINO sign-in, plus teachers' own email-and-password accounts with reset emails (as before; [DINO-LOGIN.md](DINO-LOGIN.md), [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)) |
-| `ums` | Everyone signs in with their school account through Keycloak. No email accounts or reset emails here |
-
-Guests and pupils who don't sign in play exactly as before in both modes.
+Parts of this page written before 5 Dec still mention the legacy mode or teacher sign-up; where
+they do, they describe what was removed.
 
 ## How it works
 
@@ -111,7 +111,6 @@ and kept in memory for an hour. As before, boards and classes store pupils as "S
 On the server's `.env` (see `.env.example`), then `./scripts/deploy.sh`:
 
 ```
-AUTH_PROVIDER=ums
 APP_ORIGIN=https://materials.mr-salih.org
 KEYCLOAK_CLIENT_SECRET=…           # from Keycloak, client material-shop, Credentials tab; never commit it
                                    # (MATERIAL_SHOP_OIDC_SECRET, its old name, still works)
@@ -134,7 +133,7 @@ In Keycloak (client `material-shop`), tighten:
 UMS must map the Keycloak client `material-shop` to the app code `material-shop`
 (`UMS_APPS` in the testbed) so `/v1/context` issues tokens with that audience.
 
-To go back, set `AUTH_PROVIDER=legacy` and deploy: nothing is deleted either way.
+UMS is the only sign-in: there is nothing to go back to. An old `AUTH_PROVIDER` line in `.env` is ignored.
 
 ### When sign-in fails
 

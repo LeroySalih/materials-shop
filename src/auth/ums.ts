@@ -86,11 +86,11 @@ export function startUmsSignIn({ pin = false, back }: { pin?: boolean; back?: st
 }
 
 /**
- * UMS's own pages, via this site's server: "Create teacher account" (/signup) and a pupil's
- * "Join your class" (/join, optionally with the teacher's code). UMS sends them back to this
- * site's sign-in, then to `back`.
+ * UMS's own page, via this site's server: a pupil's "Join your class" (/join, optionally with the
+ * teacher's code). UMS sends them back to this site's sign-in, then to `back`. There is no public
+ * teacher sign-up: teachers come from their school's invitation.
  */
-export function umsPageUrl(page: "signup" | "join", back: string, code?: string): string {
+export function umsPageUrl(page: "join", back: string, code?: string): string {
   const p = new URLSearchParams({ return: back });
   if (code) p.set("code", code);
   return `/api/auth/${page}?${p}`;

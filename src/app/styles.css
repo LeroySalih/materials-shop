@@ -69,6 +69,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, label.choice:fo
 .row.spread { justify-content: space-between; margin-top: 0; }
 .btn { border: 0; background: var(--brand); color: var(--brand-ink); padding: 10px 20px; border-radius: 999px; font-weight: 700; min-height: 44px; }
 .btn.ghost { background: transparent; color: var(--ink); border: 2px solid var(--line); }
+.btn.danger { background: transparent; color: var(--bad); border: 2px solid var(--bad); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 a { color: var(--brand); }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--brand); text-decoration: underline; font-size: inherit; }
@@ -395,3 +396,5 @@ mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed v
     display: none;
   }
 }
+.progressfile p { margin: 4px 0; }
+.progressfile .row { margin-top: 4px; }

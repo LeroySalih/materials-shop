@@ -1,6 +1,6 @@
-// The class leaderboard (docs/LEADERBOARD.md): talks to /api/sessions on this site's own API.
-// A pupil who joins with a code keeps their place in sessionStorage, so it ends when the tab closes,
-// like DINO sign-in.
+// Class games and quick class games (docs/LEADERBOARD.md): talks to /api/sessions on this site's
+// own API. A player keeps their place in sessionStorage, so it ends when the tab closes. In a quick
+// game nobody types a name: the game gives each player a random one ("red-wood-fox").
 import { CONTENT } from "../content";
 import { DIFFICULTY, type Settings } from "../engine/game";
 
@@ -22,6 +22,8 @@ export interface ClassSession {
   closesAt: string;
   /** In a teacher's list only. */
   players?: number;
+  /** A quick game: no account, deleted when it ends. */
+  quick?: boolean;
 }
 
 export interface BoardPlayer {
@@ -147,8 +149,22 @@ async function request<T>(path: string, init: RequestInit & { token?: string | n
 
 const at = (code: string) => `${SESSIONS_PATH}/${encodeURIComponent(code)}`;
 
-export const startSession = (token: string, settings: Settings, title: string, live = false, classId: string | null = null, f?: typeof fetch) =>
+/** A class game for one of the teacher's classes. */
+export const startSession = (token: string, settings: Settings, title: string, live: boolean, classId: string, f?: typeof fetch) =>
   request<ClassSession>(SESSIONS_PATH, { method: "POST", token, body: JSON.stringify({ settings, title, live, classId }) }, f);
+
+/** A quick game: anyone can host one, no account. The host token is the only key to it. */
+export async function startQuickGame(settings: Settings, live: boolean, f?: typeof fetch): Promise<{ session: ClassSession; hostToken: string }> {
+  const { hostToken, ...session } = await request<ClassSession & { hostToken: string }>(SESSIONS_PATH, { method: "POST", body: JSON.stringify({ settings, live }) }, f);
+  return { session, hostToken };
+}
+
+/** Ends a quick game and deletes everything in it now. */
+export const endQuickGame = (token: string, code: string, f?: typeof fetch) => request<unknown>(`${at(code)}/end`, { method: "POST", token }, f);
+
+/** Takes a player out of the game, with their games. */
+export const removePlayer = (token: string, code: string, playerId: string, f?: typeof fetch) =>
+  request<unknown>(`${at(code)}/players/${playerId}/remove`, { method: "POST", token }, f);
 
 /** Starts a live game for everyone in its lobby. */
 export const startLive = (token: string, code: string, f?: typeof fetch) => request<ClassSession>(`${at(code)}/start`, { method: "POST", token }, f);
@@ -170,18 +186,13 @@ export const setHidden = (token: string, code: string, playerId: string, hidden:
   request<unknown>(`${at(code)}/players/${playerId}/hidden`, { method: "POST", token, body: JSON.stringify({ hidden }) }, f);
 
 /**
- * Joins with a DINO token (the board shows the pupil's first name and initial), as a guest with a
- * name, or, for a class's live game, with the pupil's place in the class.
+ * Joins a quick game (the game names the player), or a class's game with the pupil's place in the class.
  */
-export async function joinSession(
-  code: string,
-  opts: { dinoToken?: string | null; name?: string; classPupil?: { id: string; token: string } },
-  f?: typeof fetch,
-): Promise<Membership> {
-  const body = opts.classPupil ? { classPupilId: opts.classPupil.id, classPupilToken: opts.classPupil.token } : opts.name ? { name: opts.name } : {};
+export async function joinSession(code: string, opts: { classPupil?: { id: string; token: string } } = {}, f?: typeof fetch): Promise<Membership> {
+  const body = opts.classPupil ? { classPupilId: opts.classPupil.id, classPupilToken: opts.classPupil.token } : {};
   const r = await request<{ playerId: string; playerToken: string; name: string; session: ClassSession; seed?: number | null; played?: boolean }>(
     `${at(normaliseCode(code))}/join`,
-    { method: "POST", token: opts.classPupil ? null : opts.dinoToken, body: JSON.stringify(body) },
+    { method: "POST", body: JSON.stringify(body) },
     f,
   );
   return {

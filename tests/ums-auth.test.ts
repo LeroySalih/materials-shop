@@ -495,7 +495,7 @@ beforeEach(async () => {
   accessTokens = new Map();
   endedSessions = new Set();
   db = openDb(":memory:");
-  server = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, authProvider: "ums", ums: CFG });
+  server = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: CFG });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });

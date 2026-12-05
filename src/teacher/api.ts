@@ -1,23 +1,24 @@
-// Teacher accounts, licences, classes and paying, against this site's own API (server/accounts.mjs,
-// server/classes.mjs, server/billing.mjs; docs/SUBSCRIPTIONS.md and docs/CLASSES.md).
-// A teacher with an email account keeps their sign-in in localStorage (their own device); a DINO
-// teacher uses their DINO token instead, and under UMS every teacher uses their UMS context token.
+// The teacher, their plan, classes and paying, against this site's own API (server/accounts.mjs,
+// server/classes.mjs, server/billing.mjs; docs/SUBSCRIPTIONS.md and docs/CLASSES.md). Every teacher
+// signs in with their school account (UMS) and every call carries their UMS context token, held in
+// memory only.
 import type { Settings } from "../engine/game";
 
-export type Plan = "free" | "teacher" | "school";
+/** A verified school's free plan, or the School Licence (the Teacher plan is retired). */
+export type Plan = "free" | "school";
 
 export interface Licence {
-  /** A licence (code, subscription or school) is live; false on the free plan. */
+  /** The School Licence is live; false on the free plan. */
   active: boolean;
   plan: Plan;
-  source: "free" | "code" | "teacher" | "school";
+  source: "free" | "school";
   /** When the licence ends; null on the free plan. */
   until: string | null;
   renews: boolean;
   /** A free trial. */
   trial: boolean;
-  /** Under UMS: the plan UMS gave, and where it comes from (the group's plan, the teacher's own, or their school's licence). */
-  ums: { planCode: string | null; planName: string | null; source: "group" | "personal" | "school_licence" | null } | null;
+  /** The plan UMS gave, and where it comes from (the group's plan, or their school's licence). */
+  ums: { planCode: string | null; planName: string | null; source: "group" | "school_licence" | null } | null;
   /** What the plan allows. `classes: null` is no limit. */
   limits: {
     /** Per teacher, or across the school when `perSchool`; null is no limit. */
@@ -41,24 +42,14 @@ export interface Licence {
   school: { name: string } | null;
 }
 
-export interface AdminSchool {
-  id: string;
-  name: string;
-  code: string;
-  until: string;
-  teachers: number;
-  createdAt: string;
-}
-
 export interface Me {
   id: string;
   name: string;
-  email: string | null;
-  via: "email" | "dino" | "ums";
+  via: "ums";
   admin: boolean;
   createdAt: string;
   licence: Licence;
-  school: { name: string; owner: boolean; code: string | null; members?: { id: string; name: string; email: string | null }[] } | null;
+  school: { name: string } | null;
 }
 
 export interface ClassInfo {
@@ -221,60 +212,17 @@ export type BillingStatus =
   | {
       enabled: true;
       licence: Licence;
-      /** The teacher's own plan (Teacher). */
-      teacher: { coveredBySchool: boolean; trialUsed: boolean; planCode: string | null; trial: boolean };
       /** Their school's (UMS group's) plan; null when UMS couldn't say. */
       school: { canManage: boolean; trialUsed: boolean; planCode: string | null; trial: boolean; trialDaysLeft: number | null; endsAt: string | null } | null;
     };
 
-export interface AdminCode {
-  id: string;
-  code: string;
-  /** Chosen by the admin and shared, e.g. "WELCOME10", rather than random. */
-  campaign: boolean;
-  /** What each redemption gives: `months` calendar months, or `days`. */
-  days: number | null;
-  months: number | null;
-  maxUses: number;
-  uses: number;
-  left: number;
-  redemptions: { who: string; at: string; endsAt: string }[];
-  usedBy: string;
-  note: string;
-  redeemBy: string | null;
-  createdAt: string;
-  revoked: boolean;
-}
-
 export interface AdminTeacher {
   id: string;
   name: string;
-  email: string | null;
-  dino: boolean;
   createdAt: string;
   lastSeenAt: string | null;
   school: string | null;
   licence: Licence;
-}
-
-const TOKEN = "materials-shop.teacher";
-
-export function loadTeacherToken(): string | null {
-  try {
-    const t = localStorage.getItem(TOKEN);
-    return t && t.startsWith("ms_") ? t : null;
-  } catch {
-    return null;
-  }
-}
-
-export function saveTeacherToken(t: string | null): void {
-  try {
-    if (t) localStorage.setItem(TOKEN, t);
-    else localStorage.removeItem(TOKEN);
-  } catch {
-    /* ignore */
-  }
 }
 
 export class ApiError extends Error {
@@ -311,16 +259,7 @@ export async function api<T>(path: string, opts: { method?: string; token?: stri
   return body as T;
 }
 
-export const signUp = (email: string, password: string, name: string) => api<{ token: string; me: Me }>("/api/teacher/signup", { body: { email, password, name } });
-export const signIn = (email: string, password: string) => api<{ token: string; me: Me }>("/api/teacher/signin", { body: { email, password } });
-export const signOutTeacher = (token: string) => api<unknown>("/api/teacher/signout", { method: "POST", token });
-export const forgotPassword = (email: string) => api<{ message: string }>("/api/teacher/forgot", { body: { email } });
-export const resetPassword = (token: string, password: string) => api<unknown>("/api/teacher/reset", { body: { token, password } });
 export const getMe = (token: string) => api<Me>("/api/teacher/me", { token });
-export const redeemCode = (token: string, code: string) => api<Me>("/api/teacher/redeem", { token, body: { code } });
-export const joinSchool = (token: string, code: string) => api<Me>("/api/teacher/school", { token, body: { code } });
-export const leaveSchool = (token: string) => api<Me>("/api/teacher/school", { token, body: { leave: true } });
-export const removeSchoolMember = (token: string, id: string) => api<Me>(`/api/teacher/school/members/${id}/remove`, { token, method: "POST" });
 
 export const listClasses = (token: string) =>
   api<{ classes: ClassInfo[]; licence: Licence; counted?: number; umsClasses?: UmsClass[] | null }>("/api/classes", { token });
@@ -354,24 +293,13 @@ export const getHomework = (token: string, classId: string, id: string) =>
 export const changeHomework = (token: string, classId: string, id: string, change: { title?: string; dueAt?: string }) =>
   api<Homework>(`/api/classes/${classId}/homework/${id}`, { token, body: change });
 export const deleteHomework = (token: string, classId: string, id: string) => api<unknown>(`/api/classes/${classId}/homework/${id}`, { token, method: "DELETE" });
-export const renamePupil = (token: string, classId: string, pupilId: string, name: string) => api<{ name: string }>(`/api/classes/${classId}/pupils/${pupilId}`, { token, body: { name } });
 export const removePupil = (token: string, classId: string, pupilId: string) => api<unknown>(`/api/classes/${classId}/pupils/${pupilId}`, { token, method: "DELETE" });
 
-/** Plans, trials and paying come from UMS (server/billing.mjs); `enabled` is false without UMS sign-in. */
+/** The plan, the School Licence's trial and paying come from UMS (server/billing.mjs). */
 export const billingStatus = (token: string) => api<BillingStatus>("/api/billing/status", { token });
-export const startTrial = (token: string, plan: "teacher" | "school") => api<BillingStatus>("/api/billing/trial", { token, body: { plan } });
-export const startCheckout = (token: string, plan: "teacher" | "school") => api<{ url: string }>("/api/billing/checkout", { token, body: { plan } });
+export const startTrial = (token: string) => api<BillingStatus>("/api/billing/trial", { token, body: { plan: "school" } });
+export const startCheckout = (token: string) => api<{ url: string }>("/api/billing/checkout", { token, body: { plan: "school" } });
 
-export const adminCodes = (token: string) => api<{ codes: AdminCode[] }>("/api/admin/codes", { token });
-export const makeCodes = (
-  token: string,
-  opts: { count: number; days?: number; months?: number; uses: number; note: string; redeemBy: string | null; code?: string },
-) =>
-  api<{ codes: string[] }>("/api/admin/codes", { token, body: opts });
-export const revokeCode = (token: string, id: string) => api<unknown>(`/api/admin/codes/${id}/revoke`, { token, method: "POST" });
-export const adminSchools = (token: string) => api<{ schools: AdminSchool[] }>("/api/admin/schools", { token });
-export const makeSchool = (token: string, name: string, until: string) => api<{ code: string }>("/api/admin/schools", { token, body: { name, until } });
-export const renewSchool = (token: string, id: string, until: string) => api<unknown>("/api/admin/schools", { token, body: { id, until } });
 export const adminTeachers = (token: string) => api<{ teachers: AdminTeacher[] }>("/api/admin/teachers", { token });
 
 const fmtDate = (iso: string) => {
@@ -391,18 +319,10 @@ export function describeLimits(l: Licence["limits"]): string {
   return `${classes}, up to ${l.pupilsPerClass} pupils in each${extras}`;
 }
 
-/** "Free plan: 1 class, …", "Licensed by your school until 03-12-2027", … */
+/** "Free plan: 1 class, …", "Covered by your school's licence: …" */
 export function describeLicence(l: Licence): string {
   const limits = describeLimits(l.limits);
-  if (l.plan === "free") {
-    return `Free plan: ${limits}.${l.endedAt ? ` Your licence ended on ${fmtDate(l.endedAt)}; your other classes and results are still here to see.` : ""}`;
-  }
-  const until = l.until ? fmtDate(l.until) : "";
-  if (l.ums) {
-    const name = l.plan === "school" ? `the School Licence${l.school ? ` for ${l.school.name}` : ""}` : "the Teacher plan";
-    return `${l.trial ? `Free trial of ${name}` : l.ums.source === "school_licence" ? "Covered by your school's licence" : `On ${name}`}: ${limits}.`;
-  }
-  if (l.source === "code") return `Teacher plan with a code until ${until}: ${limits}.`;
-  if (l.source === "school") return `Licensed by ${l.school?.name ?? "your school"} until ${until}${l.renews ? ", renewing each year" : ""}: ${limits}.`;
-  return `Teacher plan until ${until}${l.renews ? ", renewing each year" : ", not renewing"}: ${limits}.`;
+  if (l.plan === "free") return `Free plan (your school's teachers): ${limits}.`;
+  const name = `the School Licence${l.school ? ` for ${l.school.name}` : ""}`;
+  return `${l.trial ? `Free trial of ${name}` : l.ums?.source === "school_licence" ? "Covered by your school's licence" : `On ${name}`}: ${limits}.`;
 }

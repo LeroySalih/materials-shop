@@ -360,28 +360,13 @@ function ServerData({ data }: { data: AppData }) {
       )}
 
       <h3>Flagged answers</h3>
-      <p className="hint">When you flag an answer, we keep the customer, the material, the reason and your comment, but not your name or anything else that says it was you.</p>
+      <p className="hint">When you flag an answer, we keep the customer, the material and the reason you picked, but not your name or anything else that says it was you.</p>
     </>
   );
 }
 
-/** What this browser keeps for the game: read straight from its storage. */
+/** What this browser holds for the game: the settings (kept), and this visit's scores (gone when the page closes). */
 function DeviceData({ saved, membership, classroom }: { saved: Saved; membership: Membership | null; classroom: ClassMembership | null }) {
-  const count = (key: string) => {
-    try {
-      const v = JSON.parse(localStorage.getItem(key) ?? "[]");
-      return Array.isArray(v) ? v.length : 0;
-    } catch {
-      return 0;
-    }
-  };
-  const has = (key: string, store: "local" | "session" = "local") => {
-    try {
-      return (store === "local" ? localStorage : sessionStorage).getItem(key) !== null;
-    } catch {
-      return false;
-    }
-  };
   const bests = Object.entries(saved.best).map(([k, v]) => [k === "day" ? "A day in the shop" : `Against the clock, ${k.replace("timed-", "")} min`, `£${v}`]);
   const misses = Object.entries(saved.misses).filter(([, n]) => n > 0);
   const matName = (id: string) => CONTENT.materials.find((m) => m.id === id)?.name ?? id;
@@ -389,15 +374,11 @@ function DeviceData({ saved, membership, classroom }: { saved: Saved; membership
     <>
       <Facts
         rows={[
-          ["Game settings", settingsText(saved.settings)],
-          ["Best scores", bests.length ? bests.map(([k, v]) => `${k}: ${v}`).join("; ") : null],
-          ["Materials to practise", misses.length ? `${misses.length} (customers needing them come more often)` : null],
-          ["Class you're in", classroom ? `${classroom.name} (${classroom.teacher}), as ${classroom.pupilName}` : null],
-          ["Class game you're in", membership ? `${membership.title || membership.code}, as ${membership.name}` : null],
-          ["Results waiting to send", count("materials-shop.pending-results") || null],
-          ["Flags waiting to send", count("materials-shop.pending-flags") || null],
-          ["Results address set by a teacher", saved.callbackUrl || null],
-          ["Teacher email sign-in kept", has("materials-shop.teacher") ? "Yes" : null],
+          ["Game settings (kept in this browser)", settingsText(saved.settings)],
+          ["Best scores (this visit)", bests.length ? bests.map(([k, v]) => `${k}: ${v}`).join("; ") : null],
+          ["Materials to practise (this visit)", misses.length ? `${misses.length} (customers needing them come more often)` : null],
+          ["Class you're in (until you close this tab)", classroom ? `${classroom.name} (${classroom.teacher}), as ${classroom.pupilName}` : null],
+          ["Game you're in (until you close this tab)", membership ? `${membership.title || membership.code}, as ${membership.name}` : null],
         ]}
       />
       {misses.length > 0 && (
@@ -412,9 +393,9 @@ function DeviceData({ saved, membership, classroom }: { saved: Saved; membership
           </ul>
         </details>
       )}
-      <h3>Your last {saved.history.length || ""} games here</h3>
+      <h3>Your games this visit</h3>
       <Table
-        caption="Games played on this device"
+        caption="Games played this visit"
         head={["Played", "Mode", "Takings", "Customers", "Full", "Part", "Lost"]}
         rows={saved.history.map((g) => [
           when(g.at),
@@ -425,11 +406,11 @@ function DeviceData({ saved, membership, classroom }: { saved: Saved; membership
           g.partial,
           g.lost,
         ])}
-        empty="No games on this device yet."
+        empty="No games this visit yet."
       />
       <p className="hint">
-        Only the last 20 games are kept. To clear your scores and the materials to practise, use <i>Reset scores</i> on the <Link to="/play">Play page</Link>. Clearing your browser's
-        site data removes all of it.
+        Scores, games and the materials to practise go when you close this page. To keep them, use <i>Save my progress to a file</i> on the{" "}
+        <Link to="/play">Play page</Link>, and open the file next time. Only your game settings stay in this browser.
       </p>
     </>
   );
@@ -449,7 +430,6 @@ export function Profile({
   classroom: ClassMembership | null;
 }) {
   const id = useId();
-  const ums = auth.provider === "ums";
   const signedIn = Boolean(auth.user);
   const [profile, setProfile] = useState<UmsProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -464,11 +444,9 @@ export function Profile({
     let live = true;
     setProfileError(null);
     setDataError(null);
-    if (ums) {
-      getJson<UmsProfile>("/api/auth/profile")
-        .then((p) => live && setProfile(p))
-        .catch((e: unknown) => live && setProfileError(e instanceof Error ? e.message : "Couldn't load your school account."));
-    }
+    getJson<UmsProfile>("/api/auth/profile")
+      .then((p) => live && setProfile(p))
+      .catch((e: unknown) => live && setProfileError(e instanceof Error ? e.message : "Couldn't load your school account."));
     (async () => {
       try {
         const token = await userToken();
@@ -483,7 +461,7 @@ export function Profile({
     };
     // userToken changes with the user; sub and groupId say when to load again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sub, groupId, ums]);
+  }, [sub, groupId]);
 
   return (
     <main className="wrap">
@@ -492,48 +470,25 @@ export function Profile({
         <p>
           This page shows everything The Materials Shop keeps about you, and where it is kept. Only you can see this page. See also our <Link to="/privacy">privacy notice</Link>.
         </p>
+        <p>
+          The site works in one of two ways. <b>Signed in with your school account</b>, your classes and games are kept on this site's server for your
+          school, under your school's agreement. <b>Playing without signing in</b> (on your own, or in a quick class game with a made-up name), nothing
+          about you is kept: not on our server, and not in your browser apart from your game settings.
+        </p>
+        {auth.ready && <p className="hint">{signedIn || teacher.me ? "You're signed in with your school account." : "You're not signed in, so nothing about you is kept."}</p>}
         {!auth.ready && <p role="status">Loading…</p>}
         {auth.ready && !signedIn && !teacher.me && (
-          <p className="notice">
-            You're not signed in, so only what this device keeps is shown below.{" "}
-            {auth.provider && (
-              <button type="button" className="linkbtn" onClick={auth.signIn}>
-                Sign in
-              </button>
-            )}
+          <p>
+            <button type="button" className="linkbtn" onClick={auth.signIn}>
+              Sign in with your school account
+            </button>
           </p>
         )}
       </section>
 
-      {signedIn && ums && (
+      {signedIn && (
         <Place title="Your school account" where="Kept by your school's sign-in service, in Saudi Arabia. This site asks for it when you open this page and does not keep a copy. Your school can change it.">
           <SchoolAccount profile={profile} error={profileError} />
-        </Place>
-      )}
-      {signedIn && !ums && auth.user && (
-        <Place title="Your DINO account" where="Kept by DINO. This site only sees your name, your id and your roles when you sign in.">
-          <Facts
-            rows={[
-              ["Name", auth.user.name],
-              ["Your id", <code key="id">{auth.user.sub}</code>],
-              ["Roles", auth.user.roles.map(roleName).join(", ")],
-            ]}
-          />
-        </Place>
-      )}
-      {!signedIn && teacher.me && (
-        <Place title="Your teacher account" where="Kept on this site's server.">
-          <Facts
-            rows={[
-              ["Name", teacher.me.name],
-              ["Email", teacher.me.email],
-              ["Started", day(teacher.me.createdAt)],
-              ["School", teacher.me.school?.name ?? null],
-            ]}
-          />
-          <p className="hint">
-            Your classes, their pupils and their games are on your <Link to="/teacher">teacher page</Link>.
-          </p>
         </Place>
       )}
 
@@ -543,7 +498,7 @@ export function Profile({
         </Place>
       )}
 
-      <Place title="On this device" where="Kept in this browser only, so the game can remember your settings and scores. It never leaves the device except where it says so above.">
+      <Place title="In this browser" where="Your game settings are kept in this browser. Everything else here lasts only until you close the page or tab, and never leaves the device except where it says so above.">
         <DeviceData saved={saved} membership={membership} classroom={classroom} />
       </Place>
     </main>
