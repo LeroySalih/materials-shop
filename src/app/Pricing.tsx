@@ -83,7 +83,7 @@ export function Pricing({ quoteEmail, signedIn, teacher = null }: { quoteEmail: 
             <li>No pupil history</li>
           </ul>
           <Link to={PLAN_PAGES.free} className="plan-more">
-            Full details<span className="visually-hidden"> of the free plan</span>
+            Full details<span className="visually-hidden"> of School: free plan</span>
           </Link>
           <Link to={signedIn ? "/teacher" : "/signup"} className="btn ghost">
             {signedIn ? "Your teacher page" : "Ask your school to join"}

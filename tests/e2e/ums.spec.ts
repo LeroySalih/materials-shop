@@ -1,4 +1,4 @@
-// Sign-in with the school account (AUTH_PROVIDER=ums), against a fake /api/auth.
+// Sign-in with the school account (UMS, the only sign-in), against a fake /api/auth.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
@@ -22,7 +22,7 @@ const signedIn = (grp: string) => ({
 });
 
 async function ums(page: Page, session: unknown) {
-  await page.route("**/config.json", (r) => json(r, { authProvider: "ums", dinoOrigin: "", callbackUrl: "", flags: true, leaderboard: true }));
+  await page.route("**/config.json", (r) => json(r, { flags: true, leaderboard: true }));
   await page.route("**/api/auth/session", (r) => json(r, session));
 }
 
@@ -44,12 +44,12 @@ test("someone in several groups picks one, then can switch", async ({ page }) =>
   await noA11y(page);
 });
 
-test("the top bar's Sign In goes straight to the server's sign-in", async ({ page }) => {
+test("the top bar's Sign in goes straight to the server's sign-in", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/login**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Keycloak</title><h1>Sign in to your school account</h1>" }));
   await page.goto("/pricing");
-  await page.getByRole("button", { name: "Sign In / Up" }).click();
-  await page.getByRole("navigation", { name: "Site" }).getByRole("button", { name: "Sign In", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in or join" }).click();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in to your school account" })).toBeVisible();
   const url = new URL(page.url());
   expect(url.pathname).toBe("/api/auth/login");
@@ -96,7 +96,7 @@ test("the top bar has Your profile and Sign out when signed in; Sign out ends th
   await page.goto("/pricing");
   const bar = page.getByRole("navigation", { name: "Site" });
   await expect(bar.getByRole("link", { name: "Your profile" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Sign In / Up" })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "Sign in or join" })).toHaveCount(0);
   await noA11y(page);
   await bar.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
@@ -120,7 +120,7 @@ test("any page: a sign-in waiting for a group shows the picker and Sign out; an 
   await page.goto("/pricing");
   await expect(page.getByRole("alert")).toContainText("Your sign-in has ended. Sign in again.");
   await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Sign In / Up" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Sign in or join" })).toBeVisible();
 });
 
 const PROFILE = {
@@ -161,7 +161,7 @@ const DATA = {
   classGames: [{ code: "K7QM2X", title: "Friday quiz", createdAt: "2026-12-02T08:00:00Z", live: true, nameShown: "Sam T.", joinedAt: "2026-12-02T08:01:00Z", removedByTeacher: false, plays: [] }],
 };
 
-test("Your profile shows the school account, the server's data and this device's", async ({ page }) => {
+test("Your profile shows the two modes, the school account, the server's data and this browser's", async ({ page }) => {
   await ums(page, { ...signedIn("g-school"), user: { ...signedIn("g-school").user, sub: "sam-w", name: "Sam Taylor", caps: [{ r: "pupil", school: "s1", classes: ["7A"] }] } });
   await page.route("**/api/auth/profile", (r) => json(r, PROFILE));
   let auth = "";
@@ -178,7 +178,8 @@ test("Your profile shows the school account, the server's data and this device's
   await expect(page.getByRole("heading", { name: "On this site's server" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Homework: Woods" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Friday quiz" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "On this device" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "In this browser" })).toBeVisible();
+  await expect(page.getByText("You're signed in with your school account.")).toBeVisible();
   expect(auth).toBe("Bearer ctx-token");
   await noA11y(page);
 });
@@ -198,96 +199,96 @@ test("Your profile never blanks the page on data it doesn't expect", async ({ pa
   await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
 });
 
-test("Your profile signed out shows only this device", async ({ page }) => {
+test("Your profile signed out says nothing is kept and shows only this browser", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.goto("/profile");
-  await expect(page.getByText(/You're not signed in/)).toBeVisible();
+  await expect(page.getByText("You're not signed in, so nothing about you is kept.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your school account" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "On this device" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "In this browser" })).toBeVisible();
   await noA11y(page);
 });
 
-// Plans, trials and paying come from UMS (server/billing.mjs), through the app's /api/billing.
+// The School Licence, its trial and paying come from UMS (server/billing.mjs), through the app's /api/billing.
 const FREE_LIMITS = { classes: 1, perSchool: false, pupilsPerClass: 30, liveGames: true, history: false, schoolResults: false, analysis: false, homework: false, schoolCode: false };
-const TEACHER_LIMITS = { ...FREE_LIMITS, classes: 5, history: true, homework: true };
-const licence = (plan: "free" | "teacher", trial = false) => ({
+const SCHOOL_LIMITS = { ...FREE_LIMITS, classes: 20, perSchool: true, history: true, homework: true, schoolResults: true, analysis: true };
+const licence = (plan: "free" | "school", trial = false) => ({
   active: plan !== "free",
   plan,
   source: plan,
   until: null,
   renews: false,
   trial,
-  limits: plan === "free" ? FREE_LIMITS : TEACHER_LIMITS,
+  limits: plan === "free" ? FREE_LIMITS : SCHOOL_LIMITS,
   endedAt: null,
   school: null,
-  ums: { planCode: plan === "free" ? "free" : "materials-shop-teacher-paid", planName: null, source: plan === "free" ? "group" : "personal" },
+  ums: { planCode: plan === "free" ? "free" : "materials-shop-school", planName: null, source: plan === "free" ? "group" : "school_licence" },
 });
-const me = (l: unknown) => ({ id: "t1", name: "Noor Haddad", email: null, via: "ums", admin: false, createdAt: "2026-12-01T00:00:00Z", licence: l, school: null });
+const me = (l: unknown) => ({ id: "t1", name: "Noor Haddad", via: "ums", admin: false, createdAt: "2026-12-01T00:00:00Z", licence: l, school: { name: "Westfield School" } });
 const billing = (l: ReturnType<typeof licence>, school: Record<string, unknown>) => ({
   enabled: true,
   licence: l,
-  teacher: { coveredBySchool: false, trialUsed: false, planCode: l.plan === "teacher" ? "materials-shop-teacher-paid" : null, trial: l.trial },
   school: { canManage: false, trialUsed: false, planCode: "free", trial: false, trialDaysLeft: null, endsAt: null, ...school },
 });
 
-test("the pricing page starts a teacher's free trial in UMS, then offers to buy; a teacher who isn't the school's admin is told to ask", async ({ page }) => {
+test("a school's admin starts the School Licence trial in UMS, then can buy it", async ({ page }) => {
   await ums(page, signedIn("g-school"));
   let l = licence("free");
+  let school: Record<string, unknown> = { canManage: true };
   await page.route("**/api/teacher/me", (r) => json(r, me(l)));
-  await page.route("**/api/billing/status", (r) => json(r, billing(l, {})));
+  await page.route("**/api/billing/status", (r) => json(r, billing(l, school)));
   let trialBody: unknown = null;
   await page.route("**/api/billing/trial", (r) => {
     trialBody = JSON.parse(r.request().postData() ?? "{}");
-    l = licence("teacher", true);
-    return json(r, billing(l, {}));
+    l = licence("school", true);
+    school = { canManage: true, planCode: "materials-shop-school", trial: true, trialDaysLeft: 7 };
+    return json(r, billing(l, school));
   });
-  await page.route("**/api/billing/checkout", (r) => json(r, { url: "https://ums.example/billing/checkout?_ptxn=txn_1" }));
+  let checkoutBody: unknown = null;
+  await page.route("**/api/billing/checkout", (r) => {
+    checkoutBody = JSON.parse(r.request().postData() ?? "{}");
+    return json(r, { url: "https://ums.example/billing/checkout?_ptxn=txn_1" });
+  });
   await page.route("https://ums.example/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Checkout</title><h1>Checkout</h1>" }));
 
   await page.goto("/pricing");
-  await expect(page.getByText(/Prices exclude tax, which is added at checkout\. Payments are handled by Paddle, our merchant of record\. 7-day free trial, no card needed\. 14-day full refund\./).first()).toBeVisible();
-  await expect(page.getByText(/Ask your school admin/)).toBeVisible();
+  await expect(page.getByText(/Prices exclude tax, which is added at checkout\./).first()).toBeVisible();
   const card = (name: string) => page.locator(".plans > li").filter({ has: page.getByRole("heading", { name, exact: true }) });
-  await expect(card("Teacher Free").getByText("Your plan", { exact: true })).toBeVisible();
-  await expect(page.locator(".current-plan")).toHaveCount(1);
+  await expect(card("School: free plan").getByText("Your school's plan", { exact: true })).toBeVisible();
+  await expect(page.getByText("Teacher Paid")).toHaveCount(0);
   await noA11y(page);
-  await page.getByRole("button", { name: "Start the free trial of Teacher Paid" }).click();
-  await expect(page.getByText("Your free trial is on.")).toBeVisible();
-  await expect(card("Teacher Paid").getByText("Your plan: free trial")).toBeVisible();
-  await expect(page.locator(".current-plan")).toHaveCount(1);
-  expect(trialBody).toEqual({ plan: "teacher" });
-  await expect(page.getByRole("button", { name: "Start the free trial of Teacher Paid" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Start the free trial of the School Licence" }).click();
+  await expect(page.getByText(/Your school's free trial is on\./)).toBeVisible();
+  await expect(card("School Licence").getByText("Your school's plan: free trial")).toBeVisible();
+  expect(trialBody).toEqual({ plan: "school" });
   await noA11y(page);
-  await page.getByRole("button", { name: "Buy now Teacher Paid" }).click();
+  await page.getByRole("button", { name: "Buy now the School Licence" }).click();
   await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
+  expect(checkoutBody).toEqual({ plan: "school" });
 });
 
-test("a school's admin sees the School Licence trial; a teacher covered by the school's licence is told so", async ({ page }) => {
+test("a teacher who isn't the school's admin is told to ask them", async ({ page }) => {
   await ums(page, signedIn("g-school"));
   const l = licence("free");
   await page.route("**/api/teacher/me", (r) => json(r, me(l)));
-  let status = billing(l, { canManage: true });
-  await page.route("**/api/billing/status", (r) => json(r, status));
+  await page.route("**/api/billing/status", (r) => json(r, billing(l, { canManage: false })));
   await page.goto("/pricing/school-licence");
-  await expect(page.getByRole("button", { name: "Start the free trial of the School Licence" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Buy for your school the School Licence" })).toBeVisible();
+  await expect(page.getByText(/Ask your school admin/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start the free trial of the School Licence" })).toHaveCount(0);
   await noA11y(page);
-
-  status = { ...billing(l, { canManage: false }), teacher: { coveredBySchool: true, trialUsed: false, planCode: null, trial: false } };
   await page.goto("/pricing/teacher-paid");
-  await expect(page.getByText("Covered by your school")).toBeVisible();
+  await expect(page).toHaveURL(/\/pricing\/school-licence$/);
 });
 
 // UMS owns sign-up, joining and class rosters (docs/CLASSES.md, "With school accounts").
 const page404 = (title: string) => ({ status: 200, contentType: "text/html", body: `<title>${title}</title><h1>${title}</h1>` });
 
-test("a guest's start screen offers Join your class and the pupil card; the menu's pupil account goes to UMS's join page", async ({ page }) => {
+test("a guest's start screen offers Join your class and the pupil card; the menu's Join your class goes to UMS's join page", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/join**", (r) => r.fulfill(page404("Join a class")));
   await page.route("**/api/auth/login**", (r) => r.fulfill(page404("Pupil card")));
   await page.goto("/play");
   await expect(page.getByRole("group", { name: "Join your class" })).toBeVisible();
-  await expect(page.getByText("Playing a class game?")).toBeVisible();
+  await expect(page.getByText("Playing a game in class?")).toBeVisible();
   await noA11y(page);
   await page.getByRole("button", { name: "Sign in with a pupil card" }).click();
   await expect(page.getByRole("heading", { name: "Pupil card" })).toBeVisible();
@@ -307,8 +308,8 @@ test("a guest's start screen offers Join your class and the pupil card; the menu
   expect(to.searchParams.get("return")).toBe("/play");
 
   await page.goto("/pricing");
-  await page.getByRole("button", { name: "Sign In / Up" }).click();
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Create Pupil Account" }).click();
+  await page.getByRole("button", { name: "Sign in or join" }).click();
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Join your class" }).click();
   await expect(page).toHaveURL(/\/join$/);
   await page.goto("/signin");
   await page.getByRole("link", { name: "Join your class" }).click();
@@ -317,17 +318,16 @@ test("a guest's start screen offers Join your class and the pupil card; the menu
   await expect(page.getByLabel("Join code")).toHaveValue("XY7Q2P");
 });
 
-test("Create a teacher account goes to UMS's sign-up page, and back to the page asked for", async ({ page }) => {
+test("there is no teacher sign-up: /signup says to ask the school to join, and offers a quick game", async ({ page }) => {
   await ums(page, { state: "signed_out" });
-  await page.route("**/api/auth/signup**", (r) => r.fulfill(page404("Create your account")));
-  await page.goto("/signup?next=%2Fpricing%2Fteacher-paid");
-  await expect(page.getByRole("heading", { name: "Create a teacher account", level: 1 })).toBeVisible();
+  await page.goto("/signup");
+  await expect(page.getByRole("heading", { name: "Ask your school to join", level: 1 })).toBeVisible();
+  await expect(page.getByText(/Teacher accounts come from your school/)).toBeVisible();
+  await expect(page.getByLabel("Password")).toHaveCount(0);
   await noA11y(page);
-  await page.getByRole("button", { name: "Create a teacher account" }).click();
-  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
-  const url = new URL(page.url());
-  expect(url.pathname).toBe("/api/auth/signup");
-  expect(url.searchParams.get("return")).toBe("/pricing/teacher-paid");
+  await page.getByRole("main").getByRole("link", { name: "Host a quick class game" }).first().click();
+  await expect(page).toHaveURL(/\/host$/);
+  await expect(page.getByRole("heading", { name: "Host a quick class game", level: 1 })).toBeVisible();
 });
 
 test("a signed-in pupil UMS has let in finds their class without a code", async ({ page }) => {
@@ -348,14 +348,14 @@ test("a signed-in pupil UMS has let in finds their class without a code", async 
 
 test("a teacher's class in UMS: join code, link and QR code, letting pupils in, and PIN cards", async ({ page }) => {
   await ums(page, signedIn("g-school"));
-  await page.route("**/api/teacher/me", (r) => json(r, me(licence("teacher"))));
+  await page.route("**/api/teacher/me", (r) => json(r, me(licence("school"))));
   const id = "22222222-2222-4222-8222-222222222222";
   let waiting = [{ personId: "sam-w", name: "Sam Taylor", askedAt: "2026-12-04T08:00:00Z" }];
   const pupils: unknown[] = [];
   const classPage = () => ({
     class: { id, name: "7A Materials", code: "K7QM2X", settings: null, joining: true, tracking: true, createdAt: "2026-12-04T00:00:00Z", pupils: pupils.length, mine: true, ums: true },
     pupils,
-    licence: licence("teacher"),
+    licence: licence("school"),
     ums: { joinCode: "JN5ABC", joinUrl: "https://ums.example/join/JN5ABC?app=material-shop&return_to=https%3A%2F%2Fshop.test%2Fapi%2Fauth%2Flogin%3Freturn%3D%252Fplay", waiting },
   });
   await page.route(`**/api/classes/${id}`, (r) => json(r, classPage()));

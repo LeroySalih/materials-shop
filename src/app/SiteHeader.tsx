@@ -42,7 +42,7 @@ function AccountMenu({ path, onSignIn }: { path: string; onSignIn?: () => void }
   return (
     <div className="accountmenu" ref={box}>
       <button ref={button} type="button" className="cta" aria-expanded={open} aria-controls={`${id}-menu`} onClick={() => setOpen((o) => !o)}>
-        Sign in <span aria-hidden="true">▾</span>
+        Sign in or join <span aria-hidden="true">▾</span>
       </button>
       <ul id={`${id}-menu`} hidden={!open}>
         {ACCOUNT_LINKS.map((l) => (
