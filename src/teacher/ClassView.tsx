@@ -218,7 +218,9 @@ export function ClassView({
         )}
         {licence && cls && mine && !cls.tracking && (
           <p className="notice" role="status">
-            {licence.active ? (
+            {licence.active && !cls.ums ? (
+              "This class is from before school accounts, so your school's licence can't cover it. Move it to school accounts below. Its pupils and results are kept."
+            ) : licence.active ? (
               <>
                 This class isn't one of the classes your school's licence covers. Its pupils and results are kept. Your school admin chooses the covered classes
                 on the {schoolPage ? <a href={schoolPage}>UMS school page</a> : "UMS school page"}.
@@ -247,11 +249,11 @@ export function ClassView({
                     Pupils type it under <b>Join your class</b> on the start screen, or open <span className="code">{link}</span>.
                     {cls.joining ? "" : " New pupils can't join at the moment."}
                   </p>
-                  {umsTeacher && mine && active && (
+                  {umsTeacher && mine && licence?.active && (
                     <div className="licence ok" role="status">
                       <p>
-                        This class is from before school accounts. Move it to school accounts and pupils join it with an account of their own (you let each one in),
-                        so their games are kept wherever they sign in. Its pupils and games so far stay here.
+                        This class is from before school accounts, so your school's licence can't cover it. Move it to school accounts: it is linked to your class
+                        of the same name there (or one is made), and pupils join it with their school account. Its pupils and games so far stay here.
                       </p>
                       <button
                         type="button"

@@ -1010,6 +1010,20 @@ describe("the classes a school's licence covers, as the school chose them in UMS
     expect(licensedCalls).toBe(calls + 1); // it did ask
   });
 
+  it("an older class moves to school accounts by linking to the teacher's UMS class of the same name, and is then covered when chosen", async () => {
+    const token = await setUp();
+    const t = db.prepare("SELECT id FROM teachers WHERE dino_sub = 'leroy'").get() as { id: string };
+    db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('00000000-0000-4000-8000-00000000000d', ?, '7A Design', 'DDDDDD', '2025-06-01')").run(t.id);
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["c-7a"] }] };
+    expect((await tracking(token))["7A Design"]).toBe(false); // no UMS class yet: never covered
+    const before = umsClasses.size;
+    const r = await post("/api/classes/00000000-0000-4000-8000-00000000000d/ums", token, {});
+    expect(r.status).toBe(200);
+    expect(umsClasses.size).toBe(before); // linked, not made again
+    expect((db.prepare("SELECT ums_class_id FROM classes WHERE id = '00000000-0000-4000-8000-00000000000d'").get() as { ums_class_id: string }).ums_class_id).toBe("c-7a");
+    expect((await tracking(token))["7A Design"]).toBe(true);
+  });
+
   it("the class page links a school admin to UMS's school page, and no one else", async () => {
     const token = await setUp();
     const page = async (t: string) => (await (await api("/api/classes/00000000-0000-4000-8000-00000000000a", t)).json()).umsSchoolPage;

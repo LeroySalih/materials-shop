@@ -437,12 +437,18 @@ export function createClasses(db, h, accounts, umsCfg) {
       if (hw !== null) return hw;
       if (req.method !== "GET" && !mine) return send(res, 403, { error: "This is another teacher's class: you can see its results but not change it." });
       if (rest === "/ums" && req.method === "POST") {
-        // An older class (from before school accounts): made in UMS too, so pupils join it there.
+        // An older class (from before school accounts) joins UMS, so pupils join it there and the
+        // school's licence can cover it. It is linked to the teacher's UMS class of the same name
+        // when there is one (a class made in DINO or by the school, e.g. 26-11-DT), else a UMS class
+        // is made. An older class is never covered by the licence, so this can't wait for it to be.
         // Pupils who joined with a school (or DINO) account stay, with their games; guests who
         // typed a name are removed with their games (docs/DATA-RULES.md).
         if (c.ums_class_id) return send(res, 409, { error: "This class already uses school accounts." });
-        accounts.requireActiveClass(t, c.id, "change things");
-        const made = await ums.createClass(await umsToken(req), c.name);
+        if (!licence.active) return send(res, 402, { error: "Classes need your school's School Licence. Ask your school's admin about the licence or its free trial." });
+        const token = await umsToken(req);
+        const key = (x) => String(x ?? "").trim().toLowerCase();
+        const same = (await ums.myClasses(token)).find((x) => x.role === "teacher" && (key(x.name) === key(c.name) || key(x.code) === key(c.name)) && !q.byUms.get(x.id));
+        const made = same ?? (await ums.createClass(token, c.name));
         q.linkUms.run(made.id, c.id);
         q.removeGuests.run(c.id);
         return send(res, 200, { ...teacherView({ ...q.byId.get(c.id), pupils: q.pupilCount.get(c.id).n }, true), renew: true });
