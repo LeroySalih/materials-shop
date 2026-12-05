@@ -14,9 +14,9 @@ export function LicenceBanner({ licence, onAccount }: { licence: Licence; onAcco
   return (
     <div className={`licence ${soon ? "soon" : "ok"}`} role="status">
       <p>{describeLicence(licence)}</p>
-      {onAccount && (licence.plan === "none" || soon) && (
+      {onAccount && (!licence.active || soon) && (
         <button type="button" className="btn" onClick={onAccount}>
-          {licence.plan === "none" ? "About the School Licence and its free trial" : "Renew the School Licence"}
+          {!licence.active ? "About the School Licence and its free trial" : "Renew the School Licence"}
         </button>
       )}
     </div>

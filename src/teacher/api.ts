@@ -322,7 +322,7 @@ export function describeLimits(l: Licence["limits"]): string {
 /** "No School Licence: …", "Covered by your school's licence: …" */
 export function describeLicence(l: Licence): string {
   const limits = describeLimits(l.limits);
-  if (l.plan === "none") return "Your school has no School Licence, so you can't make classes yet. Ask your school's admin to start the licence or its 7-day free trial.";
+  if (!l.active || l.plan !== "school") return "Your school has no School Licence, so you can't make classes yet. Ask your school's admin to start the licence or its 7-day free trial.";
   const name = `the School Licence${l.school ? ` for ${l.school.name}` : ""}`;
   return `${l.trial ? `Free trial of ${name}` : l.ums?.source === "school_licence" ? "Covered by your school's licence" : `On ${name}`}: ${limits}.`;
 }

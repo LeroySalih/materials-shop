@@ -195,7 +195,7 @@ export function HomeworkSection({
               </fieldset>
             </form>
           )}
-          {mine && !active && <p className="hint">This class is paused, so it can't be set homework. Upgrade in Your account to use it again.</p>}
+          {mine && !active && <p className="hint">This class is paused, so it can't be set homework. It works again once your school has the School Licence.</p>}
           {setOk && <p role="status">{setOk}</p>}
           {error && (
             <p className="notice" role="alert">

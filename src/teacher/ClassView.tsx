@@ -29,7 +29,6 @@ import {
 import { UmsClassPanel } from "./UmsClass";
 import { HomeworkSection } from "./Homework";
 import { MaterialResults } from "./MaterialResults";
-import { LicenceBanner } from "./TeacherHome";
 import type { Teacher } from "./useTeacher";
 
 const pct = (full: number, served: number) => (served ? `${Math.round((100 * full) / served)}%` : "–");
@@ -218,13 +217,12 @@ export function ClassView({
           </p>
         )}
         {licence && cls && mine && !cls.tracking && (
-          <>
-            <p className="notice" role="status">
-              This class is paused: your plan covers {licence.limits.classes === 1 ? "1 class" : `${licence.limits.classes} classes`}, and this isn't one of them. Its
-              pupils and results are still here, but new pupils can't join and games aren't recorded.
-            </p>
-            <LicenceBanner licence={licence} onAccount={onAccount} />
-          </>
+          <p className="notice" role="status">
+            {licence.active
+              ? `This class is paused: your school licence covers ${licence.limits.classes} classes across the school, and this isn't one of them.`
+              : "This class is paused: your school has no Materials Shop School Licence. Ask your school's admin to start the licence or its free trial."}{" "}
+            Its pupils and results are still here, but new pupils can't join and games aren't recorded.
+          </p>
         )}
         {error && (
           <p className="notice" role="alert">
@@ -663,7 +661,7 @@ function LiveGames({
           </fieldset>
         </form>
       ) : (
-        <p className="hint">This class is paused, so it can't have live games. Upgrade in Your account to use it again.</p>
+        <p className="hint">This class is paused, so it can't have live games. It works again once your school has the School Licence.</p>
       )}
       {error && (
         <p className="notice" role="alert">
