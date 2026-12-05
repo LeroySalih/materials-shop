@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CONTENT, jobCategory } from "../content";
-import { DAY_LENGTH, summarise, type Settings } from "../engine/game";
+import { DAY_LENGTH, summarise, type GameState, type Settings } from "../engine/game";
 import type { Misses } from "../engine";
 import { useAuth, type Auth } from "../auth/useAuth";
 import { classPlayUrl, loadClassMembership, saveClassMembership, type ClassMembership, type PupilHomework } from "../results/classroom";
-import { createProgressReporter, createReporter, loadMembership, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
+import { createProgressReporter, createReporter, loadLivePlay, loadMembership, saveLivePlay, saveMembership, type Membership, type ReportResult } from "../results/leaderboard";
 import { Account } from "../teacher/Account";
 import { ClassView } from "../teacher/ClassView";
 import { SchoolResults } from "../teacher/SchoolResults";
@@ -122,7 +122,7 @@ export function App() {
     },
   };
   const [saved, setSaved] = useState<Saved>(load);
-  const [game, setGame] = useState<{ key: number; seed: number } | null>(null);
+  const [game, setGame] = useState<{ key: number; seed: number; resume?: { gameId: string; state: GameState } } | null>(null);
   const [membership, setMembership] = useState<Membership | null>(loadMembership);
   const [classroom, setClassroom] = useState<ClassMembership | null>(loadClassMembership);
   // The homework being played: its settings, and every game is recorded against it, until the pupil goes back to the start.
@@ -200,8 +200,17 @@ export function App() {
   );
 
   if (path === "/game") {
+    // Opened directly (a reload, a bookmark): a live game in progress picks up where the player was;
+    // one that isn't can't be restarted. A practice game starts afresh.
     if (!game) {
-      // Opened directly (a reload, a bookmark): a live game can't be restarted, a practice game can.
+      const resume = membership?.live ? loadLivePlay<GameState>(membership) : null;
+      if (resume) {
+        const go = () => {
+          games.current += 1;
+          setGame({ key: games.current, seed: resume.state.seed, resume: { gameId: resume.gameId, state: resume.state } });
+        };
+        return <StartOnMount onStart={go} />;
+      }
       if (membership?.live) return <Redirect to={`/play${kept()}`} />;
       return <StartOnMount onStart={start} />;
     }
@@ -209,6 +218,7 @@ export function App() {
       <Game
         key={game.key}
         seed={game.seed}
+        resume={game.resume ?? null}
         settings={settings}
         membership={membership}
         classroom={classroom}
@@ -348,6 +358,7 @@ function TeacherPages({ path, teacher, auth, saved }: { path: string; teacher: T
 
 function Game({
   seed,
+  resume = null,
   settings,
   membership,
   classroom,
@@ -359,6 +370,8 @@ function Game({
   onHome,
 }: {
   seed: number;
+  /** A live game picked up after a refresh. */
+  resume?: { gameId: string; state: GameState } | null;
   settings: Settings;
   membership: Membership | null;
   classroom: ClassMembership | null;
@@ -371,13 +384,21 @@ function Game({
 }) {
   // In a live game nobody's past misses change the customers, so everyone gets the same ones.
   const live = Boolean(membership?.live);
-  const [state, dispatch] = useGame(settings, live ? NO_MISSES : saved.misses, seed);
+  const startedAtMs = live && membership?.startedAt ? Date.parse(membership.startedAt) : null;
+  const [state, dispatch] = useGame(settings, live ? NO_MISSES : saved.misses, seed, { startedAtMs, initial: resume?.state ?? null });
   // A live game starts from no misses, so add its misses to the ones saved before it.
   const [missesBefore] = useState(saved.misses);
   const missesNow = live ? addMisses(missesBefore, state.misses) : state.misses;
   const [result, setResult] = useState<{ newBest: boolean } | null>(null);
   const [classResult, setClassResult] = useState<ReportResult | "sending" | null>(null);
-  const [gameId] = useState(() => crypto.randomUUID());
+  const [gameId] = useState(() => resume?.gameId ?? crypto.randomUUID());
+
+  // A live game is kept for this tab as it goes, so a refresh picks it up again; gone once it ends.
+  useEffect(() => {
+    if (!live || !membership) return;
+    saveLivePlay(state.phase === "end" ? null : { code: membership.code, playerId: membership.playerId, gameId, state });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, state.answers.length, state.matId, state.tab]);
   const [reporter] = useState(() => (membership ? createReporter(membership, gameId) : null));
   // A pupil in a class: every game is recorded for their teacher, with the settings it was played
   // with, and the homework it was played for.

@@ -31,6 +31,7 @@ test("anyone hosts a live quick game: players join with made-up names, the host 
   await page.goto("/host");
   await expect(page.getByRole("heading", { name: "Create a game" })).toBeVisible();
   await noA11y(page);
+  await page.getByLabel("Against the clock").check();
   await page.getByRole("button", { name: "Open the lobby" }).click();
   const code = (await page.locator(".code.big").textContent())!.replace("-", "");
   expect(code).toMatch(/^[A-Z2-9]{6}$/);
@@ -57,6 +58,18 @@ test("anyone hosts a live quick game: players join with made-up names, the host 
   await page.getByRole("button", { name: "Start the game for everyone" }).click();
   await expect(b.locator(".mat").first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("row", { name: new RegExp(nameB) })).toBeVisible();
+
+  // One shared clock: it counts down on the board and on the player's screen, between customers too.
+  const board = page.getByRole("timer");
+  await expect(board).toHaveAttribute("aria-label", /Time left \d+:\d\d/);
+  const first = await b.getByRole("timer").getAttribute("aria-label");
+  await expect(b.getByRole("timer")).not.toHaveAttribute("aria-label", first!, { timeout: 5_000 });
+
+  // A refresh mid-game picks up the same game, on the same clock.
+  await b.reload();
+  await expect(b).toHaveURL(/\/game/);
+  await expect(b.locator(".mat").first()).toBeVisible({ timeout: 15_000 });
+  await expect(b.getByRole("timer")).toHaveAttribute("aria-label", /Time left [0-4]:\d\d/);
 
   // Ending the game deletes it: the board says so and the code no longer works.
   page.once("dialog", (d) => void d.accept());

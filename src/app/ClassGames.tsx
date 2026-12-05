@@ -15,6 +15,7 @@ import {
   type BoardPlayer,
 } from "../results/leaderboard";
 import { SortHeader, useSort } from "./sort";
+import { timeLimitMs } from "../engine/game";
 
 const REFRESH_MS = 3000;
 
@@ -109,6 +110,7 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
             {s?.title || (s?.quick ? "Game leaderboard" : "Class leaderboard")}
           </h1>
           {s && <p className="hint">{describeSettings(s.settings)}</p>}
+          {s?.live && s.startedAt && s.settings.mode === "timed" && <BoardClock startedAt={s.startedAt} limitMs={timeLimitMs(s.settings)} />}
         </div>
         <div className="join" aria-label={`Join code ${formatCode(code)}`}>
           {s?.open !== false ? (
@@ -275,5 +277,23 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
         </details>
       )}
     </main>
+  );
+}
+
+/** A live game's shared clock on the board: the same time every player sees. */
+function BoardClock({ startedAt, limitMs }: { startedAt: string; limitMs: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  const left = Math.max(0, limitMs - (now - Date.parse(startedAt)));
+  useEffect(() => {
+    if (left <= 0) return;
+    const id = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [left]);
+  const sec = Math.ceil(left / 1000);
+  const text = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  return (
+    <p className={`board-clock${left <= 30_000 ? " low" : ""}`} role="timer" aria-label={left > 0 ? `Time left ${text}` : "Time's up"}>
+      {left > 0 ? <>⏱ {text}</> : "Time's up"}
+    </p>
   );
 }

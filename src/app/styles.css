@@ -41,6 +41,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, label.choice:fo
 .hud .stars .lost { color: var(--line); }
 .timer { font-variant-numeric: tabular-nums; font-size: 20px; }
 .timer.low { color: var(--bad); }
+.board-clock { font-variant-numeric: tabular-nums; font-size: 34px; font-weight: 800; margin: 4px 0 0; }
+.board-clock.low { color: var(--bad); }
 
 /* Scene */
 .scene { position: relative; border-radius: 16px; overflow: hidden; border: 2px solid var(--line); background: var(--wall); }

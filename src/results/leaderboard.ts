@@ -62,6 +62,8 @@ export interface Membership {
   seed?: number | null;
   /** In a live game: this pupil has played their one game. */
   played?: boolean;
+  /** When the host started the live game (its shared clock starts then). */
+  startedAt?: string | null;
 }
 
 /** A live game as one pupil sees it. */
@@ -96,7 +98,41 @@ export function loadMembership(): Membership | null {
 export function saveMembership(m: Membership | null): void {
   try {
     if (m) sessionStorage.setItem(KEY, JSON.stringify(m));
-    else sessionStorage.removeItem(KEY);
+    else {
+      sessionStorage.removeItem(KEY);
+      sessionStorage.removeItem(PLAYING);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * A live game in progress, kept for this tab only so a refresh picks up where the player was (the
+ * same game id, so the board keeps one score for it). Holds the game's own state (customers,
+ * answers, takings), nothing about the player. Cleared when the game ends or they leave.
+ */
+const PLAYING = "materials-shop.live-play";
+export interface LivePlay<S> {
+  code: string;
+  playerId: string;
+  gameId: string;
+  state: S;
+}
+
+export function loadLivePlay<S>(m: Membership): LivePlay<S> | null {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(PLAYING) ?? "null") as LivePlay<S> | null;
+    return p && p.code === m.code && p.playerId === m.playerId && typeof p.gameId === "string" && p.state ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLivePlay<S>(p: LivePlay<S> | null): void {
+  try {
+    if (p) sessionStorage.setItem(PLAYING, JSON.stringify(p));
+    else sessionStorage.removeItem(PLAYING);
   } catch {
     /* ignore */
   }
@@ -205,6 +241,7 @@ export async function joinSession(code: string, opts: { umsToken?: string | null
     live: r.session.live,
     seed: r.seed ?? null,
     played: r.played ?? false,
+    startedAt: r.session.startedAt ?? null,
   };
 }
 

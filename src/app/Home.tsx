@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
 import { checkClassMembership, membershipOf, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
-import { describeSettings, formatCode, getPlayerState, getSession, joinSession, normaliseCode, type Membership } from "../results/leaderboard";
+import { describeSettings, formatCode, getPlayerState, getSession, joinSession, loadLivePlay, normaliseCode, type Membership } from "../results/leaderboard";
 import { Link } from "./router";
 import { CONTENT } from "../content";
 import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
@@ -622,9 +622,14 @@ function ClassGame({
   useEffect(() => {
     if (!membership) return;
     let live = true;
-    getPlayerState(membership).catch((e: { status?: number }) => {
-      if (live && (e.status === 401 || e.status === 404 || e.status === 410)) onLeave();
-    });
+    getPlayerState(membership)
+      .then((r) => {
+        // Learn when a live game started (its shared clock), for a place kept before this was recorded.
+        if (live && membership.live && r.session.startedAt && !membership.startedAt) onJoined({ ...membership, startedAt: r.session.startedAt });
+      })
+      .catch((e: { status?: number }) => {
+        if (live && (e.status === 401 || e.status === 404 || e.status === 410)) onLeave();
+      });
     return () => {
       live = false;
     };
@@ -643,7 +648,7 @@ function ClassGame({
         if (!live) return;
         setFinished(!r.session.open && !r.seed);
         if (r.played) return onJoined({ ...membership, played: true });
-        if (r.seed) return onStartLive({ ...membership, seed: r.seed });
+        if (r.seed) return onStartLive({ ...membership, seed: r.seed, startedAt: r.session.startedAt ?? null });
       } catch (e) {
         if (!live) return;
         if ((e as { status?: number }).status === 401 || (e as { status?: number }).status === 404) return onLeave();
@@ -678,7 +683,16 @@ function ClassGame({
           <b>{membership.name}</b>.
         </p>
         <p className="hint">Everyone plays: {describeSettings(membership.settings)}.</p>
-        {membership.played ? (
+        {membership.played && loadLivePlay(membership) ? (
+          <>
+            <p role="status">Your game is still going.</p>
+            <p>
+              <Link to="/game" className="btn">
+                Back to your game
+              </Link>
+            </p>
+          </>
+        ) : membership.played ? (
           <p role="status">You've played your game. Your score is on the board.</p>
         ) : finished ? (
           <p className="notice" role="status">

@@ -91,6 +91,8 @@ export type Action =
   | { type: "answer"; propId: string }
   | { type: "next" }
   | { type: "tick"; ms: number }
+  /** A live game's shared clock: the time since the host started it, the same for every player. */
+  | { type: "clock"; elapsedMs: number }
   | { type: "quit" };
 
 /** Jobs the settings allow. Falls back to all jobs if the filters leave none. */
@@ -216,6 +218,12 @@ export function reduce(content: Content, state: GameState, action: Action): Game
     case "tick": {
       if (state.settings.mode !== "timed" || state.phase === "result" || action.ms <= 0) return state;
       const s = { ...state, elapsedMs: state.elapsedMs + action.ms };
+      return timeLeftMs(s) <= 0 ? end(s, "time") : s;
+    }
+
+    case "clock": {
+      if (state.settings.mode !== "timed") return state;
+      const s = { ...state, elapsedMs: Math.max(state.elapsedMs, action.elapsedMs) };
       return timeLeftMs(s) <= 0 ? end(s, "time") : s;
     }
 

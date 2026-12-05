@@ -80,3 +80,14 @@ A class game: the same, plus the class and the teacher's id, and each player's U
 ## Turning it off
 
 Set `LEADERBOARD=off` in `.env` and run `docker compose up -d`.
+
+## The shared clock and refreshing (5 Dec 2026)
+
+A live game against the clock runs on **one shared clock** from the moment the host presses
+*Start the game for everyone*: every player's timer and the board's countdown show the same time,
+and it keeps running between customers. A player who joins late gets the time that is left.
+
+A player who refreshes the page mid-game picks up the same game where they were (same customers,
+takings and game, on the same clock). The game in progress is kept in that tab's sessionStorage
+(`materials-shop.live-play`: the game's own state, nothing about the player) and removed when the
+game ends or they leave. From `/play`, *Back to your game* returns to it.

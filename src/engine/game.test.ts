@@ -85,6 +85,18 @@ describe("day mode", () => {
 });
 
 describe("timed mode", () => {
+  it("a live game's shared clock runs between customers too, never goes back, and ends the game at the limit", () => {
+    let s = serve(timed({ minutes: 3 }), "full");
+    expect(s.phase).toBe("result");
+    s = step(s, { type: "clock", elapsedMs: 60_000 });
+    expect(timeLeftMs(s)).toBe(120_000);
+    s = step(s, { type: "clock", elapsedMs: 30_000 });
+    expect(timeLeftMs(s)).toBe(120_000);
+    s = step(s, { type: "clock", elapsedMs: 180_000 });
+    expect(s.phase).toBe("end");
+    expect(s.endedBy).toBe("time");
+  });
+
   it("ends when the time runs out", () => {
     let s = timed({ minutes: 3 });
     s = step(s, { type: "tick", ms: 2 * 60_000 });
