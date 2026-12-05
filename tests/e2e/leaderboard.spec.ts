@@ -26,6 +26,7 @@ test("a guest joins a quick game with the code, gets a made-up name, plays and s
       joinedWith = req.postDataJSON();
       return json(r, { playerId: "00000000-0000-4000-8000-0000000000aa", playerToken: "player-tok", name: "red-wood-fox", session: SESSION }, 201);
     }
+    if (path === "/api/sessions/K7QM2X/players/00000000-0000-4000-8000-0000000000aa") return json(r, { session: SESSION, played: false });
     if (path.startsWith("/api/sessions/K7QM2X/players/00000000-0000-4000-8000-0000000000aa/plays/")) {
       reports.push({ url: path, auth: req.headers()["authorization"] ?? null, body: req.postDataJSON() });
       return json(r, { rank: 2, of: 14 });
@@ -70,4 +71,46 @@ test("class games are hidden when the deployment has no leaderboard", async ({ p
   await page.goto("/play?join=K7QM2X");
   await expect(page.getByRole("button", { name: "Open the shop" })).toBeVisible();
   await expect(page.getByLabel("Game code")).toHaveCount(0);
+});
+
+test("a game this tab remembers that no longer exists is forgotten, and a typed code joins the new game", async ({ page }) => {
+  await page.route("**/config.json", (r) => json(r, { leaderboard: true }));
+  // An old live game from this tab, already played, whose game has since been deleted.
+  const old = { code: "CSTUCM", title: "26-11-DT", settings: SETTINGS, playerId: "00000000-0000-4000-8000-0000000000bb", playerToken: "old", name: "Pupil 1", live: true, played: true };
+  await page.addInitScript((m) => sessionStorage.setItem("materials-shop.class", JSON.stringify(m)), old);
+  let joined = false;
+  await page.route("**/api/sessions/**", (r) => {
+    const req = r.request();
+    const path = new URL(req.url()).pathname;
+    if (path === "/api/sessions/K7QM2X" && req.method() === "GET") return json(r, SESSION);
+    if (path === "/api/sessions/K7QM2X/join") {
+      joined = true;
+      return json(r, { playerId: "00000000-0000-4000-8000-0000000000aa", playerToken: "player-tok", name: "red-wood-fox", session: SESSION }, 201);
+    }
+    if (path === "/api/sessions/K7QM2X/players/00000000-0000-4000-8000-0000000000aa") return json(r, { session: SESSION, played: false });
+    return json(r, { error: "There's no class game with that code." }, 404);
+  });
+  await page.goto("/play");
+  await expect(page.getByText(/26-11-DT/)).toHaveCount(0);
+  await expect(page.getByLabel("Game code")).toBeVisible();
+
+  // Still in a game in this tab: a code typed on the front page joins the new game instead.
+  await page.evaluate((m) => sessionStorage.setItem("materials-shop.class", JSON.stringify(m)), { ...old, code: "K7QM2X", playerId: "00000000-0000-4000-8000-0000000000aa", live: false, played: false, name: "blue-oak-owl" });
+  await page.goto("/");
+  await page.getByLabel("Game code from the board").fill("abc-def");
+  await page.unroute("**/api/sessions/**");
+  const NEW = { ...SESSION, code: "ABCDEF", title: "" };
+  await page.route("**/api/sessions/**", (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/api/sessions/ABCDEF/join") {
+      joined = true;
+      return json(r, { playerId: "00000000-0000-4000-8000-0000000000cc", playerToken: "t2", name: "green-steel-cat", session: NEW }, 201);
+    }
+    if (path.startsWith("/api/sessions/ABCDEF")) return json(r, path.endsWith("cc") ? { session: NEW, played: false } : NEW);
+    return json(r, { session: SESSION, played: false });
+  });
+  joined = false;
+  await page.getByRole("button", { name: "Join the game" }).click();
+  await expect(page.getByText(/You're on the leaderboard as green-steel-cat/)).toBeVisible();
+  expect(joined).toBe(true);
 });

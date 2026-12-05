@@ -106,7 +106,7 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
       <header className="board-head">
         <div>
           <h1 ref={heading} tabIndex={-1}>
-            {s?.title || "Class leaderboard"}
+            {s?.title || (s?.quick ? "Game leaderboard" : "Class leaderboard")}
           </h1>
           {s && <p className="hint">{describeSettings(s.settings)}</p>}
         </div>

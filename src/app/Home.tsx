@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
 import { checkClassMembership, membershipOf, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
-import { describeSettings, formatCode, getPlayerState, getSession, joinSession, type Membership } from "../results/leaderboard";
+import { describeSettings, formatCode, getPlayerState, getSession, joinSession, normaliseCode, type Membership } from "../results/leaderboard";
 import { Link } from "./router";
 import { CONTENT } from "../content";
 import { DIFFICULTY, MAX_MINUTES, MINUTE_PRESETS, MIN_MINUTES, jobPool, type Difficulty, type Settings } from "../engine/game";
@@ -609,6 +609,27 @@ function ClassGame({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
+
+  // A code typed for another game (on the front page, or a link) wins over the game this tab was
+  // in: leave that one, and the form below joins the new one.
+  useEffect(() => {
+    if (membership && autoJoin && joinCode && normaliseCode(joinCode) !== membership.code) onLeave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The game this tab remembers may be gone (ended and deleted, or from before a clean start), or
+  // this player removed from it: then forget it, so the code box shows again.
+  useEffect(() => {
+    if (!membership) return;
+    let live = true;
+    getPlayerState(membership).catch((e: { status?: number }) => {
+      if (live && (e.status === 401 || e.status === 404 || e.status === 410)) onLeave();
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [membership?.code, membership?.playerId]);
 
   // A live game: wait in the lobby, asking every 2 seconds, and start the moment the teacher does.
   const waiting = Boolean(membership?.live && !membership.played);

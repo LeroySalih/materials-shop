@@ -289,6 +289,7 @@ test("a signed-in pupil types a game code on the front page and joins the game; 
       joined = true;
       return json(r, { playerId: "00000000-0000-4000-8000-0000000000aa", playerToken: "tok", name: "red-wood-fox", session }, 201);
     }
+    if (path === "/api/sessions/K7QM2X/players/00000000-0000-4000-8000-0000000000aa") return json(r, { session, played: false });
     return json(r, { error: "no" }, 404);
   });
   await page.goto("/");
