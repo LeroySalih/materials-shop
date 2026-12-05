@@ -209,19 +209,19 @@ test("Your profile signed out says nothing is kept and shows only this browser",
 });
 
 // The School Licence, its trial and paying come from UMS (server/billing.mjs), through the app's /api/billing.
-const FREE_LIMITS = { classes: 1, perSchool: false, pupilsPerClass: 30, liveGames: true, history: false, schoolResults: false, analysis: false, homework: false, schoolCode: false };
-const SCHOOL_LIMITS = { ...FREE_LIMITS, classes: 20, perSchool: true, history: true, homework: true, schoolResults: true, analysis: true };
-const licence = (plan: "free" | "school", trial = false) => ({
-  active: plan !== "free",
+const NONE_LIMITS = { classes: 0, perSchool: false, pupilsPerClass: 30, liveGames: false, history: false, schoolResults: false, analysis: false, homework: false, schoolCode: false };
+const SCHOOL_LIMITS = { ...NONE_LIMITS, classes: 20, liveGames: true, perSchool: true, history: true, homework: true, schoolResults: true, analysis: true };
+const licence = (plan: "none" | "school", trial = false) => ({
+  active: plan !== "none",
   plan,
   source: plan,
   until: null,
   renews: false,
   trial,
-  limits: plan === "free" ? FREE_LIMITS : SCHOOL_LIMITS,
+  limits: plan === "none" ? NONE_LIMITS : SCHOOL_LIMITS,
   endedAt: null,
   school: null,
-  ums: { planCode: plan === "free" ? "free" : "materials-shop-school", planName: null, source: plan === "free" ? "group" : "school_licence" },
+  ums: { planCode: plan === "none" ? "free" : "materials-shop-school", planName: null, source: plan === "none" ? "group" : "school_licence" },
 });
 const me = (l: unknown) => ({ id: "t1", name: "Noor Haddad", via: "ums", admin: false, createdAt: "2026-12-01T00:00:00Z", licence: l, school: { name: "Westfield School" } });
 const billing = (l: ReturnType<typeof licence>, school: Record<string, unknown>) => ({
@@ -232,7 +232,7 @@ const billing = (l: ReturnType<typeof licence>, school: Record<string, unknown>)
 
 test("a school's admin starts the School Licence trial in UMS, then can buy it", async ({ page }) => {
   await ums(page, signedIn("g-school"));
-  let l = licence("free");
+  let l = licence("none");
   let school: Record<string, unknown> = { canManage: true };
   await page.route("**/api/teacher/me", (r) => json(r, me(l)));
   await page.route("**/api/billing/status", (r) => json(r, billing(l, school)));
@@ -253,7 +253,7 @@ test("a school's admin starts the School Licence trial in UMS, then can buy it",
   await page.goto("/pricing");
   await expect(page.getByText(/Prices exclude tax, which is added at checkout\./).first()).toBeVisible();
   const card = (name: string) => page.locator(".plans > li").filter({ has: page.getByRole("heading", { name, exact: true }) });
-  await expect(card("School: free plan").getByText("Your school's plan", { exact: true })).toBeVisible();
+  await expect(page.locator(".current-plan")).toHaveCount(0); // no licence yet: no plan is the school's
   await expect(page.getByText("Teacher Paid")).toHaveCount(0);
   await noA11y(page);
   await page.getByRole("button", { name: "Start the free trial of the School Licence" }).click();
@@ -268,7 +268,7 @@ test("a school's admin starts the School Licence trial in UMS, then can buy it",
 
 test("a teacher who isn't the school's admin is told to ask them", async ({ page }) => {
   await ums(page, signedIn("g-school"));
-  const l = licence("free");
+  const l = licence("none");
   await page.route("**/api/teacher/me", (r) => json(r, me(l)));
   await page.route("**/api/billing/status", (r) => json(r, billing(l, { canManage: false })));
   await page.goto("/pricing/school-licence");

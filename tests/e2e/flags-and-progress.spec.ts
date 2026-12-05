@@ -24,7 +24,7 @@ const teacherSession = {
   user: { sub: "noor-w", grp: "g-school", caps: [{ r: "teacher", school: "s1", classes: [] }], name: "Noor Haddad", group: "Westfield School" },
   groups: [],
 };
-const freeLicence = { active: false, plan: "free", source: "free", until: null, renews: false, trial: false, limits: { classes: 1, perSchool: false, pupilsPerClass: 30, liveGames: true, history: false, schoolResults: false, analysis: false, homework: false, schoolCode: false }, endedAt: null, school: null };
+const freeLicence = { active: false, plan: "none", source: "none", until: null, renews: false, trial: false, limits: { classes: 0, perSchool: false, pupilsPerClass: 30, liveGames: false, history: false, schoolResults: false, analysis: false, homework: false, schoolCode: false }, endedAt: null, school: null };
 
 test("a player flags an answer with a reason from a list, and a teacher sees and checks it", async ({ page }) => {
   await config(page, { flags: true, leaderboard: true });

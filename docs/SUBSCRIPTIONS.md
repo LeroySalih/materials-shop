@@ -49,11 +49,11 @@ the browser sends.
 
 - **More classes than the plan allows** can't be made (402). On a school licence the school's
   oldest 20 classes, whoever made them, are the ones that take pupils.
-- **Pupil history on the free plan**: the class lists pupils without totals, and the games lists
-  answer 402. Games are still recorded, so they show when the school buys the licence.
+- **No free plan** (Leroy, 5 Dec 2026): without the School Licence or its trial a teacher can't
+  make classes, and old classes are paused (402). UMS's base plan `free` counts as no licence.
 - **A full class** (30 pupils) refuses new pupils.
-- **When the licence ends** the school is back on the free plan. Nothing is deleted while the
-  agreement lasts; each teacher's oldest class carries on and the others are paused.
+- **When the licence ends** the school's classes are paused (no new pupils, no games recorded).
+  Nothing is deleted while the agreement lasts.
 - **When the school's agreement ends** its data should be deleted here: planned (S1 in
   [DATA-RULES.md](DATA-RULES.md)), waiting on UMS to say when.
 

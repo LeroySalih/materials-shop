@@ -19,7 +19,7 @@ import { GroupPicker, Home } from "./Home";
 import { Landing } from "./Landing";
 import { Contact, Privacy, Refunds, Terms } from "./Legal";
 import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
-import { PupilsPlan, SchoolLicencePlan, FreePlan } from "./PlanPages";
+import { PupilsPlan, SchoolLicencePlan } from "./PlanPages";
 import { Pricing } from "./Pricing";
 import { Profile } from "./Profile";
 import { JoinPage } from "./JoinPage";
@@ -228,8 +228,8 @@ export function App() {
   if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
   if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} teacher={teacher} />);
   if (path === "/pricing/pupils") return withBar(<PupilsPlan />);
-  if (path === "/pricing/free" || path === "/pricing/teacher-free") return withBar(<FreePlan signedIn={Boolean(teacherName)} />);
-  if (path === "/pricing/teacher-paid") return <Redirect to="/pricing/school-licence" />;
+  // Retired plans (the Teacher plan; the school free plan, removed 5 Dec 2026) go to the School Licence.
+  if (path === "/pricing/free" || path === "/pricing/teacher-free" || path === "/pricing/teacher-paid") return <Redirect to="/pricing/school-licence" />;
   if (path === "/pricing/school-licence") return withBar(<SchoolLicencePlan signedIn={Boolean(teacherName)} quoteEmail={auth.config.quoteEmail} teacher={teacher} />);
   if (path === "/terms") return withBar(<Terms />);
   if (path === "/privacy") return withBar(<Privacy />);

@@ -4,7 +4,8 @@
 // (`GET /v1/me/entitlements?app=material-shop`) and gates every feature on that answer, never on
 // what the browser says. Each call uses the teacher's UMS context token. The only plan sold is the
 // School Licence (materials-shop-school, £100 a year plus tax), bought by the school's admin; the
-// free plan is a verified school's teachers' base plan. The Teacher plan is retired.
+// teacher whose school has no licence has no plan here: no classes (they can still host quick games).
+// The Teacher plan and the school free plan are retired (Leroy, 5 Dec 2026).
 //
 //   GET  /api/billing/status                     the teacher's plan, and whether they may start the school's trial or buy
 //   POST /api/billing/trial    {plan: "school"}  starts the School Licence's 7-day trial for the teacher's group
@@ -24,12 +25,12 @@ const ENT_MAX_AGE_MS = 10 * 60_000;
 
 /**
  * A teacher's licence from what UMS last said: `stored` is
- * `{plan, features}` from /v1/me/entitlements, or null (never asked: the free plan).
+ * `{plan, features}` from /v1/me/entitlements, or null (never asked: no licence).
  */
 export function licenceFromUms(stored, schoolName = null) {
   const f = stored?.features && typeof stored.features === "object" ? stored.features : {};
   const p = stored?.plan ?? null;
-  const limits = {
+  const full = {
     classes: !("max_classes" in f) ? 1 : f.max_classes === null ? null : Number(f.max_classes) || 1,
     perSchool: f.max_classes_scope === "school",
     pupilsPerClass: Number(f.max_pupils_per_class) || 30,
@@ -40,15 +41,20 @@ export function licenceFromUms(stored, schoolName = null) {
     analysis: f.results_by_material === true,
     schoolCode: f.school_code === true,
   };
-  // Anything beyond the free plan is the School Licence: the Teacher plan is retired.
-  const plan = limits.perSchool || limits.schoolResults || limits.analysis || limits.history || limits.homework ? "school" : "free";
+  // Only the School Licence (or its trial) gives anything. UMS's base plan ("free") still lists
+  // material-shop features, but there is no free plan here, so it counts as no licence.
+  const plan = full.perSchool || full.schoolResults || full.analysis || full.history || full.homework ? "school" : "none";
+  const limits =
+    plan === "school"
+      ? full
+      : { classes: 0, perSchool: false, pupilsPerClass: full.pupilsPerClass, liveGames: false, history: false, homework: false, schoolResults: false, analysis: false, schoolCode: false };
   return {
-    active: plan !== "free",
+    active: plan !== "none",
     plan,
     source: plan,
     until: null,
     renews: false,
-    trial: plan !== "free" && Boolean(p?.is_trial),
+    trial: plan !== "none" && Boolean(p?.is_trial),
     limits,
     endedAt: null,
     school: plan === "school" ? { name: schoolName || "Your school" } : null,

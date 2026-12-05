@@ -6,9 +6,9 @@
 // (no ums_class_id) takes no pupils or games: its teacher can move it to UMS or delete it, and
 // server/retire-legacy.mjs deletes it and its guest pupils.
 //
-// What a teacher sees depends on their plan (UMS's, billing.mjs): on the free plan the pupils'
-// names but not their games or totals (live games' leaderboards are still there); with the School
-// Licence each pupil's history, every class in the school (read-only, for the school's other
+// What a teacher sees depends on their plan (UMS's, billing.mjs): classes need the School Licence
+// (there is no free plan); without it a teacher sees their old classes' pupils but no games. With the
+// School Licence each pupil's history, every class in the school (read-only, for the school's other
 // teachers) and the results by material type, from the answers pupils' games send.
 //
 // Teacher (Bearer teacher token):
@@ -352,9 +352,11 @@ export function createClasses(db, h, accounts, umsCfg) {
       const n = q.count.get(t.row.id).n;
       const max = licence.limits.classes;
       if (max !== null && accounts.classesCounted(t.row) >= max) {
-        const next = licence.plan === "school" ? "Delete a class the school no longer uses to make room." : "Your school's School Licence covers 20 classes across the school. Or delete a class you no longer use.";
-        const has = licence.plan === "school" ? `Your school licence covers ${max} classes across the school, and they're all made.` : `Your ${licence.plan === "free" ? "free plan" : "plan"} has ${max} class${max === 1 ? "" : "es"}.`;
-        return send(res, 402, { error: `${has} ${next}` });
+        const error =
+          licence.plan === "school"
+            ? `Your school licence covers ${max} classes across the school, and they're all made. Delete a class the school no longer uses to make room.`
+            : "Classes need your school's School Licence. Ask your school's admin about the licence or its 7-day free trial. You can host a quick class game meanwhile.";
+        return send(res, 402, { error });
       }
       const body = await readBody(req);
       let name = cleanClassName(body?.name);

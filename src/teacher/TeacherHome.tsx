@@ -14,9 +14,9 @@ export function LicenceBanner({ licence, onAccount }: { licence: Licence; onAcco
   return (
     <div className={`licence ${soon ? "soon" : "ok"}`} role="status">
       <p>{describeLicence(licence)}</p>
-      {onAccount && (licence.plan === "free" || soon) && (
+      {onAccount && (licence.plan === "none" || soon) && (
         <button type="button" className="btn" onClick={onAccount}>
-          {licence.plan === "free" ? "Upgrade: 5 classes, pupil history and homework for £20 a year" : "Renew or enter a code"}
+          {licence.plan === "none" ? "About the School Licence and its free trial" : "Renew the School Licence"}
         </button>
       )}
     </div>
@@ -157,11 +157,9 @@ export function TeacherHome({
         )}
         {classes !== null && !roomForAnother && (
           <p className="hint">
-            {me.licence.plan === "free"
-              ? "Your free plan has 1 class. Upgrade to the teacher plan for up to 5, each pupil's history and homework, or delete a class to make a new one."
-              : me.licence.plan === "school"
-                ? `Your school licence covers ${max} classes across the school, and they're all made. Delete one the school no longer uses to make another.`
-                : `Your plan has ${max} classes. Delete one to make another, or look at a school licence (20 classes across the school).`}{" "}
+            {me.licence.plan === "none"
+              ? "Classes need your school's School Licence. Ask your school's admin to start the licence or its 7-day free trial. Meanwhile you can host a quick class game."
+              : `Your school licence covers ${max} classes across the school, and they're all made. Delete one the school no longer uses to make another.`}{" "}
             <Link to="/pricing">See the plans</Link>
           </p>
         )}

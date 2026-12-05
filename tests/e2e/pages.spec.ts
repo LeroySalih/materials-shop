@@ -96,7 +96,8 @@ test("the pricing page shows the plans, and schools paying by invoice write by e
   await expect(page.getByRole("heading", { name: "Teacher Paid" })).toHaveCount(0);
   await expect(page.getByText("£20")).toHaveCount(0);
   await expect(page.getByText("£100")).toBeVisible();
-  await expect(page.getByText("No pupil history")).toBeVisible();
+  await expect(page.getByText(/free plan/i)).toHaveCount(0); // no free school plan (5 Dec 2026)
+  await expect(page.getByRole("heading", { name: "If the licence ends" })).toHaveCount(0);
   await expect(page.getByText(/Results by material type/)).toBeVisible();
   await expect(page.getByText("7-day free trial, no card needed", { exact: true })).toHaveCount(1);
   await expect(page.locator(".current-plan")).toHaveCount(0); // signed out: no plan is theirs
@@ -104,8 +105,8 @@ test("the pricing page shows the plans, and schools paying by invoice write by e
   await expect(page.getByRole("link", { name: "Sign in to try the School Licence" })).toHaveAttribute("href", "/signin?next=%2Fpricing%2Fschool-licence");
   await expect(page.getByRole("link", { name: "Email us" })).toHaveAttribute("href", /^mailto:quotes@school\.example\?subject=/);
   await noA11y(page);
-  await page.getByRole("main").getByRole("link", { name: "Ask your school to join", exact: true }).click();
-  await expect(page).toHaveURL(/\/signup$/);
+  await page.goto("/pricing/free"); // the old free plan's page
+  await expect(page).toHaveURL(/\/pricing\/school-licence$/);
 });
 
 test("the terms, privacy and refund pages open from the footer and the pricing page", async ({ page }) => {
@@ -124,13 +125,13 @@ test("the terms, privacy and refund pages open from the footer and the pricing p
   await noA11y(page);
 
   await page.goto("/pricing");
-  await page.getByRole("navigation", { name: "Policies and contact" }).getByRole("link", { name: "Refund policy" }).click();
+  await footer.getByRole("link", { name: "Refunds" }).click();
   await expect(page).toHaveURL(/\/refunds$/);
   await expect(page.getByRole("heading", { name: "Refund policy", level: 1 })).toBeVisible();
   await noA11y(page);
 
   await page.goto("/pricing");
-  await page.getByRole("navigation", { name: "Policies and contact" }).getByRole("link", { name: "Contact" }).click();
+  await footer.getByRole("link", { name: "Contact" }).click();
   await expect(page).toHaveURL(/\/contact$/);
   await expect(page.getByRole("heading", { name: "Contact", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "leroy@mr-salih.org" }).first()).toHaveAttribute("href", "mailto:leroy@mr-salih.org");
@@ -147,7 +148,6 @@ test("each plan on the pricing page opens a page describing it in full", async (
   await page.goto("/pricing");
   for (const [plan, url, text] of [
     ["Pupils and quick games", /\/pricing\/pupils$/, /Every game mode/],
-    ["School: free plan", /\/pricing\/free$/, /What isn't included/],
     ["School Licence", /\/pricing\/school-licence$/, /Results by material type/],
   ] as const) {
     await page.getByRole("link", { name: `Full details of ${plan}` }).click();
@@ -189,9 +189,9 @@ test("the public pages are built as HTML with their own title and description, a
   const app = await live.newPage();
   await app.goto("/pricing");
   await expect(app.locator("header.sitebar")).toHaveCount(1);
-  await app.getByRole("link", { name: "Full details of School: free plan" }).click();
-  await expect(app).toHaveURL(/\/pricing\/free$/);
-  await expect(app).toHaveTitle("School free plan | The Materials Shop");
+  await app.getByRole("link", { name: "Full details of Pupils and quick games" }).click();
+  await expect(app).toHaveURL(/\/pricing\/pupils$/);
+  await expect(app.getByRole("heading", { name: "Pupils and quick games", level: 1 })).toBeVisible();
   await noA11y(app);
   await live.close();
 });

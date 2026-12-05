@@ -20,7 +20,7 @@ of schools that UMS has verified.
 | Item | What it asked | Done |
 | --- | --- | --- |
 | M1 | Remove email+password teacher accounts and the mailer; UMS the only mode | `AUTH_PROVIDER`, DINO sign-in, email sign-in, reset links and `server/mailer.mjs` are gone; nodemailer removed (the API has no dependencies). `/signup` explains how teachers get an account. |
-| M2 | Retire the £20 Teacher plan, per-teacher trials and licence codes | The School Licence (`materials-shop-school`) is the only plan. Trial and checkout go to UMS's `/v1/groups/{grp}/trial` and `/checkout`; anything else gets 400 "retired". Pricing, plan pages, Your account and Admin show only the free plan and the School Licence. |
+| M2 | Retire the £20 Teacher plan, per-teacher trials and licence codes | The School Licence (`materials-shop-school`) is the only plan. Trial and checkout go to UMS's `/v1/groups/{grp}/trial` and `/checkout`; anything else gets 400 "retired". Pricing, plan pages, Your account and Admin show only the School Licence. Later on 5 Dec Leroy removed the school free plan too: without the licence (or its trial) a teacher has no classes, and UMS's base plan `free` counts as no licence. |
 | M3 | Drop the Paddle tables | Migration 13 drops `billing_events`, `subscriptions`, `codes`, `code_redemptions`, `auth_tokens`, `reset_tokens`. nginx no longer passes `/api/billing/paddle`. |
 | M4 | Random names in games | A quick game names each player `colour-material-animal` (`randomName`, server/leaderboard.mjs). Nobody types a name. |
 | M5 | Delete quick games when they end | *End the game and delete it* deletes at once; otherwise `purgeOldSessions` (every 5 minutes) deletes a quick game 35 minutes after it closes (at most 3 h 35 min after it starts). |

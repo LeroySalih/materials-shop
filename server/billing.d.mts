@@ -5,7 +5,7 @@ export function licenceFromUms(
   schoolName?: string | null,
 ): {
   active: boolean;
-  plan: "free" | "school";
+  plan: "none" | "school";
   source: string;
   until: null;
   renews: boolean;

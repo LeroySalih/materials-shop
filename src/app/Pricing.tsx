@@ -1,7 +1,7 @@
 // The pricing page (/pricing). Pupils play free; quick class games need no account. Accounts come
-// from schools only (docs/DATA-RULES.md): a teacher in a school that has joined is on the free plan
-// (one class, live games, no pupil history) until the school buys the School Licence (20 classes,
-// pupil history, homework, shared results, results by material type). The plan, its 7-day trial
+// from schools only (docs/DATA-RULES.md), and the only school plan is the School Licence (20 classes,
+// pupil history, homework, shared results, results by material type); there is no free school plan
+// (Leroy, 5 Dec 2026). The plan, its 7-day trial
 // (verified schools only) and paying are UMS's (server/billing.mjs): the buttons come from PlanActions.
 import { PlanActions, useBilling } from "../teacher/PlanActions";
 import type { Teacher } from "../teacher/useTeacher";
@@ -12,7 +12,7 @@ import { Link } from "./router";
 /** What the pricing page says about tax, paying, trials and refunds. */
 export const PRICE_TERMS = `Prices exclude tax, which is added at checkout. Payments are handled by Paddle, the merchant of record for our school account service. 7-day free trial for schools we have checked, no card needed. ${LEGAL.refundDays}-day full refund.`;
 
-type Card = "pupils" | "free" | "school";
+type Card = "pupils" | "school";
 
 /** The pill on the card of the plan the visitor's school is on now: a trial says so. */
 function CurrentPill({ card, current }: { card: Card; current: { card: Card; trial: boolean } | null }) {
@@ -24,7 +24,7 @@ export function Pricing({ quoteEmail, signedIn, teacher = null }: { quoteEmail: 
   const { status, setStatus, checking } = useBilling(signedIn ? teacher : null);
   // UMS's answer when there is one (it is fresher after a trial or checkout), else the teacher's own.
   const licence = status?.enabled ? status.licence : signedIn ? teacher?.me?.licence : null;
-  const current: { card: Card; trial: boolean } | null = licence ? { card: licence.active ? licence.plan : "free", trial: licence.active && licence.trial } : null;
+  const current: { card: Card; trial: boolean } | null = licence?.active ? { card: "school", trial: licence.trial } : null;
   const cls = (card: Card, base = "") => [base, current?.card === card ? "current" : ""].filter(Boolean).join(" ") || undefined;
   const invoice = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence by invoice")}` : "";
   return (
@@ -68,27 +68,6 @@ export function Pricing({ quoteEmail, signedIn, teacher = null }: { quoteEmail: 
             Host a quick class game
           </Link>
         </li>
-        <li className={cls("free")}>
-          <h2>
-            <Link to={PLAN_PAGES.free}>School: free plan</Link>
-          </h2>
-          <CurrentPill card="free" current={current} />
-          <p className="price">Free</p>
-          <ul>
-            <li>For each teacher in a school that has joined</li>
-            <li>
-              <b>1 class</b> of up to <b>30 pupils</b>, who sign in with their school account
-            </li>
-            <li>Live class games with a game leaderboard</li>
-            <li>No pupil history</li>
-          </ul>
-          <Link to={PLAN_PAGES.free} className="plan-more">
-            Full details<span className="visually-hidden"> of School: free plan</span>
-          </Link>
-          <Link to={signedIn ? "/teacher" : "/signup"} className="btn ghost">
-            {signedIn ? "Your teacher page" : "Ask your school to join"}
-          </Link>
-        </li>
         <li className={cls("school", "featured")}>
           <h2>
             <Link to={PLAN_PAGES.school}>School Licence</Link>
@@ -124,25 +103,6 @@ export function Pricing({ quoteEmail, signedIn, teacher = null }: { quoteEmail: 
           )}
         </li>
       </ul>
-      <section className="panel" aria-labelledby="pricing-faq">
-        <h2 id="pricing-faq">If the licence ends</h2>
-        <p>
-          The school goes back to the free plan. Each teacher's first class carries on as normal, with live games; the others are paused (no new pupils, games
-          not recorded) and pupil history is hidden until the school renews. If the school's agreement with us ends, its data is deleted.
-        </p>
-        <h2>Free trial</h2>
-        <p>
-          A school we have checked can try the School Licence free for 7 days. The school's admin starts it, here or in Your account, signed in with their school
-          account. No card is needed and there's nothing to cancel. The trial can be used once.
-        </p>
-        <p className="hint">{PRICE_TERMS}</p>
-        <nav className="legal-links" aria-label="Policies and contact">
-          <Link to="/terms">Terms of service</Link>
-          <Link to="/privacy">Privacy notice</Link>
-          <Link to="/refunds">Refund policy</Link>
-          <Link to="/contact">Contact</Link>
-        </nav>
-      </section>
     </main>
   );
 }

@@ -3,11 +3,11 @@
 // Every teacher signs in with their school account (UMS): a teacher capacity in a verified school.
 // Their row here is found by person id (teachers.dino_sub) and made on first sight. There are no
 // accounts of this site's own, no licence codes and no plans but UMS's: what a teacher may do is
-// what UMS last said (`GET /v1/me/entitlements`, billing.mjs). A verified school's teacher without
-// a licence is on the free plan (1 class of 30, live games, no pupil history); the School Licence
-// covers 20 classes across the school, with pupil history, homework, every class's results and the
-// results by material type. When a licence ends the teacher drops back to the free plan: they keep
-// their classes and results, but only their first (oldest) classes take pupils and record games.
+// what UMS last said (`GET /v1/me/entitlements`, billing.mjs). There is no free plan (Leroy, 5 Dec
+// 2026): a teacher whose school has no licence has no classes here, and can host quick class games.
+// The School Licence (or its 7-day trial) covers 20 classes across the school, with pupil history,
+// homework, every class's results and the results by material type. When a licence ends the
+// classes and results are kept, but take no pupils or games until the school renews.
 //
 //   GET  /api/teacher/me          the teacher, their plan and their school
 //   GET  /api/admin/teachers      the site's admin (ADMIN_PERSON_IDS): every teacher and their plan
@@ -121,7 +121,9 @@ export function createAccounts(db, h) {
     const n = l.limits.classes;
     throw Object.assign(
       new Error(
-        `Your ${l.plan === "free" ? "free plan" : "school licence"} covers ${n} class${n === 1 ? "" : "es"}${l.limits.perSchool ? " across the school" : ""}, so you can't ${doing} in this one. ${l.plan === "school" ? "Delete a class the school no longer uses." : "Ask your school about the School Licence, or delete a class you no longer use."}`,
+        l.plan === "school"
+          ? `Your school licence covers ${n} classes across the school, so you can't ${doing} in this one. Delete a class the school no longer uses.`
+          : `Classes need your school's School Licence, so you can't ${doing} in this one. Ask your school's admin about the licence or its free trial.`,
       ),
       { status: 402 },
     );
@@ -130,7 +132,7 @@ export function createAccounts(db, h) {
   /** Throws a 402 unless the teacher's plan has live games. */
   function requireLiveGames(t) {
     if (licenceOf(t.row).limits.liveGames !== false) return;
-    throw Object.assign(new Error("Live games aren't in your plan."), { status: 402 });
+    throw Object.assign(new Error("Live games for a class need your school's School Licence. You can host a quick class game instead."), { status: 402 });
   }
 
   async function handle(req, res, path) {

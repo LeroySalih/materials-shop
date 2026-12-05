@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import type { Auth } from "./auth/useAuth";
 import { Landing } from "./app/Landing";
 import { Contact, Privacy, Refunds, Terms } from "./app/Legal";
-import { FreePlan, PupilsPlan, SchoolLicencePlan } from "./app/PlanPages";
+import { PupilsPlan, SchoolLicencePlan } from "./app/PlanPages";
 import { PAGE_META } from "./app/pageMeta";
 import { Pricing } from "./app/Pricing";
 import { SiteFooter } from "./app/SiteFooter";
@@ -38,11 +38,6 @@ export const STATIC_PAGES: StaticPage[] = [
     path: "/pricing/pupils",
     ...PAGE_META["/pricing/pupils"]!,
     page: () => <PupilsPlan />,
-  },
-  {
-    path: "/pricing/free",
-    ...PAGE_META["/pricing/free"]!,
-    page: () => <FreePlan signedIn={false} />,
   },
   {
     path: "/pricing/school-licence",

@@ -35,7 +35,7 @@ const answersCount = (raw) => {
   return Array.isArray(a) ? a.length : 0;
 };
 
-const PLAN_NAMES = { free: "Free plan (your school)", school: "School Licence" };
+const PLAN_NAMES = { none: "No School Licence", school: "School Licence" };
 
 /** The plan UMS last gave a teacher, as words ("School Licence (free trial)"), or null. */
 function planName(raw) {

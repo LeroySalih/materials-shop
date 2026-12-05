@@ -336,11 +336,11 @@ export function ClassView({
             {licence && !history && (
               <div className="licence ok" role="status">
                 <p>
-                  On the free plan you see who's in the class, and each live game's leaderboard. Each pupil's games and totals come with the teacher plan. Their games are
-                  still being recorded, so they'll be here when you upgrade.
+                  Your school has no School Licence, so this class is paused: you see who's in it, but it takes no games. Each pupil's games and totals come back
+                  when the school starts the licence or its free trial.
                 </p>
                 <button type="button" className="btn" onClick={onAccount}>
-                  Upgrade: pupil history, homework and 5 classes for £20 a year
+                  About the School Licence
                 </button>
               </div>
             )}

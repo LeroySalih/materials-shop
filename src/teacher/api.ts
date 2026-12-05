@@ -4,15 +4,15 @@
 // memory only.
 import type { Settings } from "../engine/game";
 
-/** A verified school's free plan, or the School Licence (the Teacher plan is retired). */
-export type Plan = "free" | "school";
+/** No licence, or the School Licence (the Teacher plan and the school free plan are retired). */
+export type Plan = "none" | "school";
 
 export interface Licence {
-  /** The School Licence is live; false on the free plan. */
+  /** The School Licence is live; false without it. */
   active: boolean;
   plan: Plan;
-  source: "free" | "school";
-  /** When the licence ends; null on the free plan. */
+  source: "none" | "school";
+  /** When the licence ends; null without it. */
   until: string | null;
   renews: boolean;
   /** A free trial. */
@@ -37,7 +37,7 @@ export interface Licence {
     homework: boolean;
     schoolCode: boolean;
   };
-  /** On the free plan after a licence: when it ended. */
+  /** After a licence: when it ended. */
   endedAt: string | null;
   school: { name: string } | null;
 }
@@ -319,10 +319,10 @@ export function describeLimits(l: Licence["limits"]): string {
   return `${classes}, up to ${l.pupilsPerClass} pupils in each${extras}`;
 }
 
-/** "Free plan: 1 class, …", "Covered by your school's licence: …" */
+/** "No School Licence: …", "Covered by your school's licence: …" */
 export function describeLicence(l: Licence): string {
   const limits = describeLimits(l.limits);
-  if (l.plan === "free") return `Free plan (your school's teachers): ${limits}.`;
+  if (l.plan === "none") return "Your school has no School Licence, so you can't make classes yet. Ask your school's admin to start the licence or its 7-day free trial.";
   const name = `the School Licence${l.school ? ` for ${l.school.name}` : ""}`;
   return `${l.trial ? `Free trial of ${name}` : l.ums?.source === "school_licence" ? "Covered by your school's licence" : `On ${name}`}: ${limits}.`;
 }

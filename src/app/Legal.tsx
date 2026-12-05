@@ -91,8 +91,7 @@ export function Terms() {
       <h2>Plans and paying</h2>
       <ul>
         <li>
-          <b>Free:</b> playing, quick class games, and, for each teacher in a school that has joined, one class of up to 30 pupils with live class games and their
-          leaderboards. The free plan doesn't show each pupil's games and totals (pupil history).
+          <b>Free:</b> playing, and quick class games. There is no free plan for schools: a school's classes need the School Licence.
         </li>
         <li>
           <b>School Licence:</b> 20 classes of up to 30 pupils across the school, for every teacher in the school's account, with pupil history, homework, every
@@ -102,7 +101,7 @@ export function Terms() {
         </li>
         <li>
           <b>Free trial:</b> a school we have checked can try the School Licence free for 7 days, once. No card or payment details are taken, nothing is charged
-          and nothing renews: when the trial ends the school goes back to the free plan unless it buys the licence.
+          and nothing renews: when the trial ends the school's classes are paused unless it buys the licence.
         </li>
       </ul>
       <p>
@@ -120,8 +119,8 @@ export function Terms() {
 
       <h2>When the licence ends</h2>
       <p>
-        The school goes back to the free plan. Classes and results are kept while the school's agreement lasts, and pupil history shows again when the school
-        renews. Each teacher's first class carries on; the others are paused (no new pupils, games not recorded).
+        The school's classes are paused: no new pupils, and games are not recorded. Classes and results are kept while the school's agreement lasts, and show
+        again when the school renews.
       </p>
 
       <h2>Using the Materials Shop fairly</h2>
@@ -330,16 +329,16 @@ export function Refunds() {
       <p>
         Use the link in your Paddle receipt email, or <a href="https://paddle.net">paddle.net</a>, or write to us at <Fill k="email" /> with the
         email address you paid with. Refunds go back to the card or account you paid with; Paddle usually takes up to 10 working days. When a
-        payment is refunded, the licence it paid for ends and the school goes back to the free plan; nothing is deleted.
+        payment is refunded, the licence it paid for ends and the school's classes are paused; nothing is deleted.
       </p>
       <h2>School licences paid by invoice</h2>
       <p>
         A school licence bought online follows the rules above. A school that pays by invoice can ask for a full refund within {days} days of
         paying; after that, refunds are as agreed on its invoice.
       </p>
-      <h2>Free plan and the free trial</h2>
+      <h2>The free trial</h2>
       <p>
-        The free plan and the 7-day free trial cost nothing (the trial takes no card and is never charged), so there is nothing to refund. If the school buys the
+        The 7-day free trial costs nothing (it takes no card and is never charged), so there is nothing to refund. If the school buys the
         licence after a trial, the refund rules above apply to that payment from the day it pays.
       </p>
     </LegalPage>

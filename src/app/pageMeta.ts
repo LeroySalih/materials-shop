@@ -15,10 +15,6 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
     title: "Pupils and quick games: free | The Materials Shop",
     description: "Pupils play every mode, topic and difficulty for free with no account, and anyone can host a quick class game where nothing about the players is kept.",
   },
-  "/pricing/free": {
-    title: "School free plan | The Materials Shop",
-    description: "For each teacher in a school that has joined: one class of up to 30 pupils with live games and a game leaderboard, free.",
-  },
   "/pricing/school-licence": {
     title: "School Licence: £100 a year | The Materials Shop",
     description: "20 classes across a school for every teacher, with pupil history, homework, shared pupil results and results by material type, for £100 a year.",

@@ -1,4 +1,4 @@
-// A page for each plan on the pricing page (/pricing/pupils, /pricing/free, /pricing/school-licence):
+// A page for each plan on the pricing page (/pricing/pupils, /pricing/school-licence):
 // what the plan includes, in full. Accounts come from schools only (docs/DATA-RULES.md).
 import type { ReactNode } from "react";
 import { PlanButtons } from "../teacher/PlanActions";
@@ -8,7 +8,6 @@ import { Link } from "./router";
 
 export const PLAN_PAGES = {
   pupils: "/pricing/pupils",
-  free: "/pricing/free",
   school: "/pricing/school-licence",
 } as const;
 
@@ -46,7 +45,6 @@ function PlanPage({
         <p className="row">{action}</p>
         <nav className="legal-links" aria-label="Plans">
           <Link to={PLAN_PAGES.pupils}>Pupils and quick games</Link>
-          <Link to={PLAN_PAGES.free}>School: free plan</Link>
           <Link to={PLAN_PAGES.school}>School Licence</Link>
           <Link to="/pricing">Compare the plans</Link>
         </nav>
@@ -111,52 +109,6 @@ export function PupilsPlan() {
   );
 }
 
-export function FreePlan({ signedIn }: { signedIn: boolean }) {
-  return (
-    <PlanPage
-      id="plan-free"
-      title="School: free plan"
-      price="Free"
-      intro="For each teacher in a school that has joined and that we have checked, before the school buys the School Licence: run live games with one class, for as long as you like."
-      action={
-        <Link to={signedIn ? "/teacher" : "/signup"} className="btn">
-          {signedIn ? "Your teacher page" : "Ask your school to join"}
-        </Link>
-      }
-    >
-      <h2>What you get</h2>
-      <ul>
-        <li>
-          <b>1 class</b> of up to <b>30 pupils</b>, made in your school's account, with its join code, link and pupil cards.
-        </li>
-        <li>
-          <b>Live games in the lesson</b>: open a lobby, the class's pupils join from their start screen with one tap, and you start the game for everyone at once.
-        </li>
-        <li>
-          <b>A game leaderboard</b> to show on the board, live as pupils play.
-        </li>
-        <li>
-          <b>Set the game</b> for the class (mode, minutes, topics, difficulty), or let pupils choose.
-        </li>
-        <li>No card, and no time limit.</li>
-      </ul>
-      <h2>What isn't included</h2>
-      <ul>
-        <li>
-          <b>Pupil history</b>: each pupil's games, takings and best day, and the spreadsheet download. Your pupils' games are still recorded, so they're there when
-          your school buys the licence.
-        </li>
-        <li>More than one class, homework, shared school results and results by material type.</li>
-      </ul>
-      <h2>How teachers get an account</h2>
-      <p>
-        There are no accounts for individual teachers. Your school joins, we check it, and your school's admin invites you. Until then you can{" "}
-        <Link to="/host">host a quick class game</Link> with no account.
-      </p>
-    </PlanPage>
-  );
-}
-
 export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null }: { signedIn: boolean; quoteEmail: string; teacher?: Teacher | null }) {
   const invoice = quoteEmail ? `mailto:${quoteEmail}?subject=${encodeURIComponent("Materials Shop school licence by invoice")}` : "";
   return (
@@ -192,7 +144,7 @@ export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null }: { si
         <li>
           <b>Results by material type</b>: for timbers, metals, polymers, textiles, and papers and boards, the share of answers given full marks, part marks or lost.
         </li>
-        <li>Live games, the game leaderboard and quick class games, as on the free plan.</li>
+        <li>Live games in the lesson with the game leaderboard, and quick class games.</li>
       </ul>
       <h2>Free trial</h2>
       <ul>
@@ -200,7 +152,7 @@ export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null }: { si
           A school we have checked can try the School Licence free for {TRIAL_DAYS} days. The school's admin starts it here or in Your account, signed in with their
           school account. No card is needed.
         </li>
-        <li>Nothing to cancel: when the trial ends the school goes back to the free plan, unless it buys the licence. Nothing is deleted.</li>
+        <li>Nothing to cancel: when the trial ends the school's classes are paused, unless it buys the licence. Nothing is deleted.</li>
         <li>The trial can be used once.</li>
       </ul>
       <h2>Paying</h2>
@@ -220,7 +172,7 @@ export function SchoolLicencePlan({ signedIn, quoteEmail, teacher = null }: { si
       </ul>
       <h2>If the licence ends</h2>
       <p>
-        The school goes back to the free plan. Classes and results are kept, and show again when the school renews. If the school's agreement with us ends, its data
+        The school's classes are paused: they take no new pupils and record no games. Classes and results are kept, and show again when the school renews. If the school's agreement with us ends, its data
         is deleted.
       </p>
     </PlanPage>

@@ -1,6 +1,6 @@
 // Homework on a class page (docs/HOMEWORK.md): set the class a game with a due date, and see each
 // homework's completion list: who has done it, who is late, who has started and who hasn't, with
-// their results. The teacher plan and the school licence (`limits.homework`); on the free plan the
+// their results. The School Licence (`limits.homework`); without it the
 // section says what it would do. Another teacher's class in the school shows its homework read-only.
 import { useCallback, useEffect, useId, useState } from "react";
 import { SortHeader, useSort } from "../app/sort";
