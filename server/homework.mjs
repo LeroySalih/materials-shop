@@ -1,5 +1,5 @@
-// Homework (docs/HOMEWORK.md): a teacher on the teacher plan or a school licence (PLANS in
-// accounts.mjs, `homework`) sets a class a game: its settings, how many games to play to the end,
+// Homework (docs/HOMEWORK.md): a teacher whose school has the School Licence (UMS's `homework`
+// feature, billing.mjs) sets a class a game: its settings, how many games to play to the end,
 // and a due date. Pupils in the class see it on their start screen and play it; each game they play
 // for it is recorded with the homework's id. The teacher sees a completion list: who has done it
 // (on time or late), who has started, who is late, and who hasn't started, with their results.
@@ -119,7 +119,7 @@ export function createHomework(db, h, accounts) {
     return out;
   }
 
-  const planError = (licence) => (licence.limits.homework ? null : "Homework with due dates comes with the teacher plan. Upgrade in Your account to set it.");
+  const planError = (licence) => (licence.limits.homework ? null : "Homework with due dates comes with your school's School Licence.");
 
   /** Requests under /api/classes/<id>/homework. Returns null for other paths. */
   async function handleTeacher(req, res, { t, c, mine, licence, rest }) {

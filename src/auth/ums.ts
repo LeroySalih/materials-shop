@@ -50,6 +50,9 @@ export function signInErrorMessage(code: string | null): string | null {
       context: "Your school account can't use Materials Shop at the moment. Ask your teacher.",
       app_access_pending: "Your account is waiting to be allowed into Materials Shop. Ask your teacher.",
       app_access_revoked: "Your account can no longer use Materials Shop. Ask your teacher.",
+      no_school: "Your account isn't in a school that uses Materials Shop. Teachers get an account when their school invites them; you can still host a quick class game without one.",
+      app_holds_no_personal_data: "Materials Shop can't use school accounts in this group. Ask your school.",
+      invitation_required: "Teacher accounts come from your school's invitation. Ask the person who runs your school's account; you can still host a quick class game without one.",
       unreachable: "Couldn't reach the school sign-in service. Try again when you're online.",
     }[code] ?? "Sign-in didn't work. Please try again."
   );

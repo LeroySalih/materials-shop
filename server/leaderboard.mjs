@@ -1,30 +1,45 @@
-// The class leaderboard (docs/LEADERBOARD.md). A teacher starts a session and gets a join code;
-// pupils join with it, signed in with DINO or as guests with a nickname, and every game they play
-// in the session reports its takings as it goes. The teacher's board ranks each pupil's best game.
+// Class games and quick class games (docs/LEADERBOARD.md, docs/DATA-RULES.md).
 //
-//   POST /api/sessions                                  a teacher: start a session {settings, title, live, classId?} (a class within their plan)
-//   GET  /api/sessions                                  teacher: their sessions from the last 30 days
-//   GET  /api/sessions/<code>                           anyone: title, settings, whether it is open
-//   POST /api/sessions/<code>/join                      anyone: {name} as a guest, or a DINO (or, under UMS, context) Bearer token;
-//                                                       a class game's pupils: {classPupilId, classPupilToken}
+// A **class game** is started by a teacher (signed in with their school account) for one of their
+// UMS classes: the class's pupils join with their place in the class, named as UMS names them
+// ("Sam T."), and their games are kept with the class (classes.mjs) under the school's agreement.
+//
+// A **quick class game** is a zero-data game: anyone can host one, with no account. The host gets a
+// random host token, held in that browser tab only; every player is given a random name by the
+// game ("red-wood-fox") and never types one; nobody signs in. When the game ends (the host ends it,
+// or OPEN_HOURS + GRACE_MINUTES pass) the session, its players and their games are deleted
+// (purgeOldSessions, run every few minutes). Nothing about a quick game is logged.
+//
+//   POST /api/sessions                                  {settings, live, classId?}: with classId, the class's teacher
+//                                                       starts a class game; without, anyone starts a quick game
+//                                                       and gets {hostToken} (rate-limited per address, in memory)
+//   GET  /api/sessions                                  teacher: their class games from the last 30 days
+//   GET  /api/sessions/<code>                           anyone: settings, whether it is open
+//   POST /api/sessions/<code>/join                      a quick game: anyone, {} (the game names them);
+//                                                       a class game: its pupils, {classPupilId, classPupilToken}
 //   GET  /api/sessions/<code>/players/<id>             the player (Bearer player token): has the live game started?
 //   POST /api/sessions/<code>/players/<id>/plays/<gameId>  the player (Bearer player token): {money, served, full, finished}
-//   GET  /api/sessions/<code>/board                     the session's teacher: the ranked board
-//   POST /api/sessions/<code>/open                      the session's teacher: {open: false} stops new games
-//   POST /api/sessions/<code>/start                     the session's teacher, live games: starts the game for everyone
+//   GET  /api/sessions/<code>/board                     the host (Bearer host token) or the class game's teacher: the ranked board
+//   POST /api/sessions/<code>/open                      the host or teacher: {open: false} stops new players and games
+//   POST /api/sessions/<code>/start                     the host or teacher, live games: starts the game for everyone
+//   POST /api/sessions/<code>/end                       the host of a quick game: ends it and deletes everything in it now
+//   POST /api/sessions/<code>/players/<id>/hidden       the host or teacher: {hidden: true} takes a player off the board
+//   POST /api/sessions/<code>/players/<id>/remove       the host or teacher: removes the player and their games (their token stops working)
 //
-// A live game waits in a lobby until the teacher starts it. Then every pupil plays one game with the
-// same settings and the same customers (one seed), starting together. Pupils who join after the start
-// begin straight away.
-//   POST /api/sessions/<code>/players/<id>/hidden       the session's teacher: {hidden: true} takes a pupil off the board
+// A live game waits in a lobby until the host starts it. Then every player plays one game with the
+// same settings and the same customers (one seed), starting together. Players who join after the
+// start begin straight away.
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
 export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no I, O, 0 or 1
 export const CODE_LENGTH = 6;
 export const OPEN_HOURS = 3; // a session takes new pupils and games for this long, unless the teacher stops it first
 export const GRACE_MINUTES = 35; // games already started may finish (a timed game is at most 30 minutes)
+/** Class games (a school's data) are kept this long; quick games only until they end. */
 export const KEEP_DAYS = 30;
 export const MAX_NAME = 20;
+const MAX_QUICK_PLAYERS = 60;
+const QUICK_GAMES_PER_HOUR = 20; // per address, in memory
 const MAX_PLAYS = 50; // games per pupil per session
 const PLAYING_MS = 3 * 60_000; // a game updated this recently counts as being played
 const ID = /^[a-z0-9-]{1,64}$/;
@@ -79,11 +94,28 @@ export function shortName(full) {
   return words.length > 1 ? `${first} ${[...words[words.length - 1]][0].toUpperCase()}.` : first;
 }
 
-/** A guest's nickname: letters, digits, spaces and - ' . only, at most 20 characters. */
-export function cleanNickname(raw) {
+/** A first name and initial from UMS's name for a pupil, for the class lists. */
+export function cleanName(raw) {
   if (typeof raw !== "string") return null;
-  const s = raw.normalize("NFC").replace(/[^\p{L}\p{N} '.-]/gu, "").replace(/\s+/g, " ").trim().slice(0, MAX_NAME).trim();
+  const s = raw.normalize("NFC").replace(/[^\p{L}\p{N} '.-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40).trim();
   return s.length ? s : null;
+}
+
+// A quick game's players are named colour-material-animal ("red-wood-fox"): the materials are the
+// game's own. 12 x 18 x 20 = 4320 names, so a game of 60 always finds a free one.
+export const NAME_COLOURS = ["red", "blue", "green", "gold", "pink", "teal", "grey", "lime", "plum", "navy", "amber", "white"];
+export const NAME_MATERIALS = ["oak", "beech", "balsa", "pine", "cedar", "plywood", "steel", "iron", "copper", "brass", "acrylic", "wool", "cotton", "calico", "denim", "felt", "paper", "card"];
+export const NAME_ANIMALS = ["fox", "owl", "otter", "badger", "hare", "wren", "seal", "lynx", "panda", "koala", "gecko", "heron", "bison", "moose", "tiger", "zebra", "llama", "robin", "squid", "whale"];
+const pick = (list) => list[randomInt(list.length)];
+
+/** A random player name not in `taken` (lower-case names already in the game). */
+export function randomName(taken = new Set()) {
+  for (let i = 0; i < 200; i++) {
+    const n = `${pick(NAME_COLOURS)}-${pick(NAME_MATERIALS)}-${pick(NAME_ANIMALS)}`;
+    if (!taken.has(n)) return n;
+  }
+  for (const c of NAME_COLOURS) for (const m of NAME_MATERIALS) for (const a of NAME_ANIMALS) if (!taken.has(`${c}-${m}-${a}`)) return `${c}-${m}-${a}`;
+  return null;
 }
 
 /**
@@ -128,44 +160,51 @@ export function rankPlayers(players, plays, nowMs) {
   return list;
 }
 
-/** Deletes sessions (and their players and plays) older than KEEP_DAYS. */
+/**
+ * Deletes quick games (no class) that have ended: stopped or past their time, plus the grace for
+ * games under way. Class games go after KEEP_DAYS. Players and plays go with their session.
+ */
 export function purgeOldSessions(db, now = new Date()) {
+  const graceAgo = new Date(now.getTime() - GRACE_MINUTES * 60_000).toISOString();
   const cutoff = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
-  return db.prepare("DELETE FROM sessions WHERE created_at < ?").run(cutoff).changes;
+  const quick = db.prepare("DELETE FROM sessions WHERE class_id IS NULL AND coalesce(closed_at, closes_at) < ?").run(graceAgo).changes;
+  const old = db.prepare("DELETE FROM sessions WHERE created_at < ?").run(cutoff).changes;
+  return quick + old;
 }
 
 /**
  * Returns a request handler for /api/sessions…, or null for other paths.
- * `h` gives the shared helpers: send, readBody, dinoUser (the Bearer token's DINO user, or null),
- * accounts (teachers and licences, accounts.mjs), codeTaken (a class already uses the code),
- * limited (per-address rate limit), now.
+ * `h` gives the shared helpers: send, readBody, accounts (teachers and plans, accounts.mjs),
+ * codeTaken (a class already uses the code), limited (rate limit, in memory), address, now.
  */
 export function createLeaderboard(db, h) {
   const q = {
     insertSession: db.prepare(
-      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed, class_id)
-       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed, :classId)`,
+      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed, class_id, host_hash)
+       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed, :classId, :hostHash)`,
     ),
     sessionByCode: db.prepare("SELECT * FROM sessions WHERE code = ?"),
     sessionsOf: db.prepare(
       `SELECT s.*, (SELECT count(*) FROM players p WHERE p.session_id = s.id) AS players
-       FROM sessions s WHERE owner_sub = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 50`,
+       FROM sessions s WHERE owner_sub = ? AND class_id IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 50`,
     ),
     setStarted: db.prepare("UPDATE sessions SET started_at = ? WHERE id = ? AND started_at IS NULL"),
     setOpen: db.prepare("UPDATE sessions SET closed_at = :closedAt, closes_at = :closesAt WHERE id = :id"),
+    removeSession: db.prepare("DELETE FROM sessions WHERE id = ?"),
     playersOf: db.prepare("SELECT id, name, hidden, joined_at AS joinedAt FROM players WHERE session_id = ?"),
     namesOf: db.prepare("SELECT lower(name) AS n FROM players WHERE session_id = ?"),
-    playerBySub: db.prepare("SELECT * FROM players WHERE session_id = ? AND dino_sub = ?"),
+    playerCount: db.prepare("SELECT count(*) AS n FROM players WHERE session_id = ?"),
     playerById: db.prepare("SELECT * FROM players WHERE session_id = ? AND id = ?"),
     playerByClassPupil: db.prepare("SELECT * FROM players WHERE session_id = ? AND class_pupil_id = ?"),
     classOf: db.prepare("SELECT * FROM classes WHERE id = ?"),
     classPupil: db.prepare("SELECT * FROM class_pupils WHERE class_id = ? AND id = ?"),
     insertPlayer: db.prepare(
       `INSERT INTO players (id, session_id, token_hash, dino_sub, name, joined_at, class_pupil_id)
-       VALUES (:id, :sessionId, :tokenHash, :dinoSub, :name, :joinedAt, :classPupilId)`,
+       VALUES (:id, :sessionId, :tokenHash, :sub, :name, :joinedAt, :classPupilId)`,
     ),
     setToken: db.prepare("UPDATE players SET token_hash = ? WHERE id = ?"),
     setHidden: db.prepare("UPDATE players SET hidden = ? WHERE id = ? AND session_id = ?"),
+    removePlayer: db.prepare("DELETE FROM players WHERE id = ? AND session_id = ?"),
     playsOf: db.prepare(
       `SELECT g.player_id AS playerId, g.money, g.served, g.full, g.finished, g.updated_at AS updatedAt
        FROM plays g JOIN players p ON p.id = g.player_id WHERE p.session_id = ?`,
@@ -186,6 +225,7 @@ export function createLeaderboard(db, h) {
   const isOpen = (s) => !s.closed_at && nowIso() < s.closes_at;
   /** Games already under way may still report until GRACE_MINUTES after the session stops. */
   const takesUpdates = (s) => nowIso() < minutesAfter(s.closed_at ?? s.closes_at, GRACE_MINUTES);
+  const isQuick = (s) => !s.class_id;
   const publicSession = (s) => ({
     code: s.code,
     title: s.title,
@@ -194,8 +234,12 @@ export function createLeaderboard(db, h) {
     live: Boolean(s.live),
     startedAt: s.started_at ?? null,
     classId: s.class_id ?? null,
+    /** A quick game: zero personal data, deleted when it ends. */
+    quick: isQuick(s),
     createdAt: s.created_at,
     closesAt: s.closed_at ?? s.closes_at,
+    /** When a quick game and everything in it is deleted. */
+    deletedAt: isQuick(s) ? minutesAfter(s.closed_at ?? s.closes_at, GRACE_MINUTES) : null,
   });
 
   function uniqueName(sessionId, name) {
@@ -230,31 +274,57 @@ export function createLeaderboard(db, h) {
     }));
   }
 
+  const bearerOf = (req) => /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? null;
+
   /** The player a request's Bearer player token belongs to, or null. */
   function playerOf(req, s, id) {
-    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    const bearer = bearerOf(req);
     const player = bearer && UUID.test(id) ? q.playerById.get(s.id, id) : null;
     return player && player.token_hash === hash(bearer) ? player : null;
   }
 
-  /** What a pupil needs to play: in a live game, the shared seed once it has started, and whether they've played. */
+  /** What a player needs to play: in a live game, the shared seed once it has started, and whether they've played. */
   function playerState(s, playerId) {
     if (!s.live) return {};
     return { seed: s.started_at ? s.seed : null, played: q.playCount.get(playerId).n > 0 };
   }
 
-  /** The teacher who started this session, or null. */
-  async function owner(req, s) {
+  /**
+   * Who runs this session: a quick game's host (its host token), or the teacher who started a class
+   * game. Returns { teacher } (null for a host) or null.
+   */
+  async function runner(req, s) {
+    if (s.host_hash) {
+      const bearer = bearerOf(req);
+      return bearer && hash(bearer) === s.host_hash ? { teacher: null } : null;
+    }
     const t = await h.accounts.teacher(req);
-    return t && t.row.id === s.owner_sub ? t : null;
+    return t && t.row.id === s.owner_sub ? { teacher: t } : null;
+  }
+
+  function insertSession(base) {
+    const createdAt = nowIso();
+    for (let tries = 0; tries < 10; tries++) {
+      const code = newCode();
+      if (h.codeTaken?.(code)) continue;
+      const s = { id: randomUUID(), code, createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60), seed: base.live ? randomInt(1, MAX_SEED) : null, ...base };
+      try {
+        q.insertSession.run(s);
+      } catch (e) {
+        if (/UNIQUE/.test(String(e))) continue;
+        throw e;
+      }
+      return q.sessionByCode.get(s.code);
+    }
+    return null;
   }
 
   async function handle(req, res, path) {
     const { send, readBody } = h;
 
     if (path === "/api/sessions") {
-      const t = await h.accounts.requireTeacher(req);
       if (req.method === "GET") {
+        const t = await h.accounts.requireTeacher(req);
         const since = new Date(h.now().getTime() - KEEP_DAYS * 86_400_000).toISOString();
         return send(res, 200, { sessions: q.sessionsOf.all(t.row.id, since).map((s) => ({ ...publicSession(s), players: s.players })) });
       }
@@ -262,39 +332,34 @@ export function createLeaderboard(db, h) {
       const body = await readBody(req);
       const parsed = parseSettings(body?.settings);
       if (parsed.error) return send(res, 400, { error: parsed.error });
-      const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
       const live = body?.live === true;
+
+      if (body?.classId === undefined || body?.classId === null) {
+        // A quick game: no account, no name, nothing kept after it ends.
+        if (h.limited(`quick:${h.address(req)}`, QUICK_GAMES_PER_HOUR)) return send(res, 429, { error: "Too many games started from here. Try again later." });
+        const hostToken = `host_${randomBytes(24).toString("base64url")}`;
+        const s = insertSession({ ownerSub: "", title: "", settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: null, hostHash: hash(hostToken) });
+        if (!s) return send(res, 503, { error: "Couldn't make a join code. Try again." });
+        return send(res, 201, { ...publicSession(s), hostToken });
+      }
+
+      const t = await h.accounts.requireTeacher(req);
+      const c = typeof body.classId === "string" && UUID.test(body.classId) ? q.classOf.get(body.classId) : null;
+      if (!c || c.teacher_id !== t.row.id || !c.ums_class_id) return send(res, 404, { error: "No such class." });
       if (live) h.accounts.requireLiveGames(t);
-      let classId = null;
-      if (body?.classId !== undefined && body?.classId !== null) {
-        const c = typeof body.classId === "string" && UUID.test(body.classId) ? q.classOf.get(body.classId) : null;
-        if (!c || c.teacher_id !== t.row.id) return send(res, 404, { error: "No such class." });
-        h.accounts.requireActiveClass(t, c.id, "start live games");
-        classId = c.id;
-      }
-      const createdAt = nowIso();
-      for (let tries = 0; tries < 10; tries++) {
-        const code = newCode();
-        if (h.codeTaken?.(code)) continue;
-        const s = { id: randomUUID(), code, ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), createdAt, closesAt: minutesAfter(createdAt, OPEN_HOURS * 60), live: live ? 1 : 0, seed: live ? randomInt(1, MAX_SEED) : null, classId };
-        try {
-          q.insertSession.run(s);
-        } catch (e) {
-          if (/UNIQUE/.test(String(e))) continue;
-          throw e;
-        }
-        return send(res, 201, publicSession(q.sessionByCode.get(s.code)));
-      }
-      return send(res, 503, { error: "Couldn't make a join code. Try again." });
+      h.accounts.requireActiveClass(t, c.id, "start live games");
+      const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+      const s = insertSession({ ownerSub: t.row.id, title, settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: c.id, hostHash: null });
+      if (!s) return send(res, 503, { error: "Couldn't make a join code. Try again." });
+      return send(res, 201, publicSession(s));
     }
 
     const m = /^\/api\/sessions\/([^/]+)(\/.*)?$/.exec(path);
     if (!m) return null;
     const code = normaliseCode(decodeURIComponent(m[1]));
     const rest = m[2] ?? "";
-    const address = String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
     // A whole class shares one school address, so the limit is generous; it only stops code guessing.
-    if ((rest === "" || rest === "/join") && h.limited(`join:${address}`, 300)) return send(res, 429, { error: "Too many tries. Wait a few minutes." });
+    if ((rest === "" || rest === "/join") && h.limited(`join:${h.address(req)}`, 300)) return send(res, 429, { error: "Too many tries. Wait a few minutes." });
     const s = code ? q.sessionByCode.get(code) : null;
     if (!s) return send(res, 404, { error: "There's no class game with that code. Check it with your teacher." });
 
@@ -303,49 +368,36 @@ export function createLeaderboard(db, h) {
     if (rest === "/join" && req.method === "POST") {
       const body = await readBody(req);
       const token = randomBytes(24).toString("base64url");
-      const signedIn = /^Bearer /.test(req.headers.authorization ?? "");
-      let sub = null;
-      let name = null;
-      let classPupilId = null;
-      if (body?.classPupilId !== undefined) {
-        // A pupil in the class this game is for: their place in the class is enough, no second code.
-        const p = s.class_id && typeof body.classPupilId === "string" && UUID.test(body.classPupilId) ? q.classPupil.get(s.class_id, body.classPupilId) : null;
-        if (!p || typeof body.classPupilToken !== "string" || p.token_hash !== hash(body.classPupilToken)) {
-          return send(res, 401, { error: "You're not in the class this game is for." });
-        }
-        classPupilId = p.id;
-        sub = p.dino_sub;
-        const existing = q.playerByClassPupil.get(s.id, p.id) ?? (sub ? q.playerBySub.get(s.id, sub) : undefined);
-        if (existing && takesUpdates(s)) {
-          q.setToken.run(hash(token), existing.id);
-          return send(res, 200, { playerId: existing.id, playerToken: token, name: existing.name, session: publicSession(s), ...playerState(s, existing.id) });
-        }
-        name = p.name;
-      } else if (signedIn) {
-        const u = await h.dinoUser(req);
-        if (!u) return send(res, 401, { error: "Couldn't check your sign-in. Sign in again, or sign out and join as a guest." });
-        sub = u.sub;
-        const existing = q.playerBySub.get(s.id, sub);
-        if (existing && takesUpdates(s)) {
-          q.setToken.run(hash(token), existing.id);
-          return send(res, 200, { playerId: existing.id, playerToken: token, name: existing.name, session: publicSession(s), ...playerState(s, existing.id) });
-        }
-        name = shortName(u.name) || cleanNickname(body?.name) || "Pupil";
-      } else {
-        name = cleanNickname(body?.name);
-        if (!name) return send(res, 400, { error: "Type a name for the leaderboard." });
+      if (isQuick(s)) {
+        // Nobody signs in or types a name: the game names each player.
+        if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
+        if (q.playerCount.get(s.id).n >= MAX_QUICK_PLAYERS) return send(res, 409, { error: "This class game is full." });
+        const name = randomName(new Set(q.namesOf.all(s.id).map((r) => r.n)));
+        const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), sub: null, name, joinedAt: nowIso(), classPupilId: null };
+        q.insertPlayer.run(player);
+        return send(res, 201, { playerId: player.id, playerToken: token, name, session: publicSession(s), ...playerState(s, player.id) });
+      }
+      // A class game: only the class's pupils, with their place in the class.
+      const p = typeof body?.classPupilId === "string" && UUID.test(body.classPupilId) ? q.classPupil.get(s.class_id, body.classPupilId) : null;
+      if (!p || typeof body.classPupilToken !== "string" || p.token_hash !== hash(body.classPupilToken)) {
+        return send(res, 401, { error: "This class game is for your teacher's class. Sign in with your school account and join from the start screen." });
+      }
+      const existing = q.playerByClassPupil.get(s.id, p.id);
+      if (existing && takesUpdates(s)) {
+        q.setToken.run(hash(token), existing.id);
+        return send(res, 200, { playerId: existing.id, playerToken: token, name: existing.name, session: publicSession(s), ...playerState(s, existing.id) });
       }
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
-      const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), dinoSub: sub, name: uniqueName(s.id, name), joinedAt: nowIso(), classPupilId };
+      const player = { id: randomUUID(), sessionId: s.id, tokenHash: hash(token), sub: p.dino_sub, name: uniqueName(s.id, p.name), joinedAt: nowIso(), classPupilId: p.id };
       q.insertPlayer.run(player);
       return send(res, 201, { playerId: player.id, playerToken: token, name: player.name, session: publicSession(s), ...playerState(s, player.id) });
     }
 
     const me = /^\/players\/([0-9a-f-]{36})$/.exec(rest);
     if (me && req.method === "GET") {
-      // Pupils in a lobby ask every few seconds, so this is not rate-limited; it needs their token.
+      // Players in a lobby ask every few seconds, so this is not rate-limited; it needs their token.
       const player = playerOf(req, s, me[1]);
-      if (!player) return send(res, 401, { error: "Join the class game again." });
+      if (!player) return send(res, 401, { error: "You're no longer in this class game. Join it again with the code." });
       return send(res, 200, { session: publicSession(s), ...playerState(s, player.id) });
     }
 
@@ -353,7 +405,7 @@ export function createLeaderboard(db, h) {
     if (m2 && req.method === "POST") {
       const gameId = m2[2];
       const player = playerOf(req, s, m2[1]);
-      if (!player) return send(res, 401, { error: "Join the class game again." });
+      if (!player) return send(res, 401, { error: "You're no longer in this class game. Join it again with the code." });
       if (!UUID.test(gameId)) return send(res, 400, { error: "Bad game id." });
       const parsed = parseProgress(await readBody(req), JSON.parse(s.settings));
       if (parsed.error) return send(res, 400, { error: parsed.error });
@@ -381,45 +433,60 @@ export function createLeaderboard(db, h) {
         }
       }
       const all = board(s);
-      const me = all.find((x) => x.id === player.id);
+      const mine = all.find((x) => x.id === player.id);
       const of = all.filter((x) => x.rank !== null).length;
-      return send(res, 200, { rank: me?.rank ?? null, of });
+      return send(res, 200, { rank: mine?.rank ?? null, of });
     }
 
+    const who = await runner(req, s);
+    const notYours = (doing) => send(res, 401, { error: `Only whoever started this class game can ${doing}.` });
+
     if (rest === "/board" && req.method === "GET") {
-      if (!(await owner(req, s))) return send(res, 401, { error: "Only the teacher who started this class game can see its board." });
+      if (!who) return notYours("see its board");
       return send(res, 200, { session: publicSession(s), players: board(s) });
     }
 
     if (rest === "/open" && req.method === "POST") {
-      const t = await owner(req, s);
-      if (!t) return send(res, 401, { error: "Only the teacher who started this class game can change it." });
+      if (!who) return notYours("change it");
       const body = await readBody(req);
       if (typeof body?.open !== "boolean") return send(res, 400, { error: "Expected {open: true|false}." });
-      if (body.open && s.class_id) h.accounts.requireActiveClass(t, s.class_id, "reopen class games");
+      if (body.open && who.teacher && s.class_id) h.accounts.requireActiveClass(who.teacher, s.class_id, "reopen class games");
+      if (body.open && isQuick(s) && !takesUpdates(s)) return send(res, 410, { error: "This game has ended. Start a new one." });
       if (body.open) q.setOpen.run({ id: s.id, closedAt: null, closesAt: minutesAfter(nowIso(), OPEN_HOURS * 60) });
       else if (isOpen(s)) q.setOpen.run({ id: s.id, closedAt: nowIso(), closesAt: s.closes_at });
       return send(res, 200, publicSession(q.sessionByCode.get(s.code)));
     }
 
     if (rest === "/start" && req.method === "POST") {
-      const t = await owner(req, s);
-      if (!t) return send(res, 401, { error: "Only the teacher who started this class game can start it." });
-      if (!s.live) return send(res, 400, { error: "This class game isn't a live game: pupils start when they're ready." });
-      h.accounts.requireLiveGames(t);
-      if (s.class_id) h.accounts.requireActiveClass(t, s.class_id, "start live games");
+      if (!who) return notYours("start it");
+      if (!s.live) return send(res, 400, { error: "This class game isn't a live game: players start when they're ready." });
+      if (who.teacher) {
+        h.accounts.requireLiveGames(who.teacher);
+        if (s.class_id) h.accounts.requireActiveClass(who.teacher, s.class_id, "start live games");
+      }
       if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Start a new one." });
       q.setStarted.run(nowIso(), s.id);
       return send(res, 200, publicSession(q.sessionByCode.get(s.code)));
     }
 
-    const hide = /^\/players\/([0-9a-f-]{36})\/hidden$/.exec(rest);
-    if (hide && req.method === "POST") {
-      if (!(await owner(req, s))) return send(res, 401, { error: "Only the teacher who started this class game can change it." });
+    if (rest === "/end" && req.method === "POST") {
+      if (!who) return notYours("end it");
+      if (!isQuick(s)) return send(res, 400, { error: "A class game is stopped with {open: false}; its games stay with the class." });
+      q.removeSession.run(s.id);
+      return send(res, 200, { ended: true, deleted: true });
+    }
+
+    const pl = /^\/players\/([0-9a-f-]{36})\/(hidden|remove)$/.exec(rest);
+    if (pl && req.method === "POST") {
+      if (!who) return notYours("change it");
+      if (pl[2] === "remove") {
+        if (!q.removePlayer.run(pl[1], s.id).changes) return send(res, 404, { error: "No such player." });
+        return send(res, 200, { id: pl[1], removed: true });
+      }
       const body = await readBody(req);
       if (typeof body?.hidden !== "boolean") return send(res, 400, { error: "Expected {hidden: true|false}." });
-      if (!q.setHidden.run(body.hidden ? 1 : 0, hide[1], s.id).changes) return send(res, 404, { error: "No such pupil." });
-      return send(res, 200, { id: hide[1], hidden: body.hidden });
+      if (!q.setHidden.run(body.hidden ? 1 : 0, pl[1], s.id).changes) return send(res, 404, { error: "No such player." });
+      return send(res, 200, { id: pl[1], hidden: body.hidden });
     }
 
     return send(res, 404, { error: "Not found." });

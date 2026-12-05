@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer } from "../server/api.mjs";
 import { openDb } from "../server/db.mjs";
+import { purgeOldSessions } from "../server/leaderboard.mjs";
 import { parsePeopleCsv, planMapping } from "../server/map-ums-users.mjs";
 import { readCookie, sealer } from "../server/oidc.mjs";
 import { capacityFor, capacityForClass, createJwks, guardianOf, normaliseCaps, TokenError, verifyContextToken, type UmsCap, type UmsConfig } from "../server/ums.mjs";
@@ -377,6 +378,8 @@ function umsBilling(url: URL, method: string, bearer: string, body: string): Res
     }
     if (method !== "POST") return null;
     expect(plan).toBe("materials-shop-school");
+    // Noor's own group isn't a verified school: UMS refuses trials and checkout there.
+    if (grp === "g-home") return Response.json({ error: "school_not_verified", message: "School not verified" }, { status: 403 });
     if (!managers.has(sub)) return Response.json({ error: "forbidden", message: "Only the group's owner…" }, { status: 403 });
     if (g[2] === "checkout") return Response.json({ transaction_id: "txn_2", checkout_url: `${UMS}/billing/checkout?_ptxn=txn_2` }, { status: 201 });
     if (trialsUsed.has(grp)) return Response.json({ error: "trial_used", message: "This group has already had its free trial" }, { status: 409 });
@@ -562,7 +565,8 @@ describe("UMS sign-in flow", () => {
   it("a teacher capacity gets the teacher area, keyed on sub; a pupil doesn't", async () => {
     const t = (await session(await signIn("leroy"))).token;
     const me = await (await api("/api/teacher/me", t)).json();
-    expect(me).toMatchObject({ via: "ums", name: "Leroy Salih", admin: true, email: null });
+    expect(me).toMatchObject({ via: "ums", name: "Leroy Salih", admin: true });
+    expect(me).not.toHaveProperty("email");
     expect((db.prepare("SELECT dino_sub FROM teachers").get() as { dino_sub: string }).dino_sub).toBe("leroy");
     expect((await api("/api/flags", t)).status).toBe(200);
 
@@ -664,15 +668,16 @@ describe("UMS sign-in flow", () => {
     expect(r.status).toBe(403);
   });
 
-  it("the app's own email sign-in and password reset are off, and old email sign-ins don't count", async () => {
-    for (const p of ["signup", "signin", "forgot", "reset"]) {
-      expect((await fetch(`${base}/api/teacher/${p}`, { method: "POST", body: "{}" })).status).toBe(410);
+  it("the app's own email sign-in, password reset and licence codes are gone", async () => {
+    for (const p of ["signup", "signin", "forgot", "reset", "redeem", "school"]) {
+      expect((await fetch(`${base}/api/teacher/${p}`, { method: "POST", body: "{}" })).status).toBe(404);
     }
-    db.prepare("INSERT INTO teachers (id, email, created_at, trial_ends_at) VALUES ('t-mail', 'a@b.test', '2026-01-01', '2027-01-01')").run();
-    db.prepare("INSERT INTO auth_tokens (token_hash, teacher_id, created_at, expires_at) VALUES (?, 't-mail', '2026-01-01', '2027-01-01')").run(
-      createHash("sha256").update("ms_old").digest("hex"),
-    );
+    db.prepare("INSERT INTO teachers (id, email, password_hash, created_at, trial_ends_at) VALUES ('t-mail', 'a@b.test', 'scrypt$x$y', '2026-01-01', '2027-01-01')").run();
     expect((await api("/api/teacher/me", "ms_old")).status).toBe(401);
+    const t = (await session(await signIn("leroy"))).token;
+    for (const p of ["/api/admin/codes", "/api/admin/schools"]) expect((await api(p, t)).status).toBe(404);
+    const list = await (await api("/api/admin/teachers", t)).json();
+    expect(list.teachers.map((x: { id: string }) => x.id)).not.toContain("t-mail");
   });
 
   it("nothing is sent anywhere but Keycloak and UMS", async () => {
@@ -696,14 +701,9 @@ async function startSignIn(query = "") {
   return { to, finish };
 }
 
-describe("sign-up and joining happen in UMS", () => {
-  it("Create teacher account and Join your class go to UMS's pages, coming back to this site's sign-in", async () => {
-    const r = await fetch(`${base}/api/auth/signup?return=${encodeURIComponent("/pricing/teacher-paid")}`, { redirect: "manual" });
-    const to = new URL(r.headers.get("location")!);
-    expect(to.origin + to.pathname).toBe(`${UMS}/signup`);
-    expect(to.searchParams.get("app")).toBe("material-shop");
-    expect(to.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fpricing%2Fteacher-paid");
-
+describe("joining happens in UMS", () => {
+  it("there is no public teacher sign-up; Join your class goes to UMS's page, coming back to this site's sign-in", async () => {
+    expect((await fetch(`${base}/api/auth/signup?return=%2Fteacher`, { redirect: "manual" })).status).toBe(404);
     const j = new URL((await fetch(`${base}/api/auth/join?code=jn5ab&return=/play`, { redirect: "manual" })).headers.get("location")!);
     expect(j.origin + j.pathname).toBe(`${UMS}/join/JN5AB`);
     expect(j.searchParams.get("return_to")).toBe("https://shop.test/api/auth/login?return=%2Fplay");
@@ -731,6 +731,12 @@ describe("sign-up and joining happen in UMS", () => {
     refuseContext = "app_access_pending";
     const { finish } = await startSignIn();
     expect((await finish("sam")).headers.get("location")).toBe("/?signin_error=app_access_pending");
+  });
+
+  it.each(["no_school", "app_holds_no_personal_data"])("explains UMS's schools-only refusal %s", async (code) => {
+    refuseContext = code;
+    const { finish } = await startSignIn();
+    expect((await finish("sam")).headers.get("location")).toBe(`/?signin_error=${code}`);
   });
 
   it("refuses an id_token with the wrong nonce", async () => {
@@ -807,6 +813,64 @@ describe("classes in UMS", () => {
     expect(after.pupils).toEqual([expect.objectContaining({ name: "Sam T.", inUms: true })]);
   });
 
+  it("a class game: the teacher starts it for the class, only the class's pupils join, named as UMS names them; it's kept with the class", async () => {
+    const { token } = await teacher();
+    const cls = await (await post("/api/classes", token, { name: "7A" })).json();
+    const settings = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
+    const p = (await session(await signIn("sam"))).token;
+    inClass("sam", cls.id);
+    const joined = await (await post(`/api/class/${cls.code}/join`, p, {})).json();
+
+    expect((await post("/api/sessions", p, { settings, classId: cls.id, live: true })).status).toBe(401);
+    const game = await post("/api/sessions", token, { settings, classId: cls.id, live: true, title: "Lesson 3" });
+    expect(game.status).toBe(201);
+    const g = await game.json();
+    expect(g).toMatchObject({ quick: false, classId: cls.id, deletedAt: null });
+    expect(g).not.toHaveProperty("hostToken");
+    const status = await (await api(`/api/class/${cls.code}/pupils/${joined.pupilId}`, joined.pupilToken)).json();
+    expect(status.liveGame).toMatchObject({ code: g.code });
+
+    // Just the code isn't enough, and nobody can join with a name.
+    const anon = await fetch(`${base}/api/sessions/${g.code}/join`, { method: "POST", headers: json, body: JSON.stringify({ name: "Guest" }) });
+    expect(anon.status).toBe(401);
+    const sam = await fetch(`${base}/api/sessions/${g.code}/join`, { method: "POST", headers: json, body: JSON.stringify({ classPupilId: joined.pupilId, classPupilToken: joined.pupilToken }) });
+    expect(sam.status).toBe(201);
+    expect((await sam.json()).name).toBe("Sam T.");
+
+    const board = await (await api(`/api/sessions/${g.code}/board`, token)).json();
+    expect(board.players.map((x: { name: string }) => x.name)).toEqual(["Sam T."]);
+    expect((await api(`/api/sessions/${g.code}/board`, p)).status).toBe(401);
+    expect((await api("/api/sessions", token)).status).toBe(200);
+    expect((await (await api("/api/sessions", token)).json()).sessions).toEqual([expect.objectContaining({ code: g.code, players: 1 })]);
+    // Ended: kept with the class (a school's data), not deleted like a quick game.
+    expect((await post(`/api/sessions/${g.code}/end`, token, {})).status).toBe(400);
+    expect((await post(`/api/sessions/${g.code}/open`, token, { open: false })).status).toBe(200);
+    clock += 2 * 3_600_000;
+    purgeOldSessions(db, new Date(clock));
+    expect(db.prepare("SELECT count(*) AS n FROM sessions").get()).toEqual({ n: 1 });
+  });
+
+  it("a class from before school accounts takes no pupils or games; moving it to UMS drops its guest pupils", async () => {
+    const { token } = await teacher();
+    await api("/api/teacher/me", token);
+    const teacherId = (db.prepare("SELECT id FROM teachers").get() as { id: string }).id;
+    db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at) VALUES ('00000000-0000-4000-8000-0000000000c1', ?, 'Old', 'KLDAAA', '2026-11-01')").run(teacherId);
+    db.prepare("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000c1', ?, NULL, 'Guest', '2026-11-01')").run(createHash("sha256").update("guest-token").digest("hex"));
+    db.prepare("INSERT INTO class_pupils (id, class_id, token_hash, dino_sub, name, joined_at) VALUES ('00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000c1', 'x', 'sam-w', 'Sam T.', '2026-11-01')").run();
+    const view = await (await fetch(`${base}/api/class/KLDAAA`)).json();
+    expect(view).toMatchObject({ open: false, tracking: false });
+    const settings = { mode: "day", minutes: 5, categories: [], difficulty: "standard", pastPapersOnly: false };
+    const play = await fetch(`${base}/api/class/KLDAAA/pupils/00000000-0000-4000-8000-0000000000a1/plays/33333333-3333-4333-8333-333333333333`, {
+      method: "POST",
+      headers: { ...json, authorization: "Bearer guest-token" },
+      body: JSON.stringify({ settings, money: 0, served: 0, full: 0, finished: false }),
+    });
+    expect(play.status).toBe(410);
+    expect((await post("/api/sessions", token, { settings, classId: "00000000-0000-4000-8000-0000000000c1" })).status).toBe(404);
+    expect((await post("/api/classes/00000000-0000-4000-8000-0000000000c1/ums", token, {})).status).toBe(200);
+    expect(db.prepare("SELECT name FROM class_pupils").all()).toEqual([{ name: "Sam T." }]);
+  });
+
   it("the teacher can turn a pupil away", async () => {
     const { token } = await teacher();
     const cls = await (await post("/api/classes", token, { name: "7A" })).json();
@@ -856,7 +920,8 @@ describe("classes in UMS", () => {
     expect((await post("/api/classes", token, { name: "7A" })).status).toBe(201);
     expect((await post("/api/classes", token, { name: "7B" })).status).toBe(402);
     expect(umsClasses.size).toBe(1); // nothing made in UMS for a class refused here
-    expect((await post("/api/billing/trial", token, { plan: "teacher" })).status).toBe(200);
+    expect((await post("/api/billing/trial", token, { plan: "teacher" })).status).toBe(400); // the Teacher plan is retired
+    expect((await post("/api/billing/trial", token, { plan: "school" })).status).toBe(200);
     const linked = await post("/api/classes", token, { umsClassId: "c-7a" });
     expect(linked.status).toBe(201);
     expect(await linked.json()).toMatchObject({ name: "7A Design", ums: true });
@@ -927,7 +992,7 @@ describe("Your profile (/profile)", () => {
     expect((await api("/api/billing/status", t)).status).toBe(200);
     expect(JSON.parse((db.prepare("SELECT ums_plan FROM teachers").get() as { ums_plan: string }).ums_plan).plan).toBeTypeOf("object");
     const teacher = await (await api("/api/me/data", t)).json();
-    expect(teacher.teacher.plan).toBe("Teacher Free");
+    expect(teacher.teacher.plan).toBe("Free plan (your school)");
     expect(teacher.teacher).toMatchObject({ name: "Leroy Salih", classes: [{ name: "7A", code: cls.code, pupils: 1 }] });
     expect(teacher.classes).toEqual([]);
   });
@@ -942,36 +1007,53 @@ describe("plans from UMS", () => {
     return (await session(cookie)).token as string;
   };
 
-  it("a teacher starts on Teacher Free, starts their own 7-day trial in UMS, and gets pupil history and 5 classes", async () => {
+  it("a verified school's teacher starts on the free plan; the School Licence trial gives pupil history and more classes; its end leaves classes and results", async () => {
     const cookie = await signIn("leroy");
     let t = (await session(cookie)).token;
     const status = await (await api("/api/billing/status", t)).json();
-    expect(status).toMatchObject({ enabled: true, licence: { plan: "free", limits: { classes: 1, history: false } }, teacher: { coveredBySchool: false, trialUsed: false }, school: { canManage: true, trialUsed: false, planCode: "free" } });
+    expect(status).toMatchObject({ enabled: true, licence: { plan: "free", limits: { classes: 1, history: false } }, school: { canManage: true, trialUsed: false, planCode: "free" } });
+    expect(status).not.toHaveProperty("teacher");
     const cls = await (await post("/api/classes", t, { name: "7A" })).json();
     expect((await post("/api/classes", t, { name: "7B" })).status).toBe(402);
     expect((await api(`/api/classes/${cls.id}/games`, t)).status).toBe(402);
 
-    const trial = await post("/api/billing/trial", t, { plan: "teacher" });
+    // The Teacher plan is retired: no personal trial or checkout, and UMS's routes for them aren't called.
+    for (const what of ["trial", "checkout"]) {
+      const r = await post(`/api/billing/${what}`, t, { plan: "teacher" });
+      expect(r.status).toBe(400);
+      expect((await r.json()).error).toMatch(/retired/);
+    }
+    expect(log.some((l) => l.url.endsWith("/v1/me/trial") || l.url.endsWith("/v1/me/checkout"))).toBe(false);
+
+    const trial = await post("/api/billing/trial", t, { plan: "school" });
     expect(trial.status).toBe(200);
-    expect(await trial.json()).toMatchObject({ licence: { plan: "teacher", trial: true, ums: { source: "personal" } }, teacher: { trial: true, planCode: "materials-shop-teacher-paid" } });
+    expect(await trial.json()).toMatchObject({ licence: { plan: "school", trial: true } });
     expect((await post("/api/classes", t, { name: "7B" })).status).toBe(201);
     expect((await api(`/api/classes/${cls.id}/games`, t)).status).toBe(200);
 
-    // A second trial: UMS says it's used, and the buy button shows from then on.
-    const again = await post("/api/billing/trial", t, { plan: "teacher" });
+    const again = await post("/api/billing/trial", t, { plan: "school" });
     expect(again.status).toBe(409);
-    expect(await again.json()).toMatchObject({ code: "trial_used", error: /already had the free trial/ });
-    const checkout = await (await post("/api/billing/checkout", t, { plan: "teacher" })).json();
-    expect(checkout).toEqual({ url: `${UMS}/billing/checkout?_ptxn=txn_1` });
+    expect(await again.json()).toMatchObject({ code: "trial_used", error: /already had its free trial/ });
+    const checkout = await (await post("/api/billing/checkout", t, { plan: "school" })).json();
+    expect(checkout).toEqual({ url: `${UMS}/billing/checkout?_ptxn=txn_2` });
 
     // The trial ends in UMS: the next token has a new `ent`, so the app asks again. Back to free, nothing deleted.
-    plans.delete("leroy");
+    for (const x of ACCOUNT_GROUPS()) plans.delete(x.person);
     entVersion = "v-ended";
     t = await tokenFor(cookie);
     const me = await (await api("/api/teacher/me", t)).json();
     expect(me.licence).toMatchObject({ plan: "free", trial: false });
     const list = await (await api("/api/classes", t)).json();
     expect(list.classes.map((c: { tracking: boolean }) => c.tracking)).toEqual([true, false]);
+  });
+
+  it("an unverified school can't start a trial or buy: UMS's answer is explained", async () => {
+    const noor = (await (await pick(await signIn("noor"), "g-home")).json()).token;
+    for (const what of ["trial", "checkout"]) {
+      const r = await post(`/api/billing/${what}`, noor, { plan: "school" });
+      expect(r.status).toBe(403);
+      expect(await r.json()).toMatchObject({ code: "school_not_verified", error: /isn't verified yet/ });
+    }
   });
 
   it("asks UMS once per plan version, not on every request, and never trusts the browser", async () => {
@@ -1004,25 +1086,22 @@ describe("plans from UMS", () => {
     expect((await post("/api/billing/trial", leroy, { plan: "school" })).status).toBe(409);
   });
 
-  it("a teacher covered by their school's licence is told so, not sold a plan", async () => {
+  it("a teacher covered by their school's licence sees it; there are no licence codes", async () => {
     plans.set("leroy", ent("materials-shop-school", "school_licence"));
     const t = (await session(await signIn("leroy"))).token;
-    expect(await (await api("/api/billing/status", t)).json()).toMatchObject({ teacher: { coveredBySchool: true } });
-    const r = await post("/api/billing/checkout", t, { plan: "teacher" });
-    expect(r.status).toBe(409);
-    expect(await r.json()).toMatchObject({ code: "covered_by_school_licence" });
+    expect(await (await api("/api/billing/status", t)).json()).toMatchObject({ licence: { plan: "school", ums: { source: "school_licence" } } });
+    expect((await post("/api/teacher/redeem", t, { code: "ABCD-EFGH-JKLM" })).status).toBe(404);
+    expect((await api("/api/admin/codes", t)).status).toBe(404);
   });
 
-  it("licence codes and the admin's school licences are off: plans come only from UMS", async () => {
+  it("an old Teacher plan answer from UMS counts as the School Licence's features, never as a plan of its own", async () => {
+    plans.set("leroy", ent("materials-shop-teacher-paid", "personal"));
     const t = (await session(await signIn("leroy"))).token;
-    expect((await post("/api/teacher/redeem", t, { code: "ABCD-EFGH-JKLM" })).status).toBe(410);
-    expect((await post("/api/teacher/school", t, { code: "SCH-ABCDEF" })).status).toBe(410);
-    expect((await api("/api/admin/codes", t)).status).toBe(410);
-    expect((await api("/api/admin/schools", t)).status).toBe(410);
+    expect((await (await api("/api/teacher/me", t)).json()).licence.plan).toBe("school");
   });
 
   it("a class's pupils are counted against the teacher's last plan from UMS while the teacher is away", async () => {
-    plans.set("leroy", ent("materials-shop-teacher-paid", "personal"));
+    plans.set("leroy", ent("materials-shop-school", "school_licence"));
     const t = (await session(await signIn("leroy"))).token;
     await post("/api/classes", t, { name: "7A" });
     const second = await (await post("/api/classes", t, { name: "7B" })).json();
@@ -1034,15 +1113,9 @@ describe("plans from UMS", () => {
   });
 });
 
-describe("legacy mode is unchanged", () => {
-  it("has no /api/auth routes", async () => {
-    const legacy = createApiServer({ db: openDb(":memory:") });
-    await new Promise<void>((r) => legacy.listen(0, "127.0.0.1", r));
-    const r = await fetch(`http://127.0.0.1:${(legacy.address() as AddressInfo).port}/api/auth/session`);
-    expect(r.status).toBe(404);
-    // No paying without UMS.
-    expect(await (await fetch(`http://127.0.0.1:${(legacy.address() as AddressInfo).port}/api/billing/status`)).json()).toEqual({ enabled: false });
-    legacy.close();
+describe("UMS is the only sign-in", () => {
+  it("the API won't start without UMS's settings", () => {
+    expect(() => createApiServer({ db: openDb(":memory:") } as unknown as Parameters<typeof createApiServer>[0])).toThrow(/UMS settings/);
   });
 });
 

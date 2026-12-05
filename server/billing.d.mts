@@ -1,11 +1,11 @@
 export const UMS_APP: string;
-export const PLAN_CODES: { teacher: string; school: string };
+export const SCHOOL_PLAN: string;
 export function licenceFromUms(
   stored: { plan: { plan_code?: string; plan_name?: string; source?: string; is_trial?: boolean } | null; features: Record<string, unknown> } | null,
   schoolName?: string | null,
 ): {
   active: boolean;
-  plan: "free" | "teacher" | "school";
+  plan: "free" | "school";
   source: string;
   until: null;
   renews: boolean;

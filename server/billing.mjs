@@ -1,25 +1,30 @@
-// Plans and paying, through UMS (AUTH_PROVIDER=ums; docs/SUBSCRIPTIONS.md). UMS owns the catalog,
-// the 7-day free trials, Paddle and its webhooks: this app never calls Paddle. It asks UMS what the
-// signed-in teacher may do (`GET /v1/me/entitlements?app=material-shop`) and gates every feature
-// on that answer, never on what the browser says. Each call uses the teacher's UMS context token.
+// Plans and paying, through UMS (docs/SUBSCRIPTIONS.md, docs/DATA-RULES.md). UMS owns the catalog,
+// the School Licence's 7-day trial (verified schools only), Paddle and its webhooks: this app keeps
+// no Paddle logic. It asks UMS what the signed-in teacher may do
+// (`GET /v1/me/entitlements?app=material-shop`) and gates every feature on that answer, never on
+// what the browser says. Each call uses the teacher's UMS context token. The only plan sold is the
+// School Licence (materials-shop-school, £100 a year plus tax), bought by the school's admin; the
+// free plan is a verified school's teachers' base plan. The Teacher plan is retired.
 //
-//   GET  /api/billing/status                     the teacher's plan, and which trial and buy buttons to show
-//   POST /api/billing/trial    {plan}            starts a 7-day trial: "teacher" (their own) or "school" (their group)
-//   POST /api/billing/checkout {plan}            -> {url}: UMS's checkout page, to send the browser to
+//   GET  /api/billing/status                     the teacher's plan, and whether they may start the school's trial or buy
+//   POST /api/billing/trial    {plan: "school"}  starts the School Licence's 7-day trial for the teacher's group
+//   POST /api/billing/checkout {plan: "school"}  -> {url}: UMS's checkout page, to send the browser to
 //
 // The last answer from UMS is kept on the teacher's row (ums_plan), so a class's pupils are counted
 // against it while the teacher isn't signed in. It is asked again when the context token's `ent`
 // claim changes (UMS changes it with the plan), after ENT_MAX_AGE_MS, and on /api/billing/status.
-import { randomUUID } from "node:crypto";
-import { randomCode } from "./accounts.mjs";
+import { randomInt, randomUUID } from "node:crypto";
 
 export const UMS_APP = "material-shop";
-export const PLAN_CODES = { teacher: "materials-shop-teacher-paid", school: "materials-shop-school" };
+export const SCHOOL_PLAN = "materials-shop-school";
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/** schools.join_code is required by the table; nothing reads it now. */
+const filler = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 const ENT_MAX_AGE_MS = 10 * 60_000;
 
 /**
- * A teacher's licence (the shape computeLicence gives) from what UMS last said: `stored` is
- * `{plan, features}` from /v1/me/entitlements, or null (never asked: Teacher Free).
+ * A teacher's licence from what UMS last said: `stored` is
+ * `{plan, features}` from /v1/me/entitlements, or null (never asked: the free plan).
  */
 export function licenceFromUms(stored, schoolName = null) {
   const f = stored?.features && typeof stored.features === "object" ? stored.features : {};
@@ -35,7 +40,8 @@ export function licenceFromUms(stored, schoolName = null) {
     analysis: f.results_by_material === true,
     schoolCode: f.school_code === true,
   };
-  const plan = limits.perSchool || limits.schoolResults || limits.analysis ? "school" : limits.history || limits.homework ? "teacher" : "free";
+  // Anything beyond the free plan is the School Licence: the Teacher plan is retired.
+  const plan = limits.perSchool || limits.schoolResults || limits.analysis || limits.history || limits.homework ? "school" : "free";
   return {
     active: plan !== "free",
     plan,
@@ -46,7 +52,7 @@ export function licenceFromUms(stored, schoolName = null) {
     limits,
     endedAt: null,
     school: plan === "school" ? { name: schoolName || "Your school" } : null,
-    /** Where UMS says the plan comes from: "group", "personal" or "school_licence". */
+    /** Where UMS says the plan comes from: "group" or "school_licence". */
     ums: p ? { planCode: p.plan_code ?? null, planName: p.plan_name ?? null, source: p.source ?? null } : null,
   };
 }
@@ -59,13 +65,12 @@ class UmsError extends Error {
   }
 }
 
-/** `h`: send, readBody, now, fetchImpl, provider, limited. `umsOrigin`: UMS's base URL (null when not UMS). `getAccounts`: () => accounts. */
+/** `h`: send, readBody, now, fetchImpl, limited. `umsOrigin`: UMS's base URL. `getAccounts`: () => accounts. */
 export function createBilling(db, h, umsOrigin, getAccounts) {
-  const enabled = h.provider === "ums" && Boolean(umsOrigin);
+  const enabled = Boolean(umsOrigin);
   const q = {
     byId: db.prepare("SELECT * FROM teachers WHERE id = ?"),
     savePlan: db.prepare("UPDATE teachers SET ums_plan = ?, ums_plan_ent = ?, ums_plan_at = ?, school_id = ? WHERE id = ?"),
-    trialUsed: db.prepare("UPDATE teachers SET ums_teacher_trial_used = 1 WHERE id = ?"),
     schoolOf: db.prepare("SELECT * FROM schools WHERE ums_group_id = ?"),
     insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at, ums_group_id) VALUES (?, ?, ?, NULL, ?, ?)"),
   };
@@ -102,7 +107,7 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
     const id = randomUUID();
     for (let tries = 0; ; tries++) {
       try {
-        q.insertSchool.run(id, name, randomCode(6), nowIso(), groupId);
+        q.insertSchool.run(id, name, filler(), nowIso(), groupId);
         return id;
       } catch (e) {
         if (q.schoolOf.get(groupId)) return q.schoolOf.get(groupId).id; // made by a request at the same moment
@@ -136,13 +141,16 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
   }
 
   const MESSAGES = {
-    trial_used: "You've already had the free trial, so buy the plan instead.",
+    trial_used: "Your school has already had its free trial, so buy the licence instead.",
     covered_by_school_licence: "Your school's licence already covers you.",
+    school_not_verified: "Your school isn't verified yet, so it can't start a trial or buy. Ask the person who runs your school's account to finish verifying it with us.",
+    no_school: "Your account isn't in a school. Materials Shop's teacher area is for schools that have joined; ask your school.",
     trial_active: "The free trial is already running.",
     already_paid: "This is already paid for.",
     billing_not_configured: "Paying online isn't set up yet.",
     trials_off: "Free trials aren't offered just now.",
     forbidden: "Only your school's admin can do that. Ask them.",
+    not_found: "Paying online isn't set up for your school. Ask your school's admin.",
   };
   const fromUms = (send, res, e) => {
     if (!(e instanceof UmsError)) throw e;
@@ -184,12 +192,6 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
     return {
       enabled: true,
       licence,
-      teacher: {
-        coveredBySchool: licence.ums?.source === "school_licence",
-        trialUsed: Boolean(row.ums_teacher_trial_used),
-        planCode: licence.ums?.source === "personal" ? licence.ums.planCode : null,
-        trial: licence.ums?.source === "personal" && licence.trial,
-      },
       school,
     };
   }
@@ -211,13 +213,12 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
       const t = await signedIn(req);
       if (h.limited(`billing:${t.row.id}`, 20)) return send(res, 429, { error: "Too many tries. Try again later." });
       const body = await readBody(req);
-      const plan = body?.plan === "school" ? "school" : body?.plan === "teacher" ? "teacher" : null;
-      if (!plan) return send(res, 400, { error: "Choose the teacher plan or the school licence." });
+      if (body?.plan !== "school") return send(res, 400, { error: "The School Licence is the only plan: the Teacher plan has been retired." });
       const what = path.endsWith("/trial") ? "trial" : "checkout";
-      const target = plan === "teacher" ? `/v1/me/${what}` : `/v1/groups/${encodeURIComponent(t.ums.grp ?? "")}/${what}`;
-      if (plan === "school" && !t.ums.grp) return send(res, 400, { error: "Sign in with your school account first." });
+      if (!t.ums.grp) return send(res, 400, { error: "Sign in with your school account first." });
+      const target = `/v1/groups/${encodeURIComponent(t.ums.grp)}/${what}`;
       try {
-        const r = await ums(target, t.ums.token, { method: "POST", body: { plan_code: PLAN_CODES[plan] } });
+        const r = await ums(target, t.ums.token, { method: "POST", body: { plan_code: SCHOOL_PLAN } });
         if (what === "checkout") {
           const url = typeof r?.checkout_url === "string" && /^https:\/\//.test(r.checkout_url) ? r.checkout_url : null;
           if (!url) return send(res, 502, { error: "Couldn't open the checkout just now. Try again in a minute." });
@@ -225,7 +226,6 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
         }
         return send(res, 200, await status(t));
       } catch (e) {
-        if (e instanceof UmsError && e.code === "trial_used" && plan === "teacher") q.trialUsed.run(t.row.id);
         return fromUms(send, res, e);
       }
     }

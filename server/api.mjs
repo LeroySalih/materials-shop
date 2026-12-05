@@ -1,22 +1,19 @@
-// The game's API: plain Node and its built-in SQLite (db.mjs); nodemailer only for reset emails.
-// It holds flagged answers, the class leaderboard (leaderboard.mjs, docs/LEADERBOARD.md), teacher
-// accounts and licences (accounts.mjs), plans from UMS (billing.mjs) and classes (classes.mjs);
-// see docs/SUBSCRIPTIONS.md and docs/CLASSES.md.
+// The game's API: plain Node and its built-in SQLite (db.mjs), no dependencies. Everyone who signs
+// in does so with their school account (UMS: oidc.mjs and ums.mjs; docs/UMS-LOGIN.md). It follows
+// the UMS data rules (docs/DATA-RULES.md): a school's data only under its agreement, through UMS;
+// everything else is zero personal data (quick class games, flags, guests).
 //
-// Who is signed in depends on AUTH_PROVIDER: "legacy" (DINO tokens, plus email-and-password teachers)
-// or "ums" (UMS context tokens from a Keycloak sign-in, oidc.mjs and ums.mjs; docs/UMS-LOGIN.md).
-//
-//   /api/auth…                      sign-in with UMS (AUTH_PROVIDER=ums only): see oidc.mjs
-//   POST /api/flags                 anyone (guests too); rate-limited per address
-//   GET  /api/flags                 teachers: a DINO teacher/admin, or under UMS a teacher or school_admin capacity
-//   POST /api/flags/<id>/checked    teachers: marks a flag as checked ({"checked": false} undoes it)
-//   /api/sessions…                  the class leaderboard: see leaderboard.mjs
-//   /api/teacher…, /api/admin…      teacher accounts, licences, codes: see accounts.mjs
-//   /api/billing…                   plans, trials and checkout through UMS: see billing.mjs
-//   /api/classes…, /api/class/…, /api/my-classes   classes and their pupils: see classes.mjs
+//   /api/auth…                      sign-in with UMS: see oidc.mjs
+//   POST /api/flags                 anyone (guests too): a fixed reason, never typed text; rate-limited per address
+//   GET  /api/flags                 a UMS teacher or school_admin capacity
+//   POST /api/flags/<id>/checked    the same: marks a flag as checked ({"checked": false} undoes it)
+//   /api/sessions…                  class games and quick class games: see leaderboard.mjs
+//   /api/teacher…, /api/admin…      the teacher and their plan: see accounts.mjs
+//   /api/billing…                   the School Licence's trial and checkout through UMS: see billing.mjs
+//   /api/classes…, /api/class/…, /api/my-classes   UMS classes and their pupils: see classes.mjs
 //   GET  /api/me/data               the signed-in person: everything stored about them (profile.mjs)
 //
-// Run: node server/api.mjs   (env: see .env.example and docs/SUBSCRIPTIONS.md)
+// Run: node server/api.mjs   (env: see .env.example)
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
@@ -27,7 +24,6 @@ import { createAccounts } from "./accounts.mjs";
 import { createBilling } from "./billing.mjs";
 import { createClasses } from "./classes.mjs";
 import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
-import { createMailer } from "./mailer.mjs";
 import { createOidc } from "./oidc.mjs";
 import { createProfile } from "./profile.mjs";
 import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextToken } from "./ums.mjs";
@@ -35,9 +31,9 @@ import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextTok
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
 const MAX_BODY = 4096;
-const MAX_COMMENT = 500;
 const RATE_LIMIT = 30; // flags per address per hour
-const STAFF = ["teacher", "admin"];
+/** Why a pupil flags an answer: fixed choices only, so nobody can type personal data into a flag. */
+export const FLAG_REASONS = ["wrong-material", "wrong-reason", "unclear-question", "other"];
 
 /** Checks a flag from the game; returns the stored fields or an error message. */
 export function parseFlag(raw) {
@@ -45,42 +41,28 @@ export function parseFlag(raw) {
   for (const k of ["jobId", "matId", "propId"]) if (typeof raw[k] !== "string" || !ID.test(raw[k])) return { error: `Bad ${k}.` };
   if (!OUTCOMES.has(raw.outcome)) return { error: "Bad outcome." };
   if (typeof raw.contentVersion !== "string" || !/^\d+\.\d+\.\d+$/.test(raw.contentVersion)) return { error: "Bad contentVersion." };
-  const comment = typeof raw.comment === "string" ? raw.comment.trim().slice(0, MAX_COMMENT) : "";
+  if (!FLAG_REASONS.includes(raw.reason)) return { error: "Bad reason." };
   const gameId = typeof raw.gameId === "string" && /^[0-9a-f-]{36}$/.test(raw.gameId) ? raw.gameId : null;
-  return { flag: { jobId: raw.jobId, matId: raw.matId, propId: raw.propId, outcome: raw.outcome, contentVersion: raw.contentVersion, comment, gameId } };
+  return { flag: { jobId: raw.jobId, matId: raw.matId, propId: raw.propId, outcome: raw.outcome, contentVersion: raw.contentVersion, reason: raw.reason, gameId } };
 }
 
-/** "legacy" (DINO sign-in and email teachers, the default until UMS is tested) or "ums". */
-export const authProviderFromEnv = (env = process.env) => (String(env.AUTH_PROVIDER ?? "").trim().toLowerCase() === "ums" ? "ums" : "legacy");
-
 /**
- * `db` is an open database from openDb(). The rest default to "off" for tests: no Paddle, no email,
- * no admins.
+ * `db` is an open database from openDb(); `ums` the UMS settings (umsConfigFromEnv). Tests pass a
+ * fake `fetchImpl` and `now`.
  */
-export function createApiServer({
-  db,
-  dinoOrigin = "",
-  fetchImpl = fetch,
-  now = () => new Date(),
-  mailer = createMailer({}),
-  appOrigin = "",
-  adminEmails = [],
-  authProvider = "legacy",
-  ums: umsCfg = null,
-  umsJwks = null,
-}) {
-  const useUms = authProvider === "ums";
-  if (useUms && !umsCfg) throw new Error("AUTH_PROVIDER=ums needs the UMS settings.");
-  const jwks = useUms ? (umsJwks ?? createJwks(`${umsCfg.umsOrigin}/.well-known/jwks.json`, { fetchImpl })) : null;
-  const oidc = useUms ? createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks }, umsCfg) : null;
-  const umsAdmins = new Set(umsCfg?.adminPersonIds ?? []);
+export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(), appOrigin = "", ums: umsCfg, umsJwks = null }) {
+  if (!umsCfg) throw new Error("The API needs the UMS settings (UMS_ORIGIN, OIDC_ISSUER, MATERIAL_SHOP_OIDC_SECRET …).");
+  const jwks = umsJwks ?? createJwks(`${umsCfg.umsOrigin}/.well-known/jwks.json`, { fetchImpl });
+  const oidc = createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks }, umsCfg);
+  const umsAdmins = new Set(umsCfg.adminPersonIds ?? []);
   const insertFlag = db.prepare(
-    `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, comment, game_id)
-     VALUES (:id, :at, :jobId, :matId, :propId, :outcome, :contentVersion, :comment, :gameId)`,
+    `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, reason, game_id)
+     VALUES (:id, :at, :jobId, :matId, :propId, :outcome, :contentVersion, :reason, :gameId)`,
   );
+  // A comment typed before 5 Dec 2026 is still shown until server/retire-legacy.mjs clears it.
   const selectFlags = db.prepare(
     `SELECT id, at, job_id AS jobId, mat_id AS matId, prop_id AS propId, outcome,
-            content_version AS contentVersion, comment, game_id AS gameId, checked_at AS checkedAt
+            content_version AS contentVersion, reason, comment, game_id AS gameId, checked_at AS checkedAt
      FROM flags ORDER BY at DESC LIMIT 5000`,
   );
   const checkFlag = db.prepare("UPDATE flags SET checked_at = ? WHERE id = ?");
@@ -123,35 +105,7 @@ export function createApiServer({
   }
 
   /**
-   * The DINO user the bearer token belongs to, checked with DINO's userinfo: { sub, name, staff },
-   * or null. Cached for a minute per token, so a board refreshing every few seconds costs DINO little.
-   */
-  async function dinoUser(req) {
-    const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? "");
-    if (!m || !dinoOrigin) return null;
-    const key = createHash("sha256").update(m[1]).digest("hex");
-    const hit = userCache.get(key);
-    if (hit && hit.until > Date.now()) return hit.user;
-    let user = null;
-    try {
-      const r = await fetchImpl(`${dinoOrigin}/oauth/userinfo`, { headers: { Authorization: `Bearer ${m[1]}` } });
-      if (r.ok) {
-        const u = await r.json();
-        if (typeof u.sub === "string" && u.sub) {
-          const roles = Array.isArray(u.roles) ? u.roles : [];
-          user = { sub: u.sub, name: typeof u.name === "string" ? u.name : "", staff: roles.some((x) => STAFF.includes(x)), admin: roles.includes("admin") };
-        }
-      }
-    } catch {
-      user = null;
-    }
-    userCache.set(key, { user, until: Date.now() + 60_000 });
-    if (userCache.size > 1000) userCache.clear();
-    return user;
-  }
-
-  /**
-   * Under UMS: the person a context token (Bearer) belongs to, checked against UMS's keys:
+   * The person a UMS context token (Bearer) belongs to, checked against UMS's keys:
    * { sub, name, staff, reviewer, admin, caps, grp }, or null. `staff` is the teacher capacity
    * (the teacher area) and `reviewer` the capacity that may read flags, each found on its own.
    * The name comes from UMS and is kept in memory only.
@@ -186,20 +140,18 @@ export function createApiServer({
     return user;
   }
 
-  /** The signed-in user behind a request's Bearer token, whichever sign-in this server uses. */
-  const signedInUser = useUms ? umsUser : dinoUser;
-  const isStaff = async (req) => {
-    const u = await signedInUser(req);
-    return Boolean(useUms ? u?.reviewer : u?.staff);
-  };
+  const signedInUser = umsUser;
+  const isReviewer = async (req) => Boolean((await signedInUser(req))?.reviewer);
 
+  // The address is used for rate limits only, in memory (`limited`), and never logged or stored.
+  // cf-connecting-ip is read while the site is still behind the Cloudflare tunnel (docs/DATA-RULES.md).
   const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
-  const helpers = { send, readBody, readRaw, dinoUser: signedInUser, provider: authProvider, limited, now, address, fetchImpl, mailer, appOrigin, adminEmails };
+  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin };
   let accounts;
-  const billing = createBilling(db, helpers, useUms ? umsCfg.umsOrigin : null, () => accounts);
+  const billing = createBilling(db, helpers, umsCfg.umsOrigin, () => accounts);
   helpers.billing = billing;
   accounts = createAccounts(db, helpers);
-  const classes = createClasses(db, helpers, accounts, useUms ? { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience } : null);
+  const classes = createClasses(db, helpers, accounts, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience });
   const leaderboard = createLeaderboard(db, { ...helpers, accounts, codeTaken: classes.freeCodeCheck });
   const profile = createProfile(db);
 
@@ -212,8 +164,7 @@ export function createApiServer({
     }
 
     if (path === "/api/flags" && req.method === "POST") {
-      const address = String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
-      if (limited(`flag:${address}`)) return send(res, 429, { error: "Too many flags. Try again later." });
+      if (limited(`flag:${address(req)}`)) return send(res, 429, { error: "Too many flags. Try again later." });
       const parsed = parseFlag(await readBody(req));
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const flag = { id: randomUUID(), at: now().toISOString(), ...parsed.flag };
@@ -222,13 +173,13 @@ export function createApiServer({
     }
 
     if (path === "/api/flags" && req.method === "GET") {
-      if (!(await isStaff(req))) return send(res, 401, { error: "Sign in as a teacher." });
+      if (!(await isReviewer(req))) return send(res, 401, { error: "Sign in as a teacher." });
       return send(res, 200, { flags: selectFlags.all().map((r) => ({ ...r })) });
     }
 
     const m = /^\/api\/flags\/([0-9a-f-]{36})\/checked$/.exec(path);
     if (m && req.method === "POST") {
-      if (!(await isStaff(req))) return send(res, 401, { error: "Sign in as a teacher." });
+      if (!(await isReviewer(req))) return send(res, 401, { error: "Sign in as a teacher." });
       const body = await readBody(req).catch(() => null);
       const checked = !(body && body.checked === false);
       const { changes } = checkFlag.run(checked ? now().toISOString() : null, m[1]);
@@ -239,11 +190,10 @@ export function createApiServer({
     if (path === "/api/me/data" && req.method === "GET") {
       const u = await signedInUser(req);
       if (!u) return send(res, 401, { error: "Sign in to see your data." });
-      return send(res, 200, { ...profile.dataFor(u.sub), provider: authProvider });
+      return send(res, 200, { ...profile.dataFor(u.sub), provider: "ums" });
     }
 
     if (path.startsWith("/api/auth/")) {
-      if (!oidc) return send(res, 404, { error: "Sign-in here is off (AUTH_PROVIDER is not ums)." });
       const handled = await oidc.handle(req, res, path);
       if (handled !== null) return handled;
     }
@@ -274,11 +224,8 @@ export function createApiServer({
       send(res, e.status ?? 500, { error: e.status ? e.message : "Server error." });
     });
   });
-  /** Daily tidy-up: expired sign-ins. */
-  server.purge = () => {
-    accounts.purge();
-    oidc?.purge();
-  };
+  /** Tidy-up: expired sign-ins. */
+  server.purge = () => oidc.purge();
   return server;
 }
 
@@ -288,28 +235,21 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const file = join(dataDir, "materials-shop.db");
   const db = openDb(file);
   const port = Number(process.env.PORT ?? 3000);
-  const dinoOrigin = (process.env.DINO_ORIGIN ?? "").replace(/\/+$/, "");
-  const mailer = createMailer();
   const appOrigin = (process.env.APP_ORIGIN ?? "").replace(/\/+$/, "");
-  const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const authProvider = authProviderFromEnv();
-  const ums = authProvider === "ums" ? umsConfigFromEnv() : null;
-  if (ums && !ums.clientSecret) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but MATERIAL_SHOP_OIDC_SECRET is empty: nobody can sign in");
-  if (ums && !ums.appOrigin) console.error("materials-shop api: WARNING AUTH_PROVIDER=ums but APP_ORIGIN is empty: the redirect URI can't be built");
-  const server = createApiServer({ db, dinoOrigin, mailer, appOrigin, adminEmails, authProvider, ums });
+  const ums = umsConfigFromEnv();
+  if (!ums.clientSecret) console.error("materials-shop api: WARNING MATERIAL_SHOP_OIDC_SECRET is empty: nobody can sign in");
+  if (!ums.appOrigin) console.error("materials-shop api: WARNING APP_ORIGIN is empty: the redirect URI can't be built");
+  const server = createApiServer({ db, appOrigin, ums });
+  // Quick class games keep nothing once they end, so ended ones are deleted every few minutes;
+  // class games (a school's data) after 30 days; expired sign-ins with them.
   const tidy = () => {
     purgeOldSessions(db);
     server.purge();
   };
   tidy();
-  setInterval(tidy, 6 * 3_600_000).unref();
+  setInterval(tidy, 5 * 60_000).unref();
   server.listen(port, () => {
-    console.log(
-      `materials-shop api: listening on ${port}, database ${file}, sign-in ${authProvider}` +
-        (ums ? ` (UMS ${ums.umsOrigin}, redirect URI ${ums.appOrigin}/api/auth/callback), ` : `, DINO ${dinoOrigin || "off"}, `) +
-        `plans ${ums ? "from UMS" : "free and licence codes only"}, ` +
-        `email ${mailer.configured ? "on" : "off"}, admins ${adminEmails.length}${appOrigin ? "" : ", WARNING APP_ORIGIN not set (reset links won't work)"}`,
-    );
+    console.log(`materials-shop api: listening on ${port}, database ${file}, sign-in UMS ${ums.umsOrigin} (redirect URI ${ums.appOrigin}/api/auth/callback)`);
   });
   const stop = () => server.close(() => (db.close(), process.exit(0)));
   process.on("SIGTERM", stop);

@@ -270,6 +270,24 @@ const MIGRATIONS = [
   `ALTER TABLE ums_logins ADD COLUMN nonce TEXT;
    ALTER TABLE classes ADD COLUMN ums_class_id TEXT;
    CREATE UNIQUE INDEX classes_ums_class ON classes (ums_class_id) WHERE ums_class_id IS NOT NULL;`,
+
+  // 13: UMS data rules (5 Dec 2026, docs/DATA-RULES.md). UMS is the only sign-in and the only
+  // source of plans, so the app's own licences, codes, Paddle records and email sign-ins go:
+  // billing_events held raw Paddle webhooks (emails, addresses). Teachers' emails and password
+  // hashes stay until server/retire-legacy.mjs has been run (it maps or deletes those teachers).
+  // A quick class game is a zero-data game: hosted with a random host token (its hash here, no
+  // account), players named by the game, everything deleted when it ends (leaderboard.mjs).
+  // A flag gives a fixed reason instead of a typed comment.
+  `DROP TABLE IF EXISTS billing_events;
+   DROP TABLE IF EXISTS subscriptions;
+   DROP TABLE IF EXISTS code_redemptions;
+   DROP TABLE IF EXISTS codes;
+   DROP TABLE IF EXISTS auth_tokens;
+   DROP TABLE IF EXISTS reset_tokens;
+   ALTER TABLE teachers DROP COLUMN pending_school_name;
+   ALTER TABLE teachers DROP COLUMN ums_teacher_trial_used;
+   ALTER TABLE sessions ADD COLUMN host_hash TEXT;
+   ALTER TABLE flags ADD COLUMN reason TEXT;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

@@ -1,5 +1,6 @@
 // "Your data" (docs/PROFILE.md): everything this site's database holds about the signed-in person,
-// found by their id (the DINO user id, or under UMS the person_id, kept in the dino_sub columns).
+// found by their UMS person_id (kept in the dino_sub columns). Under the UMS data rules this is only
+// school data: quick class games and guests' play keep nothing that could be shown here.
 // Read-only, for the person themselves: GET /api/me/data with their own Bearer token.
 //
 // Flagged answers are not here: a flag stores no name, id or address, so none can be linked to anyone.
@@ -34,9 +35,9 @@ const answersCount = (raw) => {
   return Array.isArray(a) ? a.length : 0;
 };
 
-const PLAN_NAMES = { free: "Teacher Free", teacher: "Teacher Paid", school: "School Licence" };
+const PLAN_NAMES = { free: "Free plan (your school)", school: "School Licence" };
 
-/** The plan UMS last gave a teacher, as words ("Teacher Paid (free trial)"), or null. */
+/** The plan UMS last gave a teacher, as words ("School Licence (free trial)"), or null. */
 function planName(raw) {
   const stored = parseJson(raw);
   if (!stored) return null;
@@ -47,8 +48,8 @@ function planName(raw) {
 export function createProfile(db) {
   const q = {
     teacher: db.prepare(
-      `SELECT t.id, t.email, t.name, t.created_at, t.trial_ends_at, t.last_seen_at, t.ums_plan, t.ums_plan_at,
-              t.ums_mapped_at, t.pending_school_name, s.name AS school_name
+      `SELECT t.id, t.name, t.created_at, t.last_seen_at, t.ums_plan, t.ums_plan_at,
+              t.ums_mapped_at, s.name AS school_name
        FROM teachers t LEFT JOIN schools s ON s.id = t.school_id WHERE t.dino_sub = ?`,
     ),
     teacherClasses: db.prepare(
@@ -61,9 +62,6 @@ export function createProfile(db) {
       `SELECT s.code, s.title, s.created_at, s.live, c.name AS class_name,
               (SELECT count(*) FROM players p WHERE p.session_id = s.id) AS players
        FROM sessions s LEFT JOIN classes c ON c.id = s.class_id WHERE s.owner_sub = ? ORDER BY s.created_at DESC`,
-    ),
-    codes: db.prepare(
-      `SELECT c.code, r.at, r.ends_at FROM code_redemptions r JOIN codes c ON c.id = r.code_id WHERE r.teacher_id = ? ORDER BY r.at`,
     ),
     pupilClasses: db.prepare(
       `SELECT p.id, p.name, p.joined_at, c.name AS class_name, c.id AS class_id, t.name AS teacher_name
@@ -99,16 +97,12 @@ export function createProfile(db) {
     const teacher = t
       ? {
           name: t.name,
-          email: t.email ?? null,
           createdAt: t.created_at,
-          trialEndsAt: t.trial_ends_at,
           lastSeenAt: t.last_seen_at ?? null,
           school: t.school_name ?? null,
-          pendingSchoolName: t.pending_school_name ?? null,
           plan: planName(t.ums_plan),
           planCheckedAt: t.ums_plan_at ?? null,
           linkedToSchoolAccountAt: t.ums_mapped_at ?? null,
-          codes: q.codes.all(t.id).map((r) => ({ code: r.code, at: r.at, endsAt: r.ends_at })),
           classes: q.teacherClasses.all(t.id).map((c) => ({
             name: c.name,
             code: c.code,
