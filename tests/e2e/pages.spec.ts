@@ -68,37 +68,14 @@ test("an unknown address says so", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "There's no page here" })).toBeVisible();
 });
 
-test("the pricing page shows the plans, and schools paying by invoice write by email", async ({ page }) => {
-  await page.route("**/config.json", (r) =>
-    r.fulfill({ contentType: "application/json", body: JSON.stringify({ quoteEmail: "quotes@school.example", leaderboard: true }) }),
-  );
-  await page.goto("/");
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Pricing" }).click();
-  await expect(page.getByRole("heading", { name: "Pricing", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Teacher Paid" })).toHaveCount(0);
-  await expect(page.getByText("£20")).toHaveCount(0);
-  await expect(page.getByText("£100")).toBeVisible();
-  await expect(page.getByText(/free plan/i)).toHaveCount(0); // no free school plan (5 Dec 2026)
-  await expect(page.getByRole("heading", { name: "If the licence ends" })).toHaveCount(0);
-  await expect(page.getByText(/Results by material type/)).toBeVisible();
-  await expect(page.getByText("7-day free trial, no card needed", { exact: true })).toHaveCount(1);
-  await expect(page.locator(".current-plan")).toHaveCount(0); // signed out: no plan is theirs
-  await expect(page.getByText(/Prices exclude tax, which is added at checkout/).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in to try the School Licence" })).toHaveAttribute("href", "/signin?next=%2Fpricing%2Fschool-licence");
-  await expect(page.getByRole("link", { name: "Email us" })).toHaveAttribute("href", /^mailto:quotes@school\.example\?subject=/);
-  await noA11y(page);
-  await page.goto("/pricing/free"); // the old free plan's page
-  await expect(page).toHaveURL(/\/pricing\/school-licence$/);
-});
-
-test("the terms, privacy and refund pages open from the footer and the pricing page", async ({ page }) => {
+test("the terms, privacy and contact pages open from the footer", async ({ page }) => {
   await config(page);
   await page.goto("/");
   const footer = page.getByRole("contentinfo");
   await footer.getByRole("link", { name: "Terms of service" }).click();
   await expect(page).toHaveURL(/\/terms$/);
   await expect(page.getByRole("heading", { name: "Terms of service", level: 1 })).toBeVisible();
-  await expect(page.getByText("Paddle.com is the Merchant of Record for all our orders.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The School Licence" })).toBeVisible();
   await noA11y(page);
 
   await footer.getByRole("link", { name: "Privacy" }).click();
@@ -106,13 +83,7 @@ test("the terms, privacy and refund pages open from the footer and the pricing p
   await expect(page.getByRole("heading", { name: "Privacy notice", level: 1 })).toBeVisible();
   await noA11y(page);
 
-  await page.goto("/pricing");
-  await footer.getByRole("link", { name: "Refunds" }).click();
-  await expect(page).toHaveURL(/\/refunds$/);
-  await expect(page.getByRole("heading", { name: "Refund policy", level: 1 })).toBeVisible();
-  await noA11y(page);
-
-  await page.goto("/pricing");
+  await expect(footer.getByRole("link", { name: /Refund|Pricing/ })).toHaveCount(0);
   await footer.getByRole("link", { name: "Contact" }).click();
   await expect(page).toHaveURL(/\/contact$/);
   await expect(page.getByRole("heading", { name: "Contact", level: 1 })).toBeVisible();
@@ -126,28 +97,10 @@ test("the terms, privacy and refund pages open from the footer and the pricing p
   await expect(page.getByText(/Without an account, nothing about you is kept\./)).toBeVisible();
 });
 
-test("each plan on the pricing page opens a page describing it in full", async ({ page }) => {
-  await page.goto("/pricing");
-  for (const [plan, url, text] of [
-    ["Pupils and quick games", /\/pricing\/pupils$/, /Every game mode/],
-    ["School Licence", /\/pricing\/school-licence$/, /Results by material type/],
-  ] as const) {
-    await page.getByRole("link", { name: `Full details of ${plan}` }).click();
-    await expect(page).toHaveURL(url);
-    await expect(page.getByRole("heading", { name: plan, level: 1 })).toBeVisible();
-    await expect(page.getByText(text).first()).toBeVisible();
-    await noA11y(page);
-    await page.getByRole("link", { name: "Compare the plans" }).click();
-    await expect(page).toHaveURL(/\/pricing$/);
-  }
-  await page.getByRole("link", { name: "School Licence", exact: true }).click();
-  await expect(page).toHaveURL(/\/pricing\/school-licence$/);
-});
-
 test("the public pages are built as HTML with their own title and description, and the app takes over in the browser", async ({ browser }) => {
   // nginx serves dist/_pages/<page>.html for these addresses (deploy/nginx.conf); vite preview doesn't, so serve them here.
   const serve = async (ctx: BrowserContext) =>
-    ctx.route(/\/(pricing(\/[a-z-]+)?|terms|privacy|refunds)?$/, (r) => {
+    ctx.route(/\/(terms|privacy|contact)?$/, (r) => {
       const path = new URL(r.request().url()).pathname;
       return r.fulfill({ contentType: "text/html", body: readFileSync(`dist/_pages/${path === "/" ? "index" : path.slice(1)}.html`, "utf8") });
     });
@@ -155,12 +108,11 @@ test("the public pages are built as HTML with their own title and description, a
   const plain = await browser.newContext({ javaScriptEnabled: false });
   await serve(plain);
   const page = await plain.newPage();
-  await page.goto("/pricing/school-licence");
-  await expect(page.getByRole("heading", { name: "School Licence", level: 1 })).toBeVisible();
-  await expect(page.getByText(/Results by material type/).first()).toBeVisible();
-  await expect(page).toHaveTitle("School Licence: £100 a year | The Materials Shop");
-  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /20 classes across a school/);
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/pricing\/school-licence$/);
+  await page.goto("/privacy");
+  await expect(page.getByRole("heading", { name: "Privacy notice", level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle(/Privacy/);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /What the Materials Shop stores/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/privacy$/);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
   await plain.close();
@@ -169,11 +121,11 @@ test("the public pages are built as HTML with their own title and description, a
   const live = await browser.newContext();
   await serve(live);
   const app = await live.newPage();
-  await app.goto("/pricing");
+  await app.goto("/terms");
   await expect(app.locator("header.sitebar")).toHaveCount(1);
-  await app.getByRole("link", { name: "Full details of Pupils and quick games" }).click();
-  await expect(app).toHaveURL(/\/pricing\/pupils$/);
-  await expect(app.getByRole("heading", { name: "Pupils and quick games", level: 1 })).toBeVisible();
+  await app.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
+  await expect(app).toHaveURL(/\/privacy$/);
+  await expect(app.getByRole("heading", { name: "Privacy notice", level: 1 })).toBeVisible();
   await noA11y(app);
   await live.close();
 });

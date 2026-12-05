@@ -82,10 +82,6 @@ export function Landing({ auth, teacherName, onJoinGame }: { auth: Auth; teacher
           <p className="hint">Accounts come from your school, under the school's agreement.</p>
         </li>
       </ul>
-      <p className="hint price">
-        Pupils always play free. Schools: £100 a year for the School Licence, with classes, pupil history, homework and results by material type.{" "}
-        <Link to="/pricing">See pricing</Link>
-      </p>
     </main>
   );
 }

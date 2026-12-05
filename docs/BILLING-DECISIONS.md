@@ -1,5 +1,8 @@
 # Checkout and billing: decisions to make
 
+**Superseded 05-12-2026 (Leroy): "remove all pricing information".** The site sells nothing and
+shows no prices; paying is UMS's alone. Kept as a record only.
+
 **Superseded 04-12-2026 (Leroy): billing moved to UMS.** UMS owns the plans, the 7-day no-card
 trials, the Paddle catalog, checkout and webhooks; this app reads the plan from UMS and has no
 Paddle code or settings (`docs/SUBSCRIPTIONS.md`; UMS's `docs/design/07-billing.md`). Prices are

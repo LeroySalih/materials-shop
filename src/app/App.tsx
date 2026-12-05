@@ -16,10 +16,8 @@ import { HostPage } from "./Host";
 import { Flags } from "./Flags";
 import { GroupPicker, Home } from "./Home";
 import { Landing } from "./Landing";
-import { Contact, Privacy, Refunds, Terms } from "./Legal";
+import { Contact, Privacy, Terms } from "./Legal";
 import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
-import { PupilsPlan, SchoolLicencePlan } from "./PlanPages";
-import { Pricing } from "./Pricing";
 import { Profile } from "./Profile";
 import { Link, matchPath, navigate, usePath } from "./router";
 import { SiteFooter } from "./SiteFooter";
@@ -234,14 +232,18 @@ export function App() {
         }}
       />,
     );
-  if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} teacher={teacher} />);
-  if (path === "/pricing/pupils") return withBar(<PupilsPlan />);
+  // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
+  if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
+  // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
+  if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
   // Retired plans (the Teacher plan; the school free plan, removed 5 Dec 2026) go to the School Licence.
-  if (path === "/pricing/free" || path === "/pricing/teacher-free" || path === "/pricing/teacher-paid") return <Redirect to="/pricing/school-licence" />;
-  if (path === "/pricing/school-licence") return withBar(<SchoolLicencePlan signedIn={Boolean(teacherName)} quoteEmail={auth.config.quoteEmail} teacher={teacher} />);
+  // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
+  if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
+  // The pricing pages are gone (Leroy, 5 Dec 2026): the School Licence is the school admin's, in UMS.
+  if (path === "/pricing" || path.startsWith("/pricing/")) return <Redirect to="/" />;
   if (path === "/terms") return withBar(<Terms />);
   if (path === "/privacy") return withBar(<Privacy />);
-  if (path === "/refunds") return withBar(<Refunds />);
+  if (path === "/refunds") return <Redirect to="/" />;
   if (path === "/contact") return withBar(<Contact />);
   if (path === "/profile") return withBar(<Profile auth={auth} teacher={teacher} saved={saved} membership={membership} classroom={classroom} />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);

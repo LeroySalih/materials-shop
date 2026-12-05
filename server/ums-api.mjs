@@ -187,8 +187,6 @@ export function createUmsApi(h, { umsOrigin, appOrigin = "", audience = UMS_APP,
   }
 
   /** The group's School Licence: who may buy it, its trial, when it ends. */
-  const subscription = (token, groupId) => get(`/v1/groups/${encodeURIComponent(groupId)}/subscription?app=${encodeURIComponent(audience)}`, token);
-  const groupPost = (token, groupId, what, body) => write(`/v1/groups/${encodeURIComponent(groupId)}/${what}`, token, { method: "POST", body });
 
-  return { myClasses, entitlements, licensedClasses, me, members, joinRequests, decide, createClass, pinCards, resetPin, subscription, groupPost, joinUrl, forget };
+  return { myClasses, entitlements, licensedClasses, me, members, joinRequests, decide, createClass, pinCards, resetPin, joinUrl, forget };
 }

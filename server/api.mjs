@@ -9,7 +9,6 @@
 //   POST /api/flags/<id>/checked    the same: marks a flag as checked ({"checked": false} undoes it)
 //   /api/sessions…                  class games and quick class games: see leaderboard.mjs
 //   /api/teacher/me                 the teacher and their plan, read from UMS: see accounts.mjs
-//   /api/billing…                   the School Licence's trial and checkout through UMS: see billing.mjs
 //   /api/classes…, /api/school…, /api/my-classes…   UMS classes and their games: see classes.mjs
 //
 // UMS is the only source of schools, classes, pupils, names, plans and covered classes: read live
@@ -25,7 +24,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openDb } from "./db.mjs";
 import { createAccounts } from "./accounts.mjs";
-import { createBilling } from "./billing.mjs";
 import { createClasses } from "./classes.mjs";
 import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
 import { createOidc } from "./oidc.mjs";
@@ -152,7 +150,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   const umsApi = createUmsApi({ fetchImpl, now }, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience, memoSeconds: umsCfg.memoSeconds ?? 20 });
   const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin };
   const accounts = createAccounts(db, helpers);
-  const billing = createBilling(helpers, () => accounts);
   const classes = createClasses(db, helpers, accounts);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts });
   const profile = createProfile(db);
@@ -208,10 +205,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
     }
     if (path.startsWith("/api/teacher/")) {
       const handled = await accounts.handle(req, res, path);
-      if (handled !== null) return handled;
-    }
-    if (path.startsWith("/api/billing/")) {
-      const handled = await billing.handle(req, res, path);
       if (handled !== null) return handled;
     }
     if (path.startsWith("/api/classes") || path.startsWith("/api/my-classes") || path === "/api/school" || path.startsWith("/api/school/")) {

@@ -6,10 +6,8 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import type { Auth } from "./auth/useAuth";
 import { Landing } from "./app/Landing";
-import { Contact, Privacy, Refunds, Terms } from "./app/Legal";
-import { PupilsPlan, SchoolLicencePlan } from "./app/PlanPages";
+import { Contact, Privacy, Terms } from "./app/Legal";
 import { PAGE_META } from "./app/pageMeta";
-import { Pricing } from "./app/Pricing";
 import { SiteFooter } from "./app/SiteFooter";
 import { SiteHeader } from "./app/SiteHeader";
 
@@ -29,24 +27,8 @@ export const STATIC_PAGES: StaticPage[] = [
     ...PAGE_META["/"]!,
     page: () => <Landing auth={SIGNED_OUT} teacherName={null} />,
   },
-  {
-    path: "/pricing",
-    ...PAGE_META["/pricing"]!,
-    page: () => <Pricing quoteEmail="" signedIn={false} />,
-  },
-  {
-    path: "/pricing/pupils",
-    ...PAGE_META["/pricing/pupils"]!,
-    page: () => <PupilsPlan />,
-  },
-  {
-    path: "/pricing/school-licence",
-    ...PAGE_META["/pricing/school-licence"]!,
-    page: () => <SchoolLicencePlan signedIn={false} quoteEmail="" />,
-  },
   { path: "/terms", ...PAGE_META["/terms"]!, page: () => <Terms /> },
   { path: "/privacy", ...PAGE_META["/privacy"]!, page: () => <Privacy /> },
-  { path: "/refunds", ...PAGE_META["/refunds"]!, page: () => <Refunds /> },
   { path: "/contact", ...PAGE_META["/contact"]!, page: () => <Contact /> },
 ];
 

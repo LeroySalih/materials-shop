@@ -6,14 +6,16 @@ every path to the app (`deploy/nginx.conf`, `try_files $uri /index.html`); the r
 
 | Address | Page | Who |
 | --- | --- | --- |
-| `/` | Landing page: what the game is, **Play now**, **Host a quick class game**, sign in, *Ask your school to join*, a link to pricing. | Everyone |
+| `/` | Landing page: what the game is, **Play now**, sign in, and for signed-in teachers **Host a quick class game**. | Everyone |
 | `/play` | The start screen: school sign-in (optional), the pupil's class and its homework, join a game with the code on the board, choose the game, **Open the shop**, and save or open a progress file. | Pupils, guests |
 | `/game` | The game itself, then the end-of-game summary. Opened directly it starts a practice game; a live game can't be restarted, so it goes back to `/play`. | Pupils, guests |
 | `/host` | Host a quick class game with no account ([LEADERBOARD.md](LEADERBOARD.md)): pick the game, then the board with the code, lobby, Remove, Start and *End the game and delete it*. The host token stays in that tab. | Anyone |
 | `/study` | Study the materials. | Everyone |
-| `/pricing` | The plans: pupils and quick games free; the School Licence £100 a year + tax (20 classes, pupil history, homework, shared results, results by material type; *Email us* to pay by invoice, to `QUOTE_EMAIL`). Signed in, the licence shows its trial and buy buttons from UMS (`src/teacher/PlanActions.tsx`, docs/SUBSCRIPTIONS.md). | Everyone |
-| `/pricing/pupils`, `/pricing/school-licence` | A full description of each plan (`src/app/PlanPages.tsx`). The old `/pricing/free`, `/pricing/teacher-free` and `/pricing/teacher-paid` go to the School Licence (there is no free school plan since 5 Dec 2026). | Everyone |
-| `/terms`, `/privacy`, `/refunds`, `/contact` | Terms of service, privacy notice, refund policy (draft; [LEGAL.md](LEGAL.md)) and how to reach us. | Everyone |
+| `/terms`, `/privacy`, `/contact` | Terms of service, privacy notice (draft; [LEGAL.md](LEGAL.md)) and how to reach us. | Everyone |
+
+There is no pricing information on the site (Leroy, 5 Dec 2026): `/pricing` and its plan pages,
+`/refunds`, prices, trials and buy buttons are gone, and the old addresses go to `/`. The School
+Licence is arranged by the school in UMS.
 | `/signin` | One **Sign in** button for the school account and *Sign in with a pupil card*. "Teachers get an account from their school." There is no sign-up or join page: accounts and joining are in UMS. | Teachers and pupils |
 | `/profile` | *Your profile* ([PROFILE.md](PROFILE.md)): the two modes, then everything kept about the person: their school account (UMS, read live, not stored), this site's database and this browser. | Anyone (the top bar links it when signed in) |
 | `/teacher` | The teacher page: plan, classes, make a class, quick class game (goes to `/host`), account, flagged answers. | Signed-in teachers |
@@ -34,7 +36,7 @@ sign-in that fails comes back to `/` with the reason shown.
 
 ## Static HTML for the public pages (search engines)
 
-The landing page, `/pricing`, the three plan pages, `/terms`, `/privacy`, `/refunds` and `/contact` are built as
+The landing page, `/terms`, `/privacy` and `/contact` are built as
 HTML at build time (`npm run build` runs `npm run prerender`: `src/prerender.tsx` renders each page
 as someone signed out, and `scripts/prerender.mjs` writes `dist/_pages/<page>.html` with the page's
 `<title>`, meta description, canonical address and Open Graph tags, plus `dist/sitemap.xml` and

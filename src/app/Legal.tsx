@@ -1,4 +1,4 @@
-// The terms of service (/terms), privacy notice (/privacy), refund policy (/refunds) and contact page (/contact). Written
+// The terms of service (/terms), privacy notice (/privacy) and contact page (/contact). Written
 // from what the app does (docs/DATA-RULES.md, UMS-LOGIN.md, SUBSCRIPTIONS.md, CLASSES.md, LEADERBOARD.md,
 // FLAGS.md): change them when it changes. The owner's details are in ./legal.ts.
 import type { ReactNode } from "react";
@@ -28,7 +28,6 @@ function LegalPage({ id, title, children }: { id: string; title: string; childre
         <nav className="legal-links" aria-label="Policies">
           <Link to="/terms">Terms of service</Link>
           <Link to="/privacy">Privacy notice</Link>
-          <Link to="/refunds">Refund policy</Link>
           <Link to="/contact">Contact</Link>
         </nav>
       </article>
@@ -88,33 +87,10 @@ export function Terms() {
         <li>If your school's agreement with us ends, its classes and results here are deleted.</li>
       </ul>
 
-      <h2>Plans and paying</h2>
-      <ul>
-        <li>
-          <b>Free:</b> playing, and quick class games. There is no free plan for schools: a school's classes need the School Licence.
-        </li>
-        <li>
-          <b>School Licence:</b> 20 classes of up to 30 pupils across the school, for every teacher in the school's account, with pupil history, homework, every
-          class's results shared between those teachers, and results by material type. The school's admin buys it for the school for the yearly price shown on
-          the <Link to="/pricing">pricing page</Link>. It renews each year until cancelled, and the school keeps it until the end of the year it has paid for. A
-          school that pays by invoice gets the licence for the period on its invoice.
-        </li>
-        <li>
-          <b>Free trial:</b> a school we have checked can try the School Licence free for 7 days, once. No card or payment details are taken, nothing is charged
-          and nothing renews: when the trial ends the school's classes are paused unless it buys the licence.
-        </li>
-      </ul>
+      <h2>The School Licence</h2>
       <p>
-        Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders. Paddle provides all customer
-        service inquiries and handles returns. Paddle's own{" "}
-        <a href="https://www.paddle.com/legal/checkout-buyer-terms" rel="noopener">
-          buyer terms
-        </a>{" "}
-        also apply to your payment. Prices exclude tax, which is added at checkout.
-      </p>
-      <p>
-        Refunds: see the <Link to="/refunds">refund policy</Link>. If we change the price, the new price applies from the next renewal, and we will show it before
-        then.
+        Playing and quick class games need no account. A school's classes, pupil history, homework and shared results need the School Licence, which the
+        school arranges through its school account. Its terms are agreed there, not on this site.
       </p>
 
       <h2>When the licence ends</h2>
@@ -141,7 +117,7 @@ export function Terms() {
       <h2>Availability</h2>
       <p>
         We aim to keep the site running, but we can't promise it will always be available or free of mistakes. We may change, add or remove features. If we
-        ever close the Materials Shop, we will give schools at least 30 days' notice and refund paid licences for the time left.
+        ever close the Materials Shop, we will give schools at least 30 days' notice.
       </p>
 
       <h2>Our responsibility to you</h2>
@@ -225,31 +201,23 @@ export function Privacy() {
       </p>
       <h3>Classes</h3>
       <p>
-        The class and its link to the school's class in the school account service; each pupil's account id; and for each game, its settings, takings, customers
-        served, full sales, times, the homework it was for, and each answer (the customer, the material picked, the material type and how it scored). This is
-        kept until the teacher removes the pupil or deletes the class, or the school's agreement ends. Teachers on the school's licence can see the results of the
+        The class's id in the school account service and its game settings; and for each game, the pupil's account id, its settings, takings, customers served,
+        full sales, times, the homework it was for, and each answer (the customer, the material picked, the material type and how it scored). Class names, class
+        lists and pupils' names are read from the school account service when a teacher's page needs them, not kept here. This is kept until the teacher takes
+        the class out of the Materials Shop, or the school's agreement ends. Teachers on the school's licence can see the results of the
         school's classes. A pupil's place in a class is remembered in their browser tab until it closes.
       </p>
       <h3>Class games</h3>
       <p>
-        A teacher's live game for their class shows each pupil as their first name and initial ("Sam T."). The board and its scores are kept for 30 days; the games
+        A teacher's live game for their class shows each pupil as their first name and initial ("Sam T."), read from the school account service
+        and not kept. The board and its scores are kept for 30 days; the games
         stay in the class's results.
       </p>
       <h3>Teachers</h3>
       <p>
-        Your account id, your name as the school account service gives it, when you first and last used the site, and your classes. We keep it while your school's
-        agreement lasts.
+        Your account id, with the class games you run and your classes' game settings and homework. Your name, school and classes are read from the school
+        account service when a page needs them, not kept here. We keep the rest while your school's agreement lasts.
       </p>
-      <h3>Paying</h3>
-      <p>
-        Paddle takes payments as the seller (Merchant of Record). The school's admin gives card and billing details to Paddle, not to us, and Paddle handles them
-        under its{" "}
-        <a href="https://www.paddle.com/legal/privacy" rel="noopener">
-          privacy notice
-        </a>
-        . Our school account service sends Paddle only an internal group number; <b>no pupil information goes to Paddle</b>, and this site sends Paddle nothing.
-      </p>
-
       <h2>Logs and backups</h2>
       <p>
         Our web server keeps no record of the pages people visit or of IP addresses. IP addresses are used in memory only, for up to an hour, to limit how often
@@ -280,16 +248,12 @@ export function Privacy() {
             outside Saudi Arabia, then sent on to our server. We are moving the site to its own certificate on our server, so that traffic goes straight to us.
           </li>
         )}
-        <li>
-          <b>Paddle</b>, for payments (see above).
-        </li>
       </ul>
 
       <h2>Cookies and browser storage</h2>
       <p>
         We use only what the site needs to work: one sign-in cookie for school accounts; your game settings in the browser's storage; and, until the tab closes,
-        your place in a class or game (and, for a quick game's host, the game's key). Paddle's checkout, which opens only when a school's admin chooses to pay, may
-        set its own cookies. There are no analytics or advertising cookies, so we don't ask you to accept any.
+        your place in a class or game (and, for a quick game's host, the game's key). There are no analytics or advertising cookies, so we don't ask you to accept any.
       </p>
 
       <h2>Your rights</h2>
@@ -306,45 +270,6 @@ export function Privacy() {
   );
 }
 
-export function Refunds() {
-  const days = LEGAL.refundDays;
-  return (
-    <LegalPage id="refunds" title="Refund policy">
-      <p>
-        <Who /> Payments for the School Licence are taken by our reseller Paddle (the Merchant of Record), which also handles refunds.
-      </p>
-      <h2>The School Licence</h2>
-      <ul>
-        <li>
-          <b>Within {days} days</b> of your first payment, or of a yearly renewal, you can ask for a full refund of that payment, for any reason.
-        </li>
-        <li>
-          After {days} days we don't refund the rest of the year, but the school's admin can cancel at any time so the licence doesn't renew. The school keeps
-          the licence until the end of the year it paid for.
-        </li>
-        <li>If we take a payment by mistake, or the service fails and we can't put it right, we refund it whenever you ask.</li>
-        <li>This doesn't affect any right to a refund you have by law.</li>
-      </ul>
-      <h2>How to ask</h2>
-      <p>
-        Use the link in your Paddle receipt email, or <a href="https://paddle.net">paddle.net</a>, or write to us at <Fill k="email" /> with the
-        email address you paid with. Refunds go back to the card or account you paid with; Paddle usually takes up to 10 working days. When a
-        payment is refunded, the licence it paid for ends and the school's classes are paused; nothing is deleted.
-      </p>
-      <h2>School licences paid by invoice</h2>
-      <p>
-        A school licence bought online follows the rules above. A school that pays by invoice can ask for a full refund within {days} days of
-        paying; after that, refunds are as agreed on its invoice.
-      </p>
-      <h2>The free trial</h2>
-      <p>
-        The 7-day free trial costs nothing (it takes no card and is never charged), so there is nothing to refund. If the school buys the
-        licence after a trial, the refund rules above apply to that payment from the day it pays.
-      </p>
-    </LegalPage>
-  );
-}
-
 export function Contact() {
   return (
     <LegalPage id="contact" title="Contact">
@@ -353,13 +278,8 @@ export function Contact() {
       </p>
       <h2>Write to us</h2>
       <p>
-        Email <Fill k="email" /> about anything: a question about the Materials Shop, your school joining, the School Licence or its free
-        trial, a school paying by invoice, a refund, your data or your pupils' data, or something in the game that looks wrong.
-      </p>
-      <h2>Payments and refunds</h2>
-      <p>
-        Payments are handled by Paddle, our merchant of record. For a receipt, a refund or to cancel, you can also use the link in your
-        Paddle receipt email or <a href="https://paddle.net">paddle.net</a>. See the <Link to="/refunds">refund policy</Link>.
+        Email <Fill k="email" /> about anything: a question about the Materials Shop, your school joining, your data or your pupils' data,
+        or something in the game that looks wrong.
       </p>
       <h2>A wrong answer in the game</h2>
       <p>

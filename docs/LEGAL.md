@@ -1,4 +1,8 @@
-# Terms, privacy and refunds
+# Terms and privacy
+
+**5 Dec 2026 (Leroy): no pricing information on the site.** `/refunds` is gone (it goes to `/`),
+and the terms, privacy and contact pages no longer mention prices, trials, paying, Paddle or
+refunds: the School Licence and its terms are the school's, in UMS. The text below is older.
 
 Three pages, in `src/app/Legal.tsx`, linked from the footer of every page (`src/app/SiteFooter.tsx`),
 the pricing page and *Your account*. Rewritten 5 Dec 2026 for the site's two modes

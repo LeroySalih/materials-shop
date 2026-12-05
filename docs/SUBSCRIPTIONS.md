@@ -1,3 +1,13 @@
+# Plans
+
+**5 Dec 2026 (Leroy): "remove all pricing information".** The site shows no prices, plans to buy,
+trials or checkout, and has no `/pricing`, `/refunds` or `/api/billing/*`. The School Licence is
+the school's, arranged in UMS by its admin. The site only reads what UMS says a teacher may do
+(`GET /v1/me/entitlements?app=material-shop`, `licenceFromUms` in `server/billing.mjs`, asked
+afresh on each request) and gates classes, pupil history, homework and shared results on it.
+Without the licence a teacher has no classes; quick class games need no account. What follows is
+the record of the earlier design.
+
 # Plans and paying
 
 Pupils always play free, and anyone can host a quick class game with no account. **Accounts are

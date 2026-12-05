@@ -6,19 +6,6 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
     description:
       "Run a shop, read each customer's job, pick the right material and say why. A free GCSE Design and Technology materials game for pupils, with quick class games for anyone and classes for schools.",
   },
-  "/pricing": {
-    title: "Pricing | The Materials Shop",
-    description:
-      "Pupils always play free and anyone can host a quick class game. Schools start free with one class per teacher; £100 a year for a school licence.",
-  },
-  "/pricing/pupils": {
-    title: "Pupils and quick games: free | The Materials Shop",
-    description: "Pupils play every mode, topic and difficulty for free with no account, and anyone can host a quick class game where nothing about the players is kept.",
-  },
-  "/pricing/school-licence": {
-    title: "School Licence: £100 a year | The Materials Shop",
-    description: "20 classes across a school for every teacher, with pupil history, homework, shared pupil results and results by material type, for £100 a year.",
-  },
   "/host": {
     title: "Host a quick class game | The Materials Shop",
     description: "Run a class game with no account: players get made-up names, and everything is deleted when the game ends.",
@@ -29,19 +16,15 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
   },
   "/terms": {
     title: "Terms of service | The Materials Shop",
-    description: "The terms for using the Materials Shop and paying for a plan.",
+    description: "The terms for using the Materials Shop.",
   },
   "/privacy": {
     title: "Privacy notice | The Materials Shop",
     description: "What the Materials Shop stores about pupils and teachers, why, and for how long.",
   },
-  "/refunds": {
-    title: "Refund policy | The Materials Shop",
-    description: "Refunds for the Materials Shop's school licence.",
-  },
   "/contact": {
     title: "Contact | The Materials Shop",
-    description: "How to reach the Materials Shop about plans, trials, refunds, data or a wrong answer.",
+    description: "How to reach the Materials Shop about your school joining, data or a wrong answer.",
   },
 };
 

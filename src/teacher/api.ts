@@ -212,15 +212,6 @@ export interface ClassGame extends PupilGame {
   pupil: string;
 }
 
-export type BillingStatus =
-  | { enabled: false }
-  | {
-      enabled: true;
-      licence: Licence;
-      /** Their school's (UMS group's) plan; null when UMS couldn't say. */
-      school: { canManage: boolean; trialUsed: boolean; planCode: string | null; trial: boolean; trialDaysLeft: number | null; endsAt: string | null } | null;
-    };
-
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -288,12 +279,6 @@ export const changeHomework = (token: string, classId: string, id: string, chang
   api<Homework>(`/api/classes/${classId}/homework/${id}`, { token, body: change });
 export const deleteHomework = (token: string, classId: string, id: string) => api<unknown>(`/api/classes/${classId}/homework/${id}`, { token, method: "DELETE" });
 
-/** The plan, the School Licence's trial and paying come from UMS (server/billing.mjs). */
-export const billingStatus = (token: string) => api<BillingStatus>("/api/billing/status", { token });
-export const startTrial = (token: string) => api<BillingStatus>("/api/billing/trial", { token, body: { plan: "school" } });
-export const startCheckout = (token: string) => api<{ url: string }>("/api/billing/checkout", { token, body: { plan: "school" } });
-
-
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
   return `${String(d.getDate()).padStart(2, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${d.getFullYear()}`;
@@ -314,7 +299,6 @@ export function describeLimits(l: Licence["limits"]): string {
 /** "No School Licence: …", "Covered by your school's licence: …" */
 export function describeLicence(l: Licence): string {
   const limits = describeLimits(l.limits);
-  if (!l.active || l.plan !== "school") return "Your school has no School Licence, so you can't make classes yet. Ask your school's admin to start the licence or its 7-day free trial.";
-  const name = `the School Licence${l.school ? ` for ${l.school.name}` : ""}`;
-  return `${l.trial ? `Free trial of ${name}` : l.ums?.source === "school_licence" ? "Covered by your school's licence" : `On ${name}`}: ${limits}.`;
+  if (!l.active || l.plan !== "school") return "Your school has no School Licence, so you can't make classes yet. Ask your school's admin.";
+  return `Covered by ${l.school ? `${l.school.name}'s` : "your school's"} licence: ${limits}.`;
 }

@@ -1,7 +1,7 @@
 // Writes the public pages (src/prerender.tsx) as static HTML after `vite build`, with each page's
 // title, description, canonical address and Open Graph tags, plus sitemap.xml and robots.txt.
 //
-//   dist/_pages/index.html, dist/_pages/pricing.html, dist/_pages/pricing/pupils.html, …
+//   dist/_pages/index.html, dist/_pages/terms.html, …
 //
 // nginx (deploy/nginx.conf) serves these for their addresses; every other address still gets the
 // app's shell, dist/index.html, which stays as it was (empty #root), so the offline app and its

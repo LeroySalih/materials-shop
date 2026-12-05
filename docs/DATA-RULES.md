@@ -56,3 +56,6 @@ data against UMS provided IDs"; "fine to remove existing data and clean start"):
 
 `retire-legacy.mjs` and `map-ums-users.mjs` are gone: there is nothing left to map or clear.
 `./scripts/deploy.sh` takes a backup before migration 15 runs.
+
+Later on 5 Dec Leroy removed all pricing information: no `/pricing`, `/refunds`, prices, trials or
+buy buttons, and no `/api/billing/*` ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)).

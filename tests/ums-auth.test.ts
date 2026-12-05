@@ -353,6 +353,11 @@ const ent = (code: string, source = "group", is_trial = false): Ent => ({ plan: 
 const subOf = (bearer: string) => JSON.parse(Buffer.from(bearer.split(".")[1] ?? "", "base64url").toString() || "{}") as { sub?: string; grp?: string };
 const ACCOUNT_GROUPS = () => Object.values(ACCOUNTS).flatMap((a) => a.groups);
 
+/** The school admin starts the School Licence trial in UMS (outside this site): every member of the group is covered. */
+function trialInUms(grp: string) {
+  for (const x of ACCOUNT_GROUPS().filter((x) => x.group_id === grp)) plans.set(x.person, ent("materials-shop-school", "group", true));
+}
+
 function umsBilling(url: URL, method: string, bearer: string, body: string): Response | null {
   const { sub = "", grp = "" } = subOf(bearer);
   const plan = JSON.parse(body || "{}").plan_code as string | undefined;
@@ -937,8 +942,7 @@ describe("classes in UMS", () => {
     expect(refused.status).toBe(402);
     expect((await refused.json()).error).toMatch(/need your school's School Licence/);
     expect(umsClasses.size).toBe(0); // nothing made in UMS for a class refused here
-    expect((await post("/api/billing/trial", token, { plan: "teacher" })).status).toBe(400); // the Teacher plan is retired
-    expect((await post("/api/billing/trial", token, { plan: "school" })).status).toBe(200);
+    trialInUms("g-school");
     expect((await post("/api/classes", token, { umsClassId: "c-7a" })).status).toBe(201);
   });
 
@@ -1124,32 +1128,17 @@ describe("plans from UMS", () => {
     return (await session(cookie)).token as string;
   };
 
-  it("a verified school's teacher has no plan until the School Licence trial; the trial gives classes and pupil history; its end pauses them, nothing deleted", async () => {
+  it("a teacher has no plan until the school's licence (or its trial) in UMS; its end pauses classes, nothing deleted", async () => {
     const cookie = await signIn("leroy");
     let t = (await session(cookie)).token;
-    const status = await (await api("/api/billing/status", t)).json();
-    expect(status).toMatchObject({ enabled: true, licence: { plan: "none", active: false, limits: { classes: 0, history: false, liveGames: false } }, school: { canManage: true, trialUsed: false, planCode: "free" } });
+    expect((await (await api("/api/teacher/me", t)).json()).licence).toMatchObject({ plan: "none", active: false, limits: { classes: 0, history: false, liveGames: false } });
     expect((await post("/api/classes", t, { name: "7A" })).status).toBe(402);
 
-    for (const what of ["trial", "checkout"]) {
-      const r = await post(`/api/billing/${what}`, t, { plan: "teacher" });
-      expect(r.status).toBe(400);
-      expect((await r.json()).error).toMatch(/retired/);
-    }
-    expect(log.some((l) => l.url.endsWith("/v1/me/trial") || l.url.endsWith("/v1/me/checkout"))).toBe(false);
-
-    const trial = await post("/api/billing/trial", t, { plan: "school" });
-    expect(trial.status).toBe(200);
-    expect(await trial.json()).toMatchObject({ licence: { plan: "school", trial: true } });
+    trialInUms("g-school");
+    expect((await (await api("/api/teacher/me", t)).json()).licence).toMatchObject({ plan: "school", trial: true });
     const cls = await (await post("/api/classes", t, { name: "7A" })).json();
     expect((await post("/api/classes", t, { name: "7B" })).status).toBe(201);
     expect((await api(`/api/classes/${cls.id}/games`, t)).status).toBe(200);
-
-    const again = await post("/api/billing/trial", t, { plan: "school" });
-    expect(again.status).toBe(409);
-    expect(await again.json()).toMatchObject({ code: "trial_used", error: /already had its free trial/ });
-    const checkout = await (await post("/api/billing/checkout", t, { plan: "school" })).json();
-    expect(checkout).toEqual({ url: `${UMS}/billing/checkout?_ptxn=txn_2` });
 
     // The trial ends in UMS: the next request sees it. Classes paused, nothing deleted.
     for (const x of ACCOUNT_GROUPS()) plans.delete(x.person);
@@ -1162,13 +1151,11 @@ describe("plans from UMS", () => {
     expect(db.prepare("SELECT count(*) AS n FROM shop_classes").get()).toEqual({ n: 2 });
   });
 
-  it("an unverified school can't start a trial or buy: UMS's answer is explained", async () => {
-    const noor = (await (await pick(await signIn("noor"), "g-home")).json()).token;
-    for (const what of ["trial", "checkout"]) {
-      const r = await post(`/api/billing/${what}`, noor, { plan: "school" });
-      expect(r.status).toBe(403);
-      expect(await r.json()).toMatchObject({ code: "school_not_verified", error: /isn't verified yet/ });
-    }
+  it("this site sells nothing: no billing, trial or checkout routes", async () => {
+    const t = (await session(await signIn("leroy"))).token;
+    expect((await api("/api/billing/status", t)).status).toBe(404);
+    for (const what of ["trial", "checkout"]) expect((await post(`/api/billing/${what}`, t, { plan: "school" })).status).toBe(404);
+    expect(log.some((l) => /\/(trial|checkout|subscription)$/.test(new URL(l.url).pathname))).toBe(false);
   });
 
   it("asks UMS on every request (nothing stored), and never trusts the browser", async () => {
@@ -1183,27 +1170,17 @@ describe("plans from UMS", () => {
     expect((await (await api("/api/teacher/me", t)).json()).licence.plan).toBe("school");
   });
 
-  it("a school admin starts the School Licence trial for the group; colleagues are covered, and can't buy for the school", async () => {
-    const leroy = (await session(await signIn("leroy"))).token;
-    const r = await post("/api/billing/trial", leroy, { plan: "school" });
-    expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ licence: { plan: "school", trial: true, limits: { classes: 20, perSchool: true, analysis: true } }, school: { trial: true, planCode: "materials-shop-school" } });
-    const noorCookie = await signIn("noor");
-    const noor = (await (await pick(noorCookie, "g-school")).json()).token;
+  it("a school's trial in UMS covers every teacher in the group", async () => {
+    trialInUms("g-school");
+    const noor = (await (await pick(await signIn("noor"), "g-school")).json()).token;
     const me = await (await api("/api/teacher/me", noor)).json();
-    expect(me).toMatchObject({ licence: { plan: "school", school: { name: "Westfield" } }, school: { name: "Westfield" } });
-    const st = await (await api("/api/billing/status", noor)).json();
-    expect(st.school).toMatchObject({ canManage: false });
-    const buy = await post("/api/billing/checkout", noor, { plan: "school" });
-    expect(buy.status).toBe(403);
-    expect((await buy.json()).error).toMatch(/school's admin/);
-    expect((await post("/api/billing/trial", leroy, { plan: "school" })).status).toBe(409);
+    expect(me).toMatchObject({ licence: { plan: "school", trial: true, school: { name: "Westfield" } }, school: { name: "Westfield" } });
   });
 
   it("a teacher covered by their school's licence sees it; there are no licence codes or admin teacher lists", async () => {
     plans.set("leroy", ent("materials-shop-school", "school_licence"));
     const t = (await session(await signIn("leroy"))).token;
-    expect(await (await api("/api/billing/status", t)).json()).toMatchObject({ licence: { plan: "school", ums: { source: "school_licence" } } });
+    expect((await (await api("/api/teacher/me", t)).json()).licence).toMatchObject({ plan: "school", ums: { source: "school_licence" } });
     expect((await post("/api/teacher/redeem", t, { code: "ABCD-EFGH-JKLM" })).status).toBe(404);
     for (const p of ["/api/admin/codes", "/api/admin/teachers"]) expect((await api(p, t)).status).toBe(404);
   });

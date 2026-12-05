@@ -47,12 +47,12 @@ test("someone in several groups picks one, then can switch", async ({ page }) =>
 test("the top bar's Sign in goes straight to the server's sign-in", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/login**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Keycloak</title><h1>Sign in to your school account</h1>" }));
-  await page.goto("/pricing");
+  await page.goto("/terms");
   await page.getByRole("navigation", { name: "Site" }).getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in to your school account" })).toBeVisible();
   const url = new URL(page.url());
   expect(url.pathname).toBe("/api/auth/login");
-  expect(url.searchParams.get("return")).toBe("/pricing");
+  expect(url.searchParams.get("return")).toBe("/terms");
 });
 
 test("Sign in goes to the server's sign-in, and there is no email or password form", async ({ page }) => {
@@ -92,7 +92,7 @@ test("the top bar has Your profile and Sign out when signed in; Sign out ends th
     return json(r, { redirect: "/api/fake-keycloak/logout" });
   });
   await page.route("**/api/fake-keycloak/logout", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Out</title><h1>Signed out</h1>" }));
-  await page.goto("/pricing");
+  await page.goto("/terms");
   const bar = page.getByRole("navigation", { name: "Site" });
   await expect(bar.getByRole("link", { name: "Your profile" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
@@ -105,7 +105,7 @@ test("the top bar has Your profile and Sign out when signed in; Sign out ends th
 test("any page: a sign-in waiting for a group shows the picker and Sign out; an ended sign-in says so", async ({ page }) => {
   await ums(page, { state: "pick_group", groups: GROUPS });
   await page.route("**/api/auth/group", (r) => json(r, signedIn("g-school")));
-  await page.goto("/pricing");
+  await page.goto("/terms");
   const bar = page.getByRole("navigation", { name: "Site" });
   await expect(bar.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect(page.getByText("Which school or group are you playing for?")).toBeVisible();
@@ -116,7 +116,7 @@ test("any page: a sign-in waiting for a group shows the picker and Sign out; an 
 
   await page.unroute("**/api/auth/session");
   await page.route("**/api/auth/session", (r) => json(r, { state: "signed_out", ended: true }));
-  await page.goto("/pricing");
+  await page.goto("/terms");
   await expect(page.getByRole("alert")).toContainText("Your sign-in has ended. Sign in again.");
   await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
@@ -206,7 +206,7 @@ test("Your profile signed out says nothing is kept and shows only this browser",
   await noA11y(page);
 });
 
-// The School Licence, its trial and paying come from UMS (server/billing.mjs), through the app's /api/billing.
+// The School Licence is the school's, in UMS: this site shows no prices and sells nothing.
 const NONE_LIMITS = { classes: 0, perSchool: false, pupilsPerClass: 30, liveGames: false, history: false, schoolResults: false, analysis: false, homework: false, schoolCode: false };
 const SCHOOL_LIMITS = { ...NONE_LIMITS, classes: 20, liveGames: true, perSchool: true, history: true, homework: true, schoolResults: true, analysis: true };
 const licence = (plan: "none" | "school", trial = false) => ({
@@ -221,60 +221,26 @@ const licence = (plan: "none" | "school", trial = false) => ({
   school: null,
   ums: { planCode: plan === "none" ? "free" : "materials-shop-school", planName: null, source: plan === "none" ? "group" : "school_licence" },
 });
-const me = (l: unknown) => ({ id: "t1", name: "Noor Haddad", via: "ums", admin: false, createdAt: "2026-12-01T00:00:00Z", licence: l, school: { name: "Westfield School" } });
-const billing = (l: ReturnType<typeof licence>, school: Record<string, unknown>) => ({
-  enabled: true,
-  licence: l,
-  school: { canManage: false, trialUsed: false, planCode: "free", trial: false, trialDaysLeft: null, endsAt: null, ...school },
-});
+const me = (l: unknown) => ({ id: "t1", name: "Noor Haddad", via: "ums", admin: false, licence: l, school: { name: "Westfield School" } });
 
-test("a school's admin starts the School Licence trial in UMS, then can buy it", async ({ page }) => {
+test("no prices, trials or buying anywhere; old pricing pages go to the front page", async ({ page }) => {
   await ums(page, signedIn("g-school"));
-  let l = licence("none");
-  let school: Record<string, unknown> = { canManage: true };
-  await page.route("**/api/teacher/me", (r) => json(r, me(l)));
-  await page.route("**/api/billing/status", (r) => json(r, billing(l, school)));
-  let trialBody: unknown = null;
-  await page.route("**/api/billing/trial", (r) => {
-    trialBody = JSON.parse(r.request().postData() ?? "{}");
-    l = licence("school", true);
-    school = { canManage: true, planCode: "materials-shop-school", trial: true, trialDaysLeft: 7 };
-    return json(r, billing(l, school));
-  });
-  let checkoutBody: unknown = null;
-  await page.route("**/api/billing/checkout", (r) => {
-    checkoutBody = JSON.parse(r.request().postData() ?? "{}");
-    return json(r, { url: "https://ums.example/billing/checkout?_ptxn=txn_1" });
-  });
-  await page.route("https://ums.example/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Checkout</title><h1>Checkout</h1>" }));
-
-  await page.goto("/pricing");
-  await expect(page.getByText(/Prices exclude tax, which is added at checkout\./).first()).toBeVisible();
-  const card = (name: string) => page.locator(".plans > li").filter({ has: page.getByRole("heading", { name, exact: true }) });
-  await expect(page.locator(".current-plan")).toHaveCount(0); // no licence yet: no plan is the school's
-  await expect(page.getByText("Teacher Paid")).toHaveCount(0);
+  await page.route("**/api/teacher/me", (r) => json(r, me(licence("none"))));
+  await page.route("**/api/classes", (r) => json(r, { classes: [], licence: licence("none"), umsClasses: [] }));
+  for (const path of ["/pricing", "/pricing/school-licence", "/pricing/teacher-paid", "/refunds"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/$/);
+  }
+  for (const path of ["/", "/teacher", "/teacher/account", "/terms", "/privacy", "/contact"]) {
+    await page.goto(path);
+    await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Pricing|Refund/ })).toHaveCount(0);
+    await expect(page.getByText(/£\d|a year \+ tax|free trial|Buy |checkout|Paddle|refund/i)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /trial|Buy/i })).toHaveCount(0);
+  }
+  await page.goto("/teacher/account");
+  await expect(page.getByText("Your school's admin looks after the licence in your school account.")).toBeVisible();
   await noA11y(page);
-  await page.getByRole("button", { name: "Start the free trial of the School Licence" }).click();
-  await expect(page.getByText(/Your school's free trial is on\./)).toBeVisible();
-  await expect(card("School Licence").getByText("Your school's plan: free trial")).toBeVisible();
-  expect(trialBody).toEqual({ plan: "school" });
-  await noA11y(page);
-  await page.getByRole("button", { name: "Buy now the School Licence" }).click();
-  await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
-  expect(checkoutBody).toEqual({ plan: "school" });
-});
-
-test("a teacher who isn't the school's admin is told to ask them", async ({ page }) => {
-  await ums(page, signedIn("g-school"));
-  const l = licence("none");
-  await page.route("**/api/teacher/me", (r) => json(r, me(l)));
-  await page.route("**/api/billing/status", (r) => json(r, billing(l, { canManage: false })));
-  await page.goto("/pricing/school-licence");
-  await expect(page.getByText(/Ask your school admin/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start the free trial of the School Licence" })).toHaveCount(0);
-  await noA11y(page);
-  await page.goto("/pricing/teacher-paid");
-  await expect(page).toHaveURL(/\/pricing\/school-licence$/);
 });
 
 // UMS owns accounts, joining and class rosters: this site only signs in (docs/CLASSES.md).

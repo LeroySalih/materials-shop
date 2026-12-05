@@ -5,7 +5,6 @@ set -eu
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 cat > /usr/share/nginx/html/config.json <<JSON
 {
-  "quoteEmail": "$(json_escape "${QUOTE_EMAIL:-}")",
   "flags": $([ "${FLAGS:-on}" = "off" ] && echo false || echo true),
   "leaderboard": $([ "${LEADERBOARD:-on}" = "off" ] && echo false || echo true)
 }

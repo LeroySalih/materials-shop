@@ -1,5 +1,5 @@
 // The bar across the top of every page except the game itself: the name (back to the landing page),
-// Play, Pricing, and when signed in the teacher's page, Your profile and Sign out; else just Sign in
+// Play, and when signed in the teacher's page, Your profile and Sign out; else just Sign in
 // (Leroy, 5 Dec 2026: no join, host or ask-your-school links in the bar for someone signed out).
 import { useEffect, useState } from "react";
 import { Link } from "./router";
@@ -34,9 +34,6 @@ export function SiteHeader({
       <nav aria-label="Site">
         <Link to="/play" aria-current={here("/play")}>
           Play
-        </Link>
-        <Link to="/pricing" aria-current={here("/pricing")}>
-          Pricing
         </Link>
         {teacherName && (
           <Link to="/teacher" aria-current={here("/teacher")}>

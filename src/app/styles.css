@@ -195,9 +195,6 @@ input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; accent-
 .licence.ended { background: var(--bad-bg); }
 .teacherlink { margin: 16px 0 4px; padding-top: 12px; border-top: 2px solid var(--line); font-size: 15px; }
 .bigcode { font-size: 1.6em; }
-.plan { border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
-.plan p { margin: 0 0 8px; }
-.plan small { color: var(--muted); }
 .tablewrap { overflow-x: auto; margin: 8px 0; position: relative; } /* keeps visually hidden text inside the scroll box */
 table.pupils { border-collapse: collapse; width: 100%; font-size: 15px; }
 table.pupils th, table.pupils td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -266,22 +263,9 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .landing .features li { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 14px 16px; }
 .landing .features h2 { font-size: 17px; }
 .landing .features p { margin: 0 0 6px; }
-.landing .price { text-align: center; }
 .devicesettings { margin-top: 16px; }
 .devicesettings summary { cursor: pointer; font-weight: 700; }
 
-/* Pricing */
-.pricing .lead { font-size: 18px; margin: 0; }
-.plans { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-.plans > li { background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; }
-.plans > li.featured { border-color: var(--brand); }
-.plans > li.current { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }
-.current-plan { display: inline-block; align-self: flex-start; background: var(--brand); color: var(--brand-ink); font-weight: 700; font-size: 14px; border-radius: 999px; padding: 2px 10px; margin: 0 0 8px; }
-.plans h2 { font-size: 17px; margin: 0; }
-.plans .price { font-size: 30px; font-weight: 800; margin: 6px 0; }
-.plans .price small { font-size: 15px; font-weight: 600; color: var(--muted); }
-.plans ul { padding-left: 18px; margin: 0 0 12px; flex: 1; }
-.plans ul li { margin-bottom: 4px; }
 
 /* The footer and the policy pages (terms, privacy, refunds). */
 .sitefoot { max-width: 880px; margin: 0 auto; padding: 0 16px 32px; }
@@ -294,12 +278,6 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .legal li { margin-bottom: 4px; }
 mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed var(--warn); border-radius: 4px; padding: 0 4px; }
 .notice.draft { background: var(--warn-bg); }
-.plans h2 a { color: inherit; }
-.plan-more { display: inline-flex; align-items: center; min-height: 32px; margin: -4px 0 10px; font-size: 14px; }
-.planpage .price { font-size: 30px; font-weight: 800; margin: 0 0 6px; }
-.planpage .price small { font-size: 15px; font-weight: 600; color: var(--muted); }
-.plans .trial, .planpage .trial { display: inline-block; align-self: flex-start; background: var(--good-bg); color: var(--good); font-weight: 700; font-size: 14px; border-radius: 999px; padding: 2px 10px; margin: 0 0 10px; }
-.planpage .lead { font-size: 18px; max-width: 40em; }
 
 /* Homework: status in the teacher's completion list, and the pupil's list on the start screen. */
 .hwlist { flex-basis: 100%; }
@@ -310,12 +288,6 @@ mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed v
 .pupilhw { list-style: none; padding: 0; margin: 6px 0 8px; display: grid; gap: 8px; }
 .pupilhw li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--line); background: var(--card); }
 .pupilhw small { color: var(--muted); }
-/* Trial and buy buttons (src/teacher/PlanActions.tsx). */
-.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.plan-status p { margin: 0 0 8px; }
-.plan-status.covered, .plan-status .trial-note { color: var(--good); font-weight: 700; }
-.plans .plan-status { margin: 0; }
-.plan-status .notice { display: block; margin-top: 8px; }
 
 /* Your profile (/profile) */
 .profile h2 { margin-bottom: 0; }

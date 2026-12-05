@@ -2,12 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, parseConfig } from "./config";
 
 describe("parseConfig", () => {
-  it("reads the settings and trims the quote address", () => {
-    expect(parseConfig({ quoteEmail: " sales@school.example ", flags: true, leaderboard: true })).toEqual({ quoteEmail: "sales@school.example", flags: true, leaderboard: true });
-  });
-
-  it("ignores a quote address that isn't an email address", () => {
-    expect(parseConfig({ quoteEmail: "javascript:alert(1)" }).quoteEmail).toBe("");
+  it("reads the settings", () => {
+    expect(parseConfig({ flags: true, leaderboard: true })).toEqual({ flags: true, leaderboard: true });
   });
 
   it("falls back to defaults for missing or wrong types, and ignores old settings", () => {

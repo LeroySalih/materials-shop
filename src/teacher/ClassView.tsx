@@ -214,7 +214,7 @@ export function ClassView({
                 on the {schoolPage ? <a href={schoolPage}>UMS school page</a> : "UMS school page"}.
               </>
             ) : (
-              "This class is paused: your school has no Materials Shop School Licence. Its pupils and results are kept. Ask your school's admin to start the licence or its free trial."
+              "This class is paused: your school has no Materials Shop School Licence. Its pupils and results are kept. Ask your school's admin."
             )}
           </p>
         )}

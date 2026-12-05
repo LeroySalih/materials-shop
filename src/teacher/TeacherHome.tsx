@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { describeSettings } from "../results/leaderboard";
 import type { Settings } from "../engine/game";
-import { Link } from "../app/router";
 import { SettingsPicker } from "./SettingsPicker";
 import { addUmsClass, createClass, describeLicence, fmtDate, listClasses, type ClassInfo, type Licence, type UmsClass } from "./api";
 import type { Teacher } from "./useTeacher";
@@ -15,7 +14,7 @@ export function LicenceBanner({ licence, onAccount }: { licence: Licence; onAcco
       <p>{describeLicence(licence)}</p>
       {onAccount && (!licence.active || soon) && (
         <button type="button" className="btn" onClick={onAccount}>
-          {!licence.active ? "About the School Licence and its free trial" : "Renew the School Licence"}
+          {!licence.active ? "About the School Licence" : "Your school's licence"}
         </button>
       )}
     </div>
@@ -151,9 +150,8 @@ export function TeacherHome({
         {classes !== null && !roomForAnother && (
           <p className="hint">
             {me.licence.plan === "none"
-              ? "Classes need your school's School Licence. Ask your school's admin to start the licence or its 7-day free trial. Meanwhile you can host a quick class game."
-              : "Your school admin chooses which classes the licence covers on the UMS school page."}{" "}
-            <Link to="/pricing">See the plans</Link>
+              ? "Classes need your school's School Licence. Ask your school's admin. Meanwhile you can host a quick class game."
+              : "Your school admin chooses which classes the licence covers on the UMS school page."}
           </p>
         )}
         {umsClasses.length > 0 && (
