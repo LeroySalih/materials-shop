@@ -68,7 +68,6 @@ export function HomeworkSection({
   active,
   allowed,
   startSettings,
-  onAccount,
 }: {
   teacher: Teacher;
   classId: string;
@@ -80,7 +79,6 @@ export function HomeworkSection({
   /** The plan includes homework. */
   allowed: boolean;
   startSettings: Settings;
-  onAccount: () => void;
 }) {
   const id = useId();
   const [list, setList] = useState<(HomeworkInfo & { counts: HomeworkCounts })[] | null>(null);
@@ -143,14 +141,9 @@ export function HomeworkSection({
       {!allowed ? (
         <div className="licence ok" role="status">
           <p>
-            Set the class a game as homework with a due date, and see who has done it, who is late and who hasn't started, with their results. Homework comes with the
-            teacher plan.
+            Set the class a game as homework with a due date, and see who has done it, who is late and who hasn't started, with their results. Homework comes with
+            the School Licence.
           </p>
-          {mine && (
-            <button type="button" className="btn" onClick={onAccount}>
-              Upgrade: homework, pupil history and 5 classes for £20 a year
-            </button>
-          )}
         </div>
       ) : (
         <>

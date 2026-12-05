@@ -113,7 +113,7 @@ function NotFound() {
 }
 
 export function App() {
-  const [{ joinCode }] = useState(takeLinkParams);
+  const [{ joinCode, autoJoin }, setLink] = useState<{ joinCode: string; autoJoin?: boolean }>(takeLinkParams);
   const path = usePath();
   const auth = useAuth();
   const baseTeacher = useTeacher(auth);
@@ -225,7 +225,17 @@ export function App() {
       />
     );
   }
-  if (path === "/") return withBar(<Landing auth={auth} teacherName={teacherName} />);
+  if (path === "/")
+    return withBar(
+      <Landing
+        auth={auth}
+        teacherName={teacherName}
+        onJoinGame={(code: string) => {
+          setLink({ joinCode: code, autoJoin: true });
+          navigate("/play");
+        }}
+      />,
+    );
   if (path === "/pricing") return withBar(<Pricing quoteEmail={auth.config.quoteEmail} signedIn={Boolean(teacherName)} teacher={teacher} />);
   if (path === "/pricing/pupils") return withBar(<PupilsPlan />);
   // Retired plans (the Teacher plan; the school free plan, removed 5 Dec 2026) go to the School Licence.
@@ -256,6 +266,7 @@ export function App() {
         auth={auth}
         membership={membership}
         joinCode={joinCode}
+        autoJoin={autoJoin}
         onJoined={joined}
         onLeave={() => joined(null)}
         onStartLive={startLive}
@@ -332,7 +343,6 @@ function TeacherPages({ path, teacher, auth, saved }: { path: string; teacher: T
         settings={settings}
         onBack={home}
         onSchool={() => navigate("/teacher/school")}
-        onAccount={account}
         onBoard={(code) => navigate(`/teacher/classes/${encodeURIComponent(classId)}/games/${encodeURIComponent(code)}`)}
         leaderboardOn={auth.config.leaderboard}
       />

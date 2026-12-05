@@ -48,7 +48,6 @@ test("the top bar's Sign in goes straight to the server's sign-in", async ({ pag
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/login**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>Keycloak</title><h1>Sign in to your school account</h1>" }));
   await page.goto("/pricing");
-  await page.getByRole("button", { name: "Sign in or join" }).click();
   await page.getByRole("navigation", { name: "Site" }).getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in to your school account" })).toBeVisible();
   const url = new URL(page.url());
@@ -64,7 +63,7 @@ test("Sign in goes to the server's sign-in, and there is no email or password fo
   await expect(page.getByLabel("Password")).toHaveCount(0);
   await expect(page.getByText(/Forgot password\?/)).toBeVisible();
   await noA11y(page);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in to your school account" })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/api/auth/login");
 });
@@ -96,7 +95,7 @@ test("the top bar has Your profile and Sign out when signed in; Sign out ends th
   await page.goto("/pricing");
   const bar = page.getByRole("navigation", { name: "Site" });
   await expect(bar.getByRole("link", { name: "Your profile" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Sign in or join" })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await noA11y(page);
   await bar.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
@@ -120,7 +119,7 @@ test("any page: a sign-in waiting for a group shows the picker and Sign out; an 
   await page.goto("/pricing");
   await expect(page.getByRole("alert")).toContainText("Your sign-in has ended. Sign in again.");
   await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Sign in or join" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
 const PROFILE = {
@@ -282,7 +281,7 @@ test("a teacher who isn't the school's admin is told to ask them", async ({ page
 // UMS owns sign-up, joining and class rosters (docs/CLASSES.md, "With school accounts").
 const page404 = (title: string) => ({ status: 200, contentType: "text/html", body: `<title>${title}</title><h1>${title}</h1>` });
 
-test("a guest's start screen offers Join your class and the pupil card; the menu's Join your class goes to UMS's join page", async ({ page }) => {
+test("a guest's start screen offers Join your class and the pupil card; Join your class goes to UMS's join page", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.route("**/api/auth/join**", (r) => r.fulfill(page404("Join a class")));
   await page.route("**/api/auth/login**", (r) => r.fulfill(page404("Pupil card")));
@@ -307,10 +306,6 @@ test("a guest's start screen offers Join your class and the pupil card; the menu
   expect(to.searchParams.get("code")).toBe("JN5ABC");
   expect(to.searchParams.get("return")).toBe("/play");
 
-  await page.goto("/pricing");
-  await page.getByRole("button", { name: "Sign in or join" }).click();
-  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Join your class" }).click();
-  await expect(page).toHaveURL(/\/join$/);
   await page.goto("/signin");
   await page.getByRole("link", { name: "Join your class" }).click();
   await expect(page).toHaveURL(/\/join$/);
@@ -325,9 +320,31 @@ test("there is no teacher sign-up: /signup says to ask the school to join, and o
   await expect(page.getByText(/Teacher accounts come from your school/)).toBeVisible();
   await expect(page.getByLabel("Password")).toHaveCount(0);
   await noA11y(page);
-  await page.getByRole("main").getByRole("link", { name: "Host a quick class game" }).first().click();
-  await expect(page).toHaveURL(/\/host$/);
-  await expect(page.getByRole("heading", { name: "Host a quick class game", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Host a quick class game" })).toHaveCount(0); // teachers host from their teacher page
+});
+
+test("a signed-in pupil types a game code on the front page and joins the game; they're never offered hosting", async ({ page }) => {
+  await ums(page, { ...signedIn("g-school"), user: { ...signedIn("g-school").user, sub: "sam-w", name: "Sam Taylor", caps: [{ r: "pupil", school: "s1", classes: [] }] } });
+  const settings = { mode: "day", minutes: 5, categories: [], difficulty: "starter", pastPapersOnly: false };
+  const session = { code: "K7QM2X", title: null, settings, open: true, live: false, quick: true, startedAt: null, createdAt: "2026-12-05T09:00:00.000Z", closesAt: "2026-12-05T12:00:00.000Z" };
+  let joined = false;
+  await page.route("**/api/sessions/K7QM2X**", (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/api/sessions/K7QM2X") return json(r, session);
+    if (path === "/api/sessions/K7QM2X/join") {
+      joined = true;
+      return json(r, { playerId: "00000000-0000-4000-8000-0000000000aa", playerToken: "tok", name: "red-wood-fox", session }, 201);
+    }
+    return json(r, { error: "no" }, 404);
+  });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Host a quick class game" })).toHaveCount(0);
+  await noA11y(page);
+  await page.getByLabel("Game code from the board").fill("k7q-m2x");
+  await page.getByRole("button", { name: "Join the game" }).click();
+  await expect(page).toHaveURL(/\/play$/);
+  await expect(page.getByText(/You're on the leaderboard as red-wood-fox/)).toBeVisible();
+  expect(joined).toBe(true);
 });
 
 test("a signed-in pupil UMS has let in finds their class without a code", async ({ page }) => {

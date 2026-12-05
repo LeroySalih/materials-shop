@@ -69,10 +69,6 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
               Teacher accounts come from your school. Once your school has joined and we have checked it, the person who runs your school's account invites
               you, and you sign in here with that account: your classes, pupils' results and homework are kept under your school's agreement with us.
             </p>
-            <p>
-              <b>No account?</b> You can still <Link to="/host">host a quick class game</Link>: pupils join with a code and get a made-up name like
-              "red-wood-fox", nobody signs in, and everything is deleted when the game ends.
-            </p>
             <p className="hint">
               Want your school to join? Ask your school's admin to <Link to="/pricing/school-licence">read about the School Licence</Link>. Pupils don't make an
               account here: they play free as guests, or join their class with the code or link their teacher gives them.
@@ -95,9 +91,6 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
               <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
                 {auth.signingIn ? "Opening sign-in…" : "Sign in"}
               </button>
-              <Link to="/host" className="btn ghost">
-                Host a quick class game
-              </Link>
             </>
           )}
           {!auth.user && !auth.groupChoice && !signUp && (
@@ -124,7 +117,7 @@ function SchoolAccountSignIn({ auth, notTeacher, signUp }: { auth: Auth; notTeac
             </>
           ) : (
             <>
-              A teacher without an account? <Link to="/signup">How teachers get one</Link>, or <Link to="/host">host a quick class game</Link>.
+              A teacher without an account? <Link to="/signup">How teachers get one</Link>.
             </>
           )}
         </p>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { UmsGroup } from "../auth/ums";
 import type { Auth } from "../auth/useAuth";
 import { checkClassMembership, joinClass, myClasses, type ClassMembership, type LiveGameOffer, type PupilHomework } from "../results/classroom";
@@ -25,6 +25,7 @@ export function Home({
   auth,
   membership,
   joinCode,
+  autoJoin = false,
   onJoined,
   onLeave,
   onStartLive,
@@ -45,8 +46,10 @@ export function Home({
   hasProgress: boolean;
   auth: Auth;
   membership: Membership | null;
-  /** A code from the game link (?join=CODE). */
+  /** A code from the game link (?join=CODE), or typed on the landing page. */
   joinCode: string;
+  /** Join with joinCode straight away (it was typed on the landing page). */
+  autoJoin?: boolean;
   onJoined: (m: Membership) => void;
   onLeave: () => void;
   /** The teacher has started the live game this pupil is waiting for. */
@@ -96,6 +99,7 @@ export function Home({
             auth={auth}
             membership={membership}
             joinCode={joinCode}
+            autoJoin={autoJoin}
             onJoined={onJoined}
             onLeave={onLeave}
             onStartLive={onStartLive}
@@ -580,6 +584,7 @@ function ClassGame({
   auth,
   membership,
   joinCode,
+  autoJoin = false,
   onJoined,
   onLeave,
   onStartLive,
@@ -588,6 +593,7 @@ function ClassGame({
   auth: Auth;
   membership: Membership | null;
   joinCode: string;
+  autoJoin?: boolean;
   onJoined: (m: Membership) => void;
   onLeave: () => void;
   onStartLive: (m: Membership) => void;
@@ -702,6 +708,7 @@ function ClassGame({
   };
 
   return (
+    <AutoJoin when={autoJoin && !membership && code.trim().length >= 6} join={join}>
     <form
       className="classgame"
       aria-labelledby={`${id}-h`}
@@ -728,5 +735,18 @@ function ClassGame({
         </p>
       )}
     </form>
+    </AutoJoin>
   );
+}
+
+/** Runs `join` once, on the first render, when `when` is true (a code typed on the landing page). */
+function AutoJoin({ when, join, children }: { when: boolean; join: () => Promise<void>; children: ReactNode }) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!when || done.current) return;
+    done.current = true;
+    void join();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [when]);
+  return <>{children}</>;
 }

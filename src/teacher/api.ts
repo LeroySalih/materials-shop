@@ -98,7 +98,7 @@ export interface PinCard {
   pin: string;
 }
 
-/** A pupil in a class; the totals come with pupil history (the teacher plan and up). */
+/** A pupil in a class; the totals come with pupil history (the School Licence). */
 export interface PupilRow {
   id: string;
   name: string;

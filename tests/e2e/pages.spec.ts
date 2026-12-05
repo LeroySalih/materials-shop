@@ -15,7 +15,7 @@ const config = (page: Page) =>
     r.fulfill({ contentType: "application/json", body: JSON.stringify({ flags: true, leaderboard: true }) }),
   );
 
-test("the landing page leads to the game, hosting a quick game, sign-in and asking the school to join", async ({ page }) => {
+test("the landing page leads to the game; signed out, the top bar has only Sign in, and there is no hosting link", async ({ page }) => {
   await config(page);
   await page.route("**/api/auth/session", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ state: "signed_out" }) }));
   await page.goto("/");
@@ -29,32 +29,14 @@ test("the landing page leads to the game, hosting a quick game, sign-in and aski
 
   await page.goBack();
   await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
-  const menu = page.getByRole("button", { name: "Sign in or join" });
-  await menu.click();
-  await expect(menu).toHaveAttribute("aria-expanded", "true");
   const site = page.getByRole("navigation", { name: "Site" });
-  for (const [name, href] of [
-    ["Join your class", "/join"],
-    ["Host a quick class game", "/host"],
-    ["Ask your school to join", "/signup"],
-  ] as const) await expect(site.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   await expect(site.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  await noA11y(page);
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveAttribute("aria-expanded", "false");
-  await expect(menu).toBeFocused();
-  await menu.click();
-  await site.getByRole("link", { name: "Ask your school to join" }).click();
-  await expect(page).toHaveURL(/\/signup$/);
-  await expect(page.getByRole("heading", { name: "Ask your school to join", level: 1 })).toBeVisible();
-  await expect(menu).toHaveAttribute("aria-expanded", "false");
-  await noA11y(page);
+  for (const name of ["Join your class", "Host a quick class game", "Ask your school to join"]) await expect(site.getByRole("link", { name })).toHaveCount(0);
 
-  await page.goto("/");
-  await page.getByRole("main").getByRole("link", { name: "Host a quick class game" }).click();
-  await expect(page).toHaveURL(/\/host$/);
+  await expect(page.getByRole("link", { name: "Host a quick class game" })).toHaveCount(0); // for signed-in teachers only
+  await expect(page.getByRole("heading", { name: "Built on the specification" })).toHaveCount(0);
+  await page.goto("/host"); // the page itself still opens from its address
   await expect(page.getByRole("heading", { name: "Host a quick class game", level: 1 })).toBeVisible();
-  await noA11y(page);
 });
 
 test("the teacher page needs a sign-in", async ({ page }) => {

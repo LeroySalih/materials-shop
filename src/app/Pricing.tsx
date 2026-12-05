@@ -64,9 +64,11 @@ export function Pricing({ quoteEmail, signedIn, teacher = null }: { quoteEmail: 
           <Link to="/play" className="btn ghost">
             Play now
           </Link>
-          <Link to="/host" className="btn ghost">
-            Host a quick class game
-          </Link>
+          {signedIn && (
+            <Link to="/host" className="btn ghost">
+              Host a quick class game
+            </Link>
+          )}
         </li>
         <li className={cls("school", "featured")}>
           <h2>

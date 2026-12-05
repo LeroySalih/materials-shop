@@ -108,7 +108,6 @@ export function ClassView({
   settings,
   onBack,
   onSchool,
-  onAccount,
   onBoard,
   leaderboardOn = true,
 }: {
@@ -118,7 +117,6 @@ export function ClassView({
   onBack: () => void;
   /** The school's classes (school licence). */
   onSchool?: () => void;
-  onAccount: () => void;
   /** Show a class game's board (a live game's lobby first). */
   onBoard: (code: string) => void;
   /** Class games are switched on for this site (LEADERBOARD). */
@@ -323,7 +321,6 @@ export function ClassView({
                 active={active}
                 allowed={Boolean(licence.limits.homework)}
                 startSettings={cls.settings ?? settings}
-                onAccount={onAccount}
               />
             )}
 
@@ -334,12 +331,8 @@ export function ClassView({
             {licence && !history && (
               <div className="licence ok" role="status">
                 <p>
-                  Your school has no School Licence, so this class is paused: you see who's in it, but it takes no games. Each pupil's games and totals come back
-                  when the school starts the licence or its free trial.
+                  Each pupil's games and totals come with the School Licence.
                 </p>
-                <button type="button" className="btn" onClick={onAccount}>
-                  About the School Licence
-                </button>
               </div>
             )}
             {pinShown && (

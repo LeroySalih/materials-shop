@@ -61,14 +61,9 @@ export function PupilsPlan() {
       price="Free, always"
       intro="Pupils play the whole game for free, with or without an account, and anyone can host a quick class game with no account. Without an account, nothing about the player is kept."
       action={
-        <>
-          <Link to="/play" className="btn">
-            Play now
-          </Link>
-          <Link to="/host" className="btn ghost">
-            Host a quick class game
-          </Link>
-        </>
+        <Link to="/play" className="btn">
+          Play now
+        </Link>
       }
     >
       <h2>Playing</h2>
