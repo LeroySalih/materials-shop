@@ -123,6 +123,7 @@ export function ClassView({
   leaderboardOn?: boolean;
 }) {
   const [cls, setCls] = useState<ClassInfo | null>(null);
+  const [schoolPage, setSchoolPage] = useState<string | null>(null);
   const [pupils, setPupils] = useState<PupilRow[]>([]);
   const [licence, setLicence] = useState<Licence | null>(null);
   const [umsSide, setUmsSide] = useState<UmsClassSide | undefined>(undefined);
@@ -138,6 +139,7 @@ export function ClassView({
     try {
       const r = await getClass(await teacher.token(), classId);
       setCls(r.class);
+      setSchoolPage(r.umsSchoolPage ?? null);
       setPupils(r.pupils);
       setLicence(r.licence);
       setUmsSide(r.ums);
@@ -216,10 +218,14 @@ export function ClassView({
         )}
         {licence && cls && mine && !cls.tracking && (
           <p className="notice" role="status">
-            {licence.active
-              ? `This class is paused: your school licence covers ${licence.limits.classes} classes across the school, and this isn't one of them.`
-              : "This class is paused: your school has no Materials Shop School Licence. Ask your school's admin to start the licence or its free trial."}{" "}
-            Its pupils and results are still here, but new pupils can't join and games aren't recorded.
+            {licence.active ? (
+              <>
+                This class isn't one of the classes your school's licence covers. Its pupils and results are kept. Your school admin chooses the covered classes
+                on the {schoolPage ? <a href={schoolPage}>UMS school page</a> : "UMS school page"}.
+              </>
+            ) : (
+              "This class is paused: your school has no Materials Shop School Licence. Its pupils and results are kept. Ask your school's admin to start the licence or its free trial."
+            )}
           </p>
         )}
         {error && (

@@ -12,6 +12,7 @@
 //   GET  /api/teacher/me          the teacher, their plan and their school
 //   GET  /api/admin/teachers      the site's admin (ADMIN_PERSON_IDS): every teacher and their plan
 import { randomUUID } from "node:crypto";
+import { chosenClasses } from "./billing.mjs";
 import { licenceFromUms } from "./billing.mjs";
 
 /** `h`: send, user (the signed-in UMS user, or null), now, billing. */
@@ -28,7 +29,7 @@ export function createAccounts(db, h) {
     allTeachers: db.prepare("SELECT * FROM teachers WHERE dino_sub IS NOT NULL ORDER BY created_at DESC LIMIT 2000"),
     classIds: db.prepare("SELECT id FROM classes WHERE teacher_id = ? ORDER BY created_at, rowid"),
     schoolClassIds: db.prepare(
-      "SELECT c.id FROM classes c JOIN teachers t ON t.id = c.teacher_id WHERE t.school_id = ? ORDER BY c.created_at, c.rowid",
+      "SELECT c.id, c.ums_class_id FROM classes c JOIN teachers t ON t.id = c.teacher_id WHERE t.school_id = ? ORDER BY c.created_at, c.rowid",
     ),
   };
 
@@ -60,7 +61,7 @@ export function createAccounts(db, h) {
       q.seen.run(nowIso(), u.name ?? "", u.name ?? "", row.id);
     }
     // The plan comes from UMS, asked again when it may have changed (billing.mjs).
-    const ums = { token: u.token, ent: u.ent ?? null, grp: u.grp ?? null };
+    const ums = { token: u.token, ent: u.ent ?? null, grp: u.grp ?? null, caps: u.caps ?? [] };
     row = await h.billing.refresh(row, ums);
     return { row, admin: Boolean(u.admin), via: "ums", ums };
   }
@@ -87,16 +88,28 @@ export function createAccounts(db, h) {
   }
 
   /**
-   * The ids of the teacher's classes that take pupils and record games: their oldest classes, as
-   * many as their plan allows. Classes past the limit (after a licence ends) can still be seen.
+   * The classes in a school that its licence covers (ids here). When the school admin has chosen
+   * them in UMS, exactly the classes whose UMS class is in that choice, whoever made them; a class
+   * with no UMS class is never covered. Otherwise the school's oldest classes, up to `max`.
+   */
+  function activeSchoolClassIds(schoolId, max) {
+    const rows = q.schoolClassIds.all(schoolId);
+    const school = q.school.get(schoolId);
+    const chosen = chosenClasses(school?.ums_licensed ?? null);
+    if (chosen) return new Set(rows.filter((r) => r.ums_class_id && chosen.has(r.ums_class_id)).map((r) => r.id));
+    return new Set(rows.slice(0, max ?? undefined).map((r) => r.id));
+  }
+
+  /**
+   * The ids of the teacher's classes that take pupils and record games: under a school licence,
+   * the ones the school covers (activeSchoolClassIds). Classes outside it can still be seen.
    */
   function activeClassIds(row) {
     const l = licenceOf(row);
     const max = l.limits.classes;
     if (l.limits.perSchool && row.school_id) {
-      // A school licence: the school's oldest classes, whoever made them.
-      const mine = new Set(q.classIds.all(row.id).map((r) => r.id));
-      return new Set(q.schoolClassIds.all(row.school_id).slice(0, max ?? undefined).map((r) => r.id).filter((id) => mine.has(id)));
+      const covered = activeSchoolClassIds(row.school_id, max);
+      return new Set(q.classIds.all(row.id).map((r) => r.id).filter((id) => covered.has(id)));
     }
     const ids = q.classIds.all(row.id).map((r) => r.id);
     return new Set(max === null ? ids : ids.slice(0, max));
@@ -118,11 +131,10 @@ export function createAccounts(db, h) {
   function requireActiveClass(t, classId, doing = "do that") {
     if (activeClassIds(t.row).has(classId)) return;
     const l = licenceOf(t.row);
-    const n = l.limits.classes;
     throw Object.assign(
       new Error(
         l.plan === "school"
-          ? `Your school licence covers ${n} classes across the school, so you can't ${doing} in this one. Delete a class the school no longer uses.`
+          ? `This class isn't one of the classes your school's licence covers, so you can't ${doing} in it. Your school admin chooses the covered classes on the UMS school page.`
           : `Classes need your school's School Licence, so you can't ${doing} in this one. Ask your school's admin about the licence or its free trial.`,
       ),
       { status: 402 },
@@ -161,5 +173,5 @@ export function createAccounts(db, h) {
     return null;
   }
 
-  return { handle, teacher, requireTeacher, requireActiveClass, requireLiveGames, activeClassIds, classesCounted, schoolClassIds, licenceOf, me };
+  return { handle, teacher, requireTeacher, requireActiveClass, requireLiveGames, activeClassIds, activeSchoolClassIds, classesCounted, schoolClassIds, licenceOf, me };
 }

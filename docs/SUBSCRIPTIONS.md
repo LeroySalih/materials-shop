@@ -47,8 +47,10 @@ the browser sends.
 
 ## The rules
 
-- **More classes than the plan allows** can't be made (402). On a school licence the school's
-  oldest 20 classes, whoever made them, are the ones that take pupils.
+- **Which classes a School Licence covers**: the ones the school admin ticked on UMS's school page
+  (`GET /v1/me/licensed-classes`, stored per school, see [CLASSES.md](CLASSES.md)); until they
+  choose, the school's oldest 20. Until then, more classes than the plan allows can't be made
+  (402); once chosen, a new class can be made but isn't covered until it is ticked.
 - **No free plan** (Leroy, 5 Dec 2026): without the School Licence or its trial a teacher can't
   make classes, and old classes are paused (402). UMS's base plan `free` counts as no licence.
 - **A full class** (30 pupils) refuses new pupils.

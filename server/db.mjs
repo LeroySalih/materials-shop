@@ -288,6 +288,12 @@ const MIGRATIONS = [
    ALTER TABLE teachers DROP COLUMN ums_teacher_trial_used;
    ALTER TABLE sessions ADD COLUMN host_hash TEXT;
    ALTER TABLE flags ADD COLUMN reason TEXT;`,
+  // 14: the classes a school's licence covers, as the school admin chose them in UMS
+  // (GET /v1/me/licensed-classes): the last answer as JSON {schools: [{schoolId, limit, chosen,
+  // classIds}]} and when it was asked. Null until asked; the stored answer stands when UMS can't be
+  // reached (billing.mjs refreshLicensed, accounts.mjs activeClassIds).
+  `ALTER TABLE schools ADD COLUMN ums_licensed TEXT;
+   ALTER TABLE schools ADD COLUMN ums_licensed_at TEXT;`,
 ];
 
 /** Opens (and if needed creates or upgrades) the database. Use ":memory:" in tests. */

@@ -250,6 +250,10 @@ let managers: Set<string>;
 let trialsUsed: Set<string>;
 let entCalls: number;
 let entVersion: string;
+/** UMS's /v1/me/licensed-classes answer, and whether UMS is down for it. */
+let licensed: unknown;
+let licensedDown: boolean;
+let licensedCalls: number;
 
 function kcTokens(account: string, nonce: string | null = null) {
   n++;
@@ -351,6 +355,11 @@ const ACCOUNT_GROUPS = () => Object.values(ACCOUNTS).flatMap((a) => a.groups);
 function umsBilling(url: URL, method: string, bearer: string, body: string): Response | null {
   const { sub = "", grp = "" } = subOf(bearer);
   const plan = JSON.parse(body || "{}").plan_code as string | undefined;
+  if (url.pathname === "/v1/me/licensed-classes") {
+    licensedCalls++;
+    if (licensedDown) return Response.json({ error: "down" }, { status: 503 });
+    return Response.json(licensed);
+  }
   if (url.pathname === "/v1/me/entitlements") {
     entCalls++;
     expect(url.searchParams.get("app")).toBe("material-shop");
@@ -493,6 +502,9 @@ beforeEach(async () => {
   trialsUsed = new Set();
   entCalls = 0;
   entVersion = "v0";
+  licensed = { app: "material-shop", schools: [] };
+  licensedDown = false;
+  licensedCalls = 0;
   pendingCodes = new Map();
   refreshTokens = new Map();
   accessTokens = new Map();
@@ -942,6 +954,74 @@ describe("classes in UMS", () => {
     clock += 1000;
     const r = await (await fetch(`${base}/api/auth/session?renew=1`, { headers: { cookie } })).json();
     expect(r.token).not.toBe(token);
+  });
+});
+
+describe("the classes a school's licence covers, as the school chose them in UMS", () => {
+  beforeEach(() => {
+    defaultPlan = "materials-shop-school";
+  });
+
+  /** Leroy's classes, oldest first: A, B (in UMS) and Old (from before school accounts, no UMS class). */
+  async function setUp() {
+    const cookie = await signIn("leroy");
+    const token = (await session(cookie)).token as string;
+    await api("/api/teacher/me", token); // makes the teacher's row and school
+    const t = db.prepare("SELECT id FROM teachers WHERE dino_sub = 'leroy'").get() as { id: string };
+    const add = db.prepare("INSERT INTO classes (id, teacher_id, name, code, created_at, ums_class_id) VALUES (?, ?, ?, ?, ?, ?)");
+    add.run("00000000-0000-4000-8000-00000000000a", t.id, "A", "AAAAAA", "2026-01-01", "u-a");
+    add.run("00000000-0000-4000-8000-00000000000b", t.id, "B", "BBBBBB", "2026-02-01", "u-b");
+    add.run("00000000-0000-4000-8000-00000000000c", t.id, "Old", "CCCCCC", "2025-01-01", null);
+    return token;
+  }
+  const tracking = async (token: string) =>
+    Object.fromEntries(((await (await api("/api/classes", token)).json()).classes as { name: string; tracking: boolean }[]).map((c) => [c.name, c.tracking]));
+
+  it("the school's chosen classes are covered, whatever their age", async () => {
+    const token = await setUp();
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-b"] }] };
+    expect(await tracking(token)).toEqual({ Old: false, A: false, B: true });
+    const r = await post("/api/classes/00000000-0000-4000-8000-00000000000a/code", token, {});
+    expect(r.status).toBe(402);
+    expect((await r.json()).error).toMatch(/isn't one of the classes your school's licence covers.*UMS school page/);
+  });
+
+  it("not chosen yet: the school's oldest classes, as before (a class with no UMS class is never covered)", async () => {
+    plans.set("leroy", { ...ent("materials-shop-school", "school_licence"), features: { ...ent("materials-shop-school").features, max_classes: 2 } });
+    const token = await setUp();
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 2, chosen: false, class_ids: [] }] };
+    expect(await tracking(token)).toEqual({ Old: false, A: true, B: false });
+  });
+
+  it("a class with no UMS class is never covered, even when chosen", async () => {
+    const token = await setUp();
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-a", "u-b", ""] }] };
+    expect(await tracking(token)).toEqual({ Old: false, A: true, B: true });
+  });
+
+  it("when UMS can't be reached, the stored choice stands", async () => {
+    const token = await setUp();
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-a"] }] };
+    expect(await tracking(token)).toEqual({ Old: false, A: true, B: false });
+    licensedDown = true;
+    licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: ["u-b"] }] };
+    const calls = licensedCalls;
+    expect(await tracking(token)).toEqual({ Old: false, A: true, B: false });
+    expect(licensedCalls).toBe(calls + 1); // it did ask
+  });
+
+  it("the class page links a school admin to UMS's school page, and no one else", async () => {
+    const token = await setUp();
+    const page = async (t: string) => (await (await api("/api/classes/00000000-0000-4000-8000-00000000000a", t)).json()).umsSchoolPage;
+    expect(await page(token)).toBeNull();
+    const caps = ACCOUNTS.leroy!.groups[0]!.caps;
+    caps.push({ r: "school_admin", school: "s1" });
+    try {
+      const admin = (await session(await signIn("leroy"))).token as string;
+      expect(await page(admin)).toBe(`${UMS}/school/s1`);
+    } finally {
+      caps.pop();
+    }
   });
 });
 

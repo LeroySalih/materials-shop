@@ -38,6 +38,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createHomework, isCompleted } from "./homework.mjs";
 import { cleanName, newCode, normaliseCode, parseProgress, parseSettings, percentOf, shortName } from "./leaderboard.mjs";
 import { createUmsClasses } from "./ums-classes.mjs";
+import { chosenClasses } from "./billing.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_CLASSES = 60; // even with no plan limit (a school licence)
@@ -79,6 +80,7 @@ export function createClasses(db, h, accounts, umsCfg) {
   // Classes are made in UMS and pupils join through it (ums-classes.mjs).
   const ums = createUmsClasses(h, umsCfg);
   const q = {
+    schoolLicensed: db.prepare("SELECT ums_licensed FROM schools WHERE id = ?"),
     insert: db.prepare("INSERT INTO classes (id, teacher_id, name, code, settings, created_at, ums_class_id) VALUES (:id, :teacherId, :name, :code, :settings, :createdAt, :umsClassId)"),
     byUms: db.prepare("SELECT * FROM classes WHERE ums_class_id = ?"),
     linkUms: db.prepare("UPDATE classes SET ums_class_id = ? WHERE id = ? AND ums_class_id IS NULL"),
@@ -221,6 +223,12 @@ export function createClasses(db, h, accounts, umsCfg) {
     sessionLive: g.sessionLive === null || g.sessionLive === undefined ? null : Boolean(g.sessionLive),
   });
 
+  /** UMS's school page, where a school admin chooses the classes the licence covers; null for other teachers. */
+  function umsSchoolPage(t) {
+    const admin = (t.ums?.caps ?? []).find((c) => c?.r === "school_admin" && typeof c.school === "string");
+    return admin && umsCfg?.umsOrigin ? `${umsCfg.umsOrigin}/school/${encodeURIComponent(admin.school)}` : null;
+  }
+
   function teacherView(c, tracking) {
     return {
       id: c.id,
@@ -335,6 +343,8 @@ export function createClasses(db, h, accounts, umsCfg) {
       const t = await accounts.requireTeacher(req);
       const licence = accounts.licenceOf(t.row);
       if (req.method === "GET") {
+        // The classes the school's admin chose in UMS: asked again on every visit to this list.
+        if (t.row.school_id && licence.limits.perSchool) await h.billing.refreshLicensed(t.row.school_id, t.ums?.token);
         const active = accounts.activeClassIds(t.row);
         const rows = q.of.all(t.row.id);
         // The teacher's classes in UMS (made in DINO or by the school) not here yet.
@@ -351,10 +361,13 @@ export function createClasses(db, h, accounts, umsCfg) {
       if (req.method !== "POST") return send(res, 405, { error: "Use GET or POST." });
       const n = q.count.get(t.row.id).n;
       const max = licence.limits.classes;
-      if (max !== null && accounts.classesCounted(t.row) >= max) {
+      // Once the school admin has chosen the covered classes in UMS, a new class is simply not covered
+      // until they tick it; before that, the oldest-first limit stops more classes being made.
+      const chosen = licence.plan === "school" && t.row.school_id && chosenClasses(q.schoolLicensed.get(t.row.school_id)?.ums_licensed ?? null);
+      if (max !== null && !chosen && accounts.classesCounted(t.row) >= max) {
         const error =
           licence.plan === "school"
-            ? `Your school licence covers ${max} classes across the school, and they're all made. Delete a class the school no longer uses to make room.`
+            ? `Your school licence covers ${max} classes across the school, and they're all made. Your school admin chooses which classes the licence covers on the UMS school page.`
             : "Classes need your school's School Licence. Ask your school's admin about the licence or its 7-day free trial. You can host a quick class game meanwhile.";
         return send(res, 402, { error });
       }
@@ -409,6 +422,8 @@ export function createClasses(db, h, accounts, umsCfg) {
         });
         return send(res, 200, {
           class: { ...teacherView(counted, Boolean(c.ums_class_id) && accounts.activeClassIds(owner).has(c.id)), mine, teacher: mine ? null : owner.name || "Another teacher" },
+          // Where the school admin chooses the licence's classes: only for a teacher who is one.
+          umsSchoolPage: umsSchoolPage(t),
           pupils,
           licence,
           ...(side ? { ums: side.error ? { error: side.error } : { joinCode: side.joinCode, joinUrl: side.joinUrl, waiting: side.waiting } } : {}),
@@ -530,10 +545,11 @@ export function createClasses(db, h, accounts, umsCfg) {
       const rows = q.schoolClasses.all(t.row.school_id);
       if (path === "/api/school/analysis") return send(res, 200, analyse(rows.map((r) => r.id), false));
       const max = licence.limits.classes;
+      const covered = accounts.activeSchoolClassIds(t.row.school_id, max);
       return send(res, 200, {
         school: licence.school,
         limit: max,
-        classes: rows.map((r, i) => ({
+        classes: rows.map((r) => ({
           id: r.id,
           name: r.name,
           teacher: r.teacher || "A teacher",
@@ -542,7 +558,7 @@ export function createClasses(db, h, accounts, umsCfg) {
           games: r.games,
           fullPercent: share(r.full, r.served),
           lastPlayed: r.lastPlayed ?? null,
-          tracking: max === null || i < max,
+          tracking: covered.has(r.id),
         })),
       });
     }

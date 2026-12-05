@@ -266,7 +266,7 @@ export const listClasses = (token: string) =>
 export const createClass = (token: string, name: string, settings: Settings | null) => api<ClassInfo>("/api/classes", { token, body: { name, settings } });
 /** Uses one of the teacher's UMS classes in Materials Shop too. */
 export const addUmsClass = (token: string, umsClassId: string, settings: Settings | null) => api<ClassInfo>("/api/classes", { token, body: { umsClassId, settings } });
-export const getClass = (token: string, id: string) => api<{ class: ClassInfo; pupils: PupilRow[]; licence: Licence; ums?: UmsClassSide }>(`/api/classes/${id}`, { token });
+export const getClass = (token: string, id: string) => api<{ class: ClassInfo; pupils: PupilRow[]; licence: Licence; ums?: UmsClassSide; umsSchoolPage?: string | null }>(`/api/classes/${id}`, { token });
 /** An older class: made in UMS too, so pupils join it with their school account. */
 export const moveClassToUms = (token: string, id: string) => api<ClassInfo>(`/api/classes/${id}/ums`, { token, method: "POST" });
 export const letPupilIn = (token: string, id: string, personId: string, yes: boolean) =>

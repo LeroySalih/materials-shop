@@ -63,6 +63,35 @@ export function licenceFromUms(stored, schoolName = null) {
   };
 }
 
+/** UMS's /v1/me/licensed-classes answer, cleaned: {schools: [{schoolId, limit, chosen, classIds}]}. */
+export function parseLicensed(r) {
+  const schools = (Array.isArray(r?.schools) ? r.schools : [])
+    .filter((s) => s && typeof s === "object")
+    .map((s) => ({
+      schoolId: typeof s.school_id === "string" ? s.school_id : null,
+      limit: Number.isFinite(s.limit) ? s.limit : null,
+      chosen: s.chosen === true,
+      classIds: Array.isArray(s.class_ids) ? s.class_ids.filter((id) => typeof id === "string") : [],
+    }));
+  return { schools };
+}
+
+/**
+ * The school admin's choice from a stored answer: null when no school in it has chosen (oldest
+ * first, as before), else the set of UMS class ids the licence covers.
+ */
+export function chosenClasses(stored) {
+  let parsed;
+  try {
+    parsed = typeof stored === "string" ? JSON.parse(stored) : stored;
+  } catch {
+    return null;
+  }
+  const chosen = (parsed?.schools ?? []).filter((s) => s.chosen);
+  if (chosen.length === 0) return null;
+  return new Set(chosen.flatMap((s) => s.classIds));
+}
+
 class UmsError extends Error {
   constructor(status, code, message) {
     super(message);
@@ -79,6 +108,7 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
     savePlan: db.prepare("UPDATE teachers SET ums_plan = ?, ums_plan_ent = ?, ums_plan_at = ?, school_id = ? WHERE id = ?"),
     schoolOf: db.prepare("SELECT * FROM schools WHERE ums_group_id = ?"),
     insertSchool: db.prepare("INSERT INTO schools (id, name, join_code, owner_id, created_at, ums_group_id) VALUES (?, ?, ?, NULL, ?, ?)"),
+    saveLicensed: db.prepare("UPDATE schools SET ums_licensed = ?, ums_licensed_at = ? WHERE id = ?"),
   };
   const nowIso = () => h.now().toISOString();
 
@@ -143,7 +173,25 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
     const perSchool = licenceFromUms(stored).plan === "school";
     const schoolId = perSchool && u.grp ? await schoolFor(u.grp, u.token) : null;
     q.savePlan.run(JSON.stringify(stored), ent, nowIso(), schoolId, row.id);
+    if (schoolId) await refreshLicensed(schoolId, u.token);
     return q.byId.get(row.id);
+  }
+
+  /**
+   * Asks UMS which classes the school's licence covers (the school admin ticks them on UMS's
+   * school page) and keeps the answer on the school's row. Asked with the plan (same schedule) and
+   * on every GET /api/classes. If UMS can't be reached, the stored answer stands.
+   */
+  async function refreshLicensed(schoolId, token) {
+    if (!enabled || !schoolId || !token) return;
+    let r;
+    try {
+      r = await ums("/v1/me/licensed-classes", token);
+    } catch (err) {
+      console.error(`[billing] UMS licensed classes for school ${schoolId}: ${err.umsStatus ?? ""} ${err.code ?? err.message}`);
+      return;
+    }
+    q.saveLicensed.run(JSON.stringify(parseLicensed(r)), nowIso(), schoolId);
   }
 
   const MESSAGES = {
@@ -238,5 +286,5 @@ export function createBilling(db, h, umsOrigin, getAccounts) {
     return send(res, 404, { error: "Not found." });
   }
 
-  return { enabled, refresh, handle };
+  return { enabled, refresh, refreshLicensed, handle };
 }

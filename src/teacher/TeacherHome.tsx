@@ -145,7 +145,7 @@ export function TeacherHome({
                   <small>
                     {c.pupils} pupil{c.pupils === 1 ? "" : "s"}
                     {c.lastPlayed ? ` · last game ${fmtDate(c.lastPlayed)}` : ""}
-                    {!c.tracking ? " · paused: over your plan's classes" : !c.joining ? " · not taking new pupils" : ""}
+                    {!c.tracking ? " · not covered by the licence" : !c.joining ? " · not taking new pupils" : ""}
                   </small>
                 </span>
                 <button type="button" className="btn ghost" onClick={() => onClass(c.id)}>
@@ -159,7 +159,7 @@ export function TeacherHome({
           <p className="hint">
             {me.licence.plan === "none"
               ? "Classes need your school's School Licence. Ask your school's admin to start the licence or its 7-day free trial. Meanwhile you can host a quick class game."
-              : `Your school licence covers ${max} classes across the school, and they're all made. Delete one the school no longer uses to make another.`}{" "}
+              : `Your school licence covers ${max} classes across the school, and they're all made. Your school admin chooses which classes the licence covers on the UMS school page.`}{" "}
             <Link to="/pricing">See the plans</Link>
           </p>
         )}

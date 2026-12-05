@@ -44,12 +44,26 @@ tab). A DINO pupil who joins again on another device is the same pupil in the cl
 
 ## How many classes, and when a licence ends
 
-The free plan has 1 class, the teacher plan 5, a school licence 20 across the whole school (the
-school's oldest 20, whoever made them); every class takes up to 30 pupils (see
-[SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)). When a licence ends, the teacher's oldest
-classes, as many as the free plan allows, carry on and the rest are *paused*: still visible, but no
-one new can join and pupils' games aren't recorded (pupils see "Your class isn't recording games at
-the moment"). Nothing is deleted.
+Classes need the School Licence (or its 7-day trial): 20 classes across the whole school, each of
+up to 30 pupils (see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)). There is no free plan.
+
+**Which classes the licence covers** is the school's choice, made in UMS: the school admin ticks
+the covered classes on UMS's school page (`<UMS_ORIGIN>/school/<school id>`), up to the plan's
+limit. The app reads that choice from `GET /v1/me/licensed-classes` (billing.mjs
+`refreshLicensed`) and keeps the last answer on the school's row (`schools.ums_licensed`, migration
+14). It is asked again with the plan (when the token's `ent` changes, or after 10 minutes) and on
+every `GET /api/classes`, so pupils' games are checked against it while the teacher is away; if UMS
+can't be reached the stored answer stands.
+
+- **Chosen** (`chosen: true`): exactly the classes here whose UMS class is in `class_ids`, whoever
+  made them, are covered. Age doesn't matter, and a new class isn't covered until it is ticked.
+- **Not chosen yet**: the school's oldest classes, up to the limit, as before.
+- A class with no UMS class (from before school accounts) is never covered.
+
+Every other class is *paused*: still visible, but no one new can join and pupils' games aren't
+recorded (pupils see "Your class isn't recording games at the moment"). Its class page says "This
+class isn't one of the classes your school's licence covers …", with a link to the UMS school page
+for a teacher who is a school admin. Nothing is deleted; when the licence ends every class is paused.
 
 ## What is stored
 
