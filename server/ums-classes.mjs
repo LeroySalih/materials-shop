@@ -16,6 +16,7 @@ const MESSAGES = {
   not_found: "UMS doesn't know that class any more.",
   class_code_taken: "Your school already has a class with that code.",
   bad_request: "UMS didn't accept that. Check what you typed.",
+  school_not_verified: "Your school isn't verified yet, so it can't have classes. Ask the person who runs your school's account to finish verifying it with us.",
 };
 
 export function createUmsClasses(h, { umsOrigin, appOrigin, audience }) {
