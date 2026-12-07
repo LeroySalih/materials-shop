@@ -1,0 +1,52 @@
+# Laid over ../../compose.yml by scripts/release-test.sh (docker compose -p materials-shop-release-test
+# -f compose.yml -f scripts/release-test/compose.yml). Its own project name, container names, image
+# tags, port and volume, so it can run on the server beside the live stack without touching it:
+# a fresh, empty database every run, no dino-app network, and a fake Keycloak discovery document
+# instead of the real one. Paths are relative to the repository root (the first file's folder).
+name: materials-shop-release-test
+services:
+  web:
+    image: materials-shop:release-test
+    container_name: materials-shop-release-test-web
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:${RELEASE_TEST_PORT:-18081}:8080"
+    networks: !override [default]
+    environment:
+      FLAGS: "on"
+      LEADERBOARD: "on"
+
+  api:
+    image: materials-shop-api:release-test
+    container_name: materials-shop-release-test-api
+    restart: "no"
+    environment:
+      MATERIAL_SHOP_OIDC_SECRET: release-test-not-a-secret
+      KEYCLOAK_CLIENT_SECRET: ""
+      OIDC_ISSUER: http://fake-idp:9000/realms/release-test
+      OIDC_CLIENT_ID: material-shop
+      UMS_ORIGIN: http://fake-ums.invalid
+      UMS_ISSUER: ""
+      UMS_AUDIENCE: material-shop
+      ADMIN_PERSON_IDS: ""
+      APP_ORIGIN: http://127.0.0.1:${RELEASE_TEST_PORT:-18081}
+    networks: !override
+      default:
+        # nginx (deploy/nginx.conf) reaches the API by its live container name.
+        aliases: [materials-shop-api]
+    depends_on: [fake-idp]
+
+  fake-idp:
+    image: materials-shop-api:release-test
+    container_name: materials-shop-release-test-idp
+    restart: "no"
+    command: ["node", "/fake/fake-idp.mjs"]
+    environment:
+      ISSUER: http://fake-idp:9000/realms/release-test
+    volumes:
+      - ./scripts/release-test:/fake:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/health"]
+      interval: 2s
+      retries: 15
+    networks: [default]
