@@ -1,0 +1,20 @@
+# The preview copy on the coding server (materials-preview.mr-salih.org), laid over ../compose.yml by
+# scripts/preview.sh. It shows the newest pushed claude/* branch with the standard made-up data
+# (scripts/seed.mjs), never the live database: its own project, container names, image tags and
+# volume, and no host port (coding's Cloudflare tunnel reaches materials-shop-preview-web:8080 on
+# the dino-app network). Sign-in is the real UMS/Keycloak one; set APP_ORIGIN and the secret in the
+# preview folder's own .env.
+name: materials-shop-preview
+services:
+  web:
+    image: materials-shop:preview
+    container_name: materials-shop-preview-web
+    ports: !reset []
+
+  api:
+    image: materials-shop-api:preview
+    container_name: materials-shop-preview-api
+    networks: !override
+      default:
+        # nginx (deploy/nginx.conf) reaches the API by its live container name.
+        aliases: [materials-shop-api]
