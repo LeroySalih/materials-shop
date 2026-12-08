@@ -74,6 +74,8 @@ test("the terms, privacy and contact pages open from the footer", async ({ page 
   await config(page);
   await page.goto("/");
   const footer = page.getByRole("contentinfo");
+  // The build time, DD-MM-YYYY like every date in the UI.
+  await expect(footer.getByText(/^Version \d\d-\d\d-\d{4} \d\d:\d\d UTC$/)).toBeVisible();
   await footer.getByRole("link", { name: "Terms of service" }).click();
   await expect(page).toHaveURL(/\/terms$/);
   await expect(page.getByRole("heading", { name: "Terms of service", level: 1 })).toBeVisible();
