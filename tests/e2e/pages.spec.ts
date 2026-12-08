@@ -101,7 +101,9 @@ test("the terms, privacy and contact pages open from the footer", async ({ page 
 
 test("the public pages are built as HTML with their own title and description, and the app takes over in the browser", async ({ browser }) => {
   // nginx serves dist/_pages/<page>.html for these addresses (deploy/nginx.conf); vite preview doesn't, so serve them here.
+  // Against the real containers (E2E_BASE_URL, scripts/release-test.sh) nginx itself is tested.
   const serve = async (ctx: BrowserContext) =>
+    !process.env.E2E_BASE_URL &&
     ctx.route(/\/(terms|privacy|contact)?$/, (r) => {
       const path = new URL(r.request().url()).pathname;
       return r.fulfill({ contentType: "text/html", body: readFileSync(`dist/_pages/${path === "/" ? "index" : path.slice(1)}.html`, "utf8") });

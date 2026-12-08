@@ -8,6 +8,7 @@ RUN npm run check && npm run build
 
 FROM nginx:1.27-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY deploy/security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY --chmod=755 deploy/40-config.sh /docker-entrypoint.d/40-config.sh
 EXPOSE 8080

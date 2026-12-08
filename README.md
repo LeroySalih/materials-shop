@@ -49,9 +49,13 @@ npm run validate   # check content/*.json (errors fail; warnings are for review)
 npm run check      # validate + typecheck + unit tests
 npm run build      # production build in dist/
 npm run e2e        # end-to-end + accessibility tests against a production build
+npm run seed       # the standard made-up dataset into .data/ (safe to run again)
+npm run release-test   # Docker images, fresh seeded database, smoke + e2e tests, then tear down
 ```
 
-Work goes straight to `main`. Every push runs the checks and the end-to-end tests in GitHub Actions.
+Work happens on `claude/*` branches; Leroy releases them with the **Release** workflow, which
+merges into `main`, runs `scripts/release-test.sh` and moves `prod` (see `CLAUDE.md`). Every push
+to `main` also runs the checks and the end-to-end tests in GitHub Actions.
 
 Add `?seed=123` to the URL to make games repeatable (used by the tests).
 

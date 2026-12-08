@@ -1,9 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// E2E_BASE_URL runs the tests against a site that is already up (scripts/release-test.sh: the
+// built Docker images, nginx in front of the API) instead of starting a preview and an API here.
+const external = process.env.E2E_BASE_URL;
+
 export default defineConfig({
   testDir: "tests/e2e",
-  use: { baseURL: "http://localhost:4173", trace: "off" },
-  webServer: [
+  use: { baseURL: external ?? "http://localhost:4173", trace: "off" },
+  webServer: external ? [] : [
     // The real API with a fresh database, for the quick game tests (tests/e2e/quick-game.spec.ts). Vite's
     // preview passes /api to it; the other tests fake /api in the browser instead.
     {

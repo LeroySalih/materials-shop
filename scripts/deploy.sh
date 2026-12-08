@@ -2,7 +2,9 @@
 # Deploy the latest code on the server:
 #   1. back up the SQLite database to ./backups/ (a consistent copy, checked, old ones pruned)
 #   2. git pull (fast-forward only)
-#   3. rebuild and restart the containers, then wait until the game and the API answer
+#   3. rebuild and restart the containers, then wait until the game, the API and the key pages answer;
+#      if they don't, roll back: the previous images and the database from step 1 come back, and the
+#      script still exits non-zero so the dashboard reports the deploy as failed
 #   4. prune unused Docker images and the build cache to free disk space (never volumes)
 #
 # Usage: ./scripts/deploy.sh            (from anywhere; it works in the repo it lives in)
@@ -17,7 +19,7 @@ set -euo pipefail
 
 main() {
   cd "$(dirname "$0")/.."
-  local repo_dir backups keep stamp tmp_in_volume out before after
+  local repo_dir backups keep stamp tmp_in_volume out before after had_images=0
   repo_dir="$(pwd)"
   backups="$repo_dir/backups"
   keep="${KEEP_BACKUPS:-14}"
@@ -78,9 +80,15 @@ main() {
 
   # ---- 3. Build and restart ------------------------------------------------------------------
   step "Building and restarting the containers"
-  docker compose up -d --build --remove-orphans
-  wait_for "http://127.0.0.1:8081/healthz" "the game"
-  wait_for "http://127.0.0.1:8081/api/health" "the API and its database"
+  # Keep the running version's images, so a failed deploy can go back to them.
+  if docker image inspect materials-shop:latest materials-shop-api:latest >/dev/null 2>&1; then
+    docker tag materials-shop:latest materials-shop:previous
+    docker tag materials-shop-api:latest materials-shop-api:previous
+    had_images=1
+  fi
+  if ! docker compose up -d --build --remove-orphans || ! healthy; then
+    rollback "$before" "${out:-}"
+  fi
 
   # ---- 4. Free disk space --------------------------------------------------------------------
   if [ "${SKIP_PRUNE:-}" = "1" ]; then
@@ -101,6 +109,45 @@ main() {
 step() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nDEPLOY FAILED: %s\n' "$*" >&2; exit 1; }
 
+# The checks after a deploy (and after a rollback): the game, the API with its database, a key
+# page, and that sign-in still sends people to Keycloak.
+healthy() {
+  wait_for "http://127.0.0.1:8081/healthz" "the game" &&
+    wait_for "http://127.0.0.1:8081/api/health" "the API and its database" &&
+    wait_for "http://127.0.0.1:8081/play" "the play page" &&
+    sign_in_redirects
+}
+
+sign_in_redirects() {
+  local code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8081/api/auth/login || true)"
+  if [ "$code" = "302" ]; then echo "OK: sign-in redirects to Keycloak"; return 0; fi
+  echo "Sign-in answered HTTP $code instead of redirecting to Keycloak."
+  return 1
+}
+
+# Put the version that ran before this deploy back: its images, and the database as backed up in
+# step 1 (the new version may have migrated it). The code folder stays at the new commit, so the
+# next deploy of a fixed release just pulls on top.
+rollback() {
+  local was="$1" backup="$2"
+  step "ROLLING BACK to $was"
+  docker compose logs --tail 40 || true
+  [ "$had_images" = "1" ] || die "The new version failed its checks and there is no earlier version to go back to."
+  docker compose stop api || true
+  docker tag materials-shop:previous materials-shop:latest
+  docker tag materials-shop-api:previous materials-shop-api:latest
+  if [ -n "$backup" ] && [ -s "$backup" ]; then
+    docker compose run --rm --no-deps -T --user root -v "$(dirname "$backup"):/in:ro" api sh -c \
+      "cp '/in/$(basename "$backup")' /data/materials-shop.db && rm -f /data/materials-shop.db-wal /data/materials-shop.db-shm && chown node:node /data/materials-shop.db" \
+      || die "Rollback: could not restore $backup. The API is stopped; restore it by hand (docs/DATABASE.md)."
+    echo "Restored the database from $backup"
+  fi
+  docker compose up -d --no-build --remove-orphans || die "Rollback: the previous version did not start."
+  healthy || die "Rollback: the previous version $was does not answer either."
+  die "The new version failed its checks, so $was is running again, with the database from before the deploy."
+}
+
 wait_for() {
   local url="$1" what="$2" _
   for _ in $(seq 1 60); do
@@ -110,9 +157,9 @@ wait_for() {
     fi
     sleep 2
   done
+  echo "FAILED: $what did not answer at $url after 2 minutes."
   docker compose ps
-  docker compose logs --tail 40
-  die "$what did not answer at $url after 2 minutes. The backup from before this deploy is in ./backups/."
+  return 1
 }
 
 # Everything runs from main, so bash has read the whole file before `git pull` can change it.
