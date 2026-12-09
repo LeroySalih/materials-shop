@@ -43,3 +43,53 @@ failure.
 - Don't store copies of UMS data (names, classes, rosters, plans): read them live.
 - Don't add pricing, plans, trials or billing pages back: the licence is arranged in UMS only.
 - Dates in the UI are DD-MM-YYYY.
+
+## DINO's dashboard and dino-webhook (how pushes reach the preview and live)
+
+The shared rules for every app on Leroy's release flow are public at
+**https://dashboard.mr-salih.org/public/** (no sign-in). Read them when the flow itself is in
+question; this file wins where they differ. Read 09-12-2026:
+
+| Doc | What it holds |
+| --- | --- |
+| `branches.md` | branch names, commits, pushing and reporting, pull request rules, the "never" list |
+| `release-flow.md` | how a push reaches the preview and live; the table of apps, repos, previews and live hosts |
+| `prompt.md` | the starter prompt for an agent thread on a release-flow app |
+| `new-app.md` | the "release kit" a repo needs before the dashboard's **Add repo** page accepts it |
+| `app-CLAUDE.md` | the CLAUDE.md every app repo starts from |
+| `release.yml` | the shared Release workflow (only its Test step differs per repo) |
+
+What matters for this repo:
+
+- **There is no HTTP webhook for this app to call or receive.** "dino-webhook" is Leroy's
+  dashboard/deploy service (its own repo, not on the release flow: changes there go by pull
+  request into its `main`). It watches GitHub and drives the servers; this app talks to it only
+  through git, scripts and a commit status. No endpoint, payload, signing secret or env var for it
+  belongs in this repo. GitHub holds no keys to the servers.
+- **Preview** (server `coding`, folder `/srv/preview/materials-shop`, project
+  `materials-shop-preview`): after any push to a `claude/*` branch the dashboard agent checks that
+  branch out and runs `scripts/preview.sh` (`--reset` wipes and re-seeds). The hostname
+  materials-preview.mr-salih.org reaches the container `<app>-preview-web` by name, so the
+  preview has no host port. One preview per app; the last push wins. Only Leroy can sign in there.
+- **Release**: Leroy runs the **Release** workflow (Actions tab, inputs `branch` and optional
+  `sha`; refused if the branch moved past that sha). It merges with the message
+  `Release claude/<topic> (abc1234)`, runs `scripts/release-test.sh`, pushes `main`, merges
+  `main` into `prod` by pull request and sets the commit status **`dino/release`** (state
+  success, `target_url` = the run) on the released `prod` commit. It uses only the built-in
+  `github.token`; no repository secrets.
+- **Live** (server `dino`, folder `/opt/materials-shop`): the dashboard checks the `dino/release`
+  status against the Release run (right workflow, from `main`, approved by Leroy) and only then
+  has dino.ksa's agent run `scripts/deploy.sh` (`git pull --ff-only`, build, checks, roll back on
+  failure; a non-zero exit is reported as a failed deploy).
+- `main` and `prod` refuse direct pushes (GitHub rulesets). Never run the Release workflow,
+  approve a release, deploy, or change `release.yml`, rulesets or repo settings unless Leroy asks
+  for that exact change.
+- **Manifest gap**: `new-app.md` asks for `deploy/dino-app.json` (keys `name`, `repo`,
+  `description`, `approvers`, `prod`, `preview`, `keycloak`; `prod`/`preview` each have
+  `server`, `dir`, `command`, `hostname`, `service`, `env`, `secrets` (value *names* Leroy types
+  on Add repo, never values), `withoutSecrets`; `prod.timeoutMinutes`; optional
+  `preview.reset`; `keycloak` lists sign-in addresses Leroy adds by hand). This repo has none
+  yet; `LeroySalih/pdf-splitter` is the worked example. Add it only when Leroy asks.
+
+Not the same thing: the game's old results callback (`CALLBACK_URL`) is removed
+(`docs/DATA-RULES.md` M10), and sign-in goes through UMS/Keycloak (`docs/UMS-LOGIN.md`).
