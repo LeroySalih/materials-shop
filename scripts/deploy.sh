@@ -75,7 +75,9 @@ main() {
     echo "Already up to date at $after; rebuilding anyway."
   else
     echo "Updated $before -> $after:"
-    git log --oneline "$before..$after" | head -20
+    # git's own -20, not a pipe into head: with pipefail, head closing the pipe early kills git
+    # (SIGPIPE, exit 141) and fails the deploy whenever more than 20 commits come in.
+    git log --oneline -20 "$before..$after"
   fi
 
   # ---- 3. Build and restart ------------------------------------------------------------------

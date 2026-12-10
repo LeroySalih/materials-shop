@@ -78,7 +78,7 @@ get /healthz 200 "ok"
 get / 200 "Materials Shop"
 for page in /play /game /study /signin /host /teacher /terms /privacy /contact; do get "$page" 200 '<div id="root"'; done
 # Security headers on every kind of answer (deploy/security-headers.conf): pages, the app, assets, the API.
-asset=$(grep -o '/assets/[^"]*\.js' "$TMP/body" | head -n 1)
+asset=$(grep -o '/assets/[^"]*\.js' "$TMP/body" | sed -n 1p)   # sed reads all input: no SIGPIPE under pipefail
 [ -n "$asset" ] || fail "no /assets/*.js script on /contact"
 for path in / /play /contact "$asset" /api/health; do
   curl -sS -o /dev/null -D "$TMP/headers" --max-time 10 "$BASE$path" || fail "$path: no answer"
