@@ -57,6 +57,17 @@ Work happens on `claude/*` branches; Leroy releases them with the **Release** wo
 merges into `main`, runs `scripts/release-test.sh` and moves `prod` (see `CLAUDE.md`). Every push
 to `main` also runs the checks and the end-to-end tests in GitHub Actions.
 
+**Resetting the preview's data.** The preview (materials-preview.mr-salih.org, on the coding
+server) keeps its data between pushes. To wipe it and load the standard made-up data again, run
+`scripts/reset-preview-data.sh` there. From a Mac:
+
+```bash
+ssh -t coding 'cd /srv/preview/materials-shop && sudo -u deploy bash scripts/reset-preview-data.sh'
+```
+
+It asks you to type `yes` first (`--yes` skips that), rebuilds the branch the preview is showing,
+wipes only the preview's own volume and seeds it again. It never touches the live site or its data.
+
 Add `?seed=123` to the URL to make games repeatable (used by the tests).
 
 ## Editing content
