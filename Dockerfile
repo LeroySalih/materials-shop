@@ -1,5 +1,8 @@
 # Build the static site, then serve it with nginx.
 FROM node:22-alpine AS build
+# The checks below include tests that run the repo's bash scripts (deploy, preview reset) against a
+# throwaway git repo, so the build stage needs bash and git. The served image doesn't carry them.
+RUN apk add --no-cache bash git
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
