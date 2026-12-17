@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Deploy the latest code on the server:
+# Deploy the latest code on the live server (dino.ksa, folder following main). Run by the dashboard
+# agent (app material-shop) once Leroy has approved the deploy on the dashboard:
 #   1. back up the SQLite database to ./backups/ (a consistent copy, checked, old ones pruned)
-#   2. git pull (fast-forward only)
+#   2. git pull (fast-forward only), on the branch the dashboard deploys (DEPLOY_BRANCH, main; the
+#      folder switches to it first if it is still on the old prod branch)
 #   3. rebuild and restart the containers, then wait until the game, the API and the key pages answer;
 #      if they don't, roll back: the previous images and the database from step 1 come back, and the
 #      script still exits non-zero so the dashboard reports the deploy as failed
@@ -69,13 +71,16 @@ main() {
   # ---- 2. Pull the code ----------------------------------------------------------------------
   step "Pulling the latest code"
   before="$(git rev-parse --short HEAD)"
+  follow_branch "${DEPLOY_BRANCH:-}"
   git pull --ff-only
   after="$(git rev-parse --short HEAD)"
   if [ "$before" = "$after" ]; then
     echo "Already up to date at $after; rebuilding anyway."
   else
     echo "Updated $before -> $after:"
-    git log --oneline "$before..$after" | head -20
+    # git's own -20, not a pipe into head: with pipefail, head closing the pipe early kills git
+    # (SIGPIPE, exit 141) and fails the deploy whenever more than 20 commits come in.
+    git log --oneline -20 "$before..$after"
   fi
 
   # ---- 3. Build and restart ------------------------------------------------------------------
@@ -104,6 +109,20 @@ main() {
   docker system df
 
   step "Deployed $after"
+}
+
+# Live follows the branch the dashboard deploys. Only main (now) or prod (the old flow) can be live.
+# Runs after the backup, so a switch that goes wrong still rolls back to that database.
+follow_branch() {
+  local want="$1" have
+  [ -n "$want" ] || return 0
+  case "$want" in main|prod) ;; *) die "Live can't follow the branch '$want' (only main)." ;; esac
+  have="$(git rev-parse --abbrev-ref HEAD)"
+  [ "$have" = "$want" ] && return 0
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "This folder has changed files; sort them out first (nothing was changed)."
+  echo "This folder was on '$have'; switching it to follow '$want'."
+  git fetch -q origin "+refs/heads/$want:refs/remotes/origin/$want"
+  git checkout -q -B "$want" --track "origin/$want"
 }
 
 step() { printf '\n==> %s\n' "$*"; }

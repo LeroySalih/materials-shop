@@ -3,6 +3,7 @@
 # pushed claude/* branch in this folder.
 #   scripts/preview.sh           rebuild and restart; seed the database if it has no seed yet
 #   scripts/preview.sh --reset   also wipe the preview database and seed it again
+#                                (run by scripts/reset-preview-data.sh, which asks first)
 # Its own compose project (deploy/preview.compose.yml), so it never touches a live stack or its
 # data. Exits non-zero if the preview does not come up.
 set -euo pipefail
