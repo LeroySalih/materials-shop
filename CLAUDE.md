@@ -11,6 +11,7 @@ classes, pupils and names, and the database keeps only the game's own data keyed
   or runs against `E2E_BASE_URL`).
 - `npm run seed`: the standard made-up dataset (`scripts/seed.mjs`) into `.data/`, safe to run again.
 - `scripts/release-test.sh`: everything a release must pass (below).
+- `scripts/reset-preview-data.sh`: wipes the preview's database and seeds it again (Leroy runs it on coding; see README).
 - `scripts/deploy.sh`: the live deploy on dino.ksa (backup, build, checks; a failed check rolls back to the previous images and the pre-deploy database).
 
 ## How work moves in this repo (Leroy's rules)
