@@ -4,6 +4,7 @@
 import type { Auth } from "../auth/useAuth";
 import { CONTENT } from "../content";
 import { useState } from "react";
+import { place } from "./place";
 import { Link } from "./router";
 import { formatCode } from "../results/leaderboard";
 import { Scene } from "./Scene";
@@ -50,7 +51,7 @@ export function Landing({
     <main className="wrap landing">
       {auth.error && (
         <p className="notice" role="alert">
-          {auth.error} <Link to="/signin">Try signing in again</Link>
+          {auth.error} {auth.modes.school && <Link to="/signin">Try signing in again</Link>}
         </p>
       )}
       <section className="panel hero" aria-labelledby="landing-h">
@@ -74,7 +75,7 @@ export function Landing({
               Your teacher page
             </Link>
           )}
-          {guests && (teacherName || !auth.user) && auth.config.leaderboard && (
+          {guests && (teacherName || !auth.user) && auth.config.leaderboard && auth.modes.quick && (
             <Link to="/host" className="btn ghost">
               Create a game
             </Link>
@@ -88,8 +89,8 @@ export function Landing({
             </Link>
           </p>
         )}
-        {(guests || auth.user) && !teacherName && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
-        {!teacherName && !auth.user && (
+        {(auth.user || (guests && auth.modes.quick)) && !teacherName && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
+        {!teacherName && !auth.user && auth.modes.school && (
           <p className="hint">
             Teachers and pupils with a school account: <Link to="/signin">Sign in</Link>. Teachers get an account from their school.
           </p>
@@ -102,12 +103,21 @@ export function Landing({
           <p>
             Serve a day of customers, or race the clock. {materials} materials from timbers, metals, polymers, textiles, papers and boards.
           </p>
-          {guests && <p className="hint">Play as a guest: no account needed, and nothing about guests is kept.</p>}
+          {guests && <p className="hint">Play as a guest: no account needed, and nothing you do in the game is kept. {place().visitLog}</p>}
         </li>
         <li>
           <h2>For teachers</h2>
-          <p>With your school's account, run live games in the lesson, follow every pupil's games and set homework.</p>
-          <p className="hint">Accounts come from your school, under the school's agreement.</p>
+          {auth.modes.school || auth.user ? (
+            <>
+              <p>With your school's account, run live games in the lesson, follow every pupil's games and set homework.</p>
+              <p className="hint">Accounts come from your school, under the school's agreement.</p>
+            </>
+          ) : (
+            <>
+              <p>Show it on the board or let pupils play on their own: each customer's feedback says why a material was right or wrong.</p>
+              <p className="hint">School accounts aren't open yet.</p>
+            </>
+          )}
         </li>
       </ul>
     </main>

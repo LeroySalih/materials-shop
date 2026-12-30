@@ -16,6 +16,10 @@ export interface Place {
   country: string;
   /** The school account service there. */
   ums: string;
+  /** What the server keeps of a guest's visit, said wherever the site says that nothing about guests is kept. */
+  visitLog: string;
+  /** Whether guests can create quick class games (the server decides the same way: quickGamesAt in server/leaderboard.mjs). */
+  quickGames: boolean;
   /** How long the servers' own error messages are kept. */
   logDays: string;
   /** When these versions take effect (DD-MM-YYYY). */
@@ -31,6 +35,8 @@ const UK: Place = {
   law: "the law of England and Wales, and its courts hear any dispute",
   country: "the United Kingdom",
   ums: "https://ums.mr-salih.uk",
+  visitLog: "The server keeps a log of visits, with IP addresses, for 30 days to keep the site secure.",
+  quickGames: false,
   logDays: "30 days",
   updated: "30-12-2026",
 };
@@ -44,6 +50,8 @@ const SAUDI: Place = {
   law: "the laws of the Kingdom of Saudi Arabia, and its courts",
   country: "Saudi Arabia",
   ums: "https://ums.mr-salih.org",
+  visitLog: "",
+  quickGames: true,
   logDays: "14 days",
   updated: "30-12-2026",
 };

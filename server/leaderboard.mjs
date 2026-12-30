@@ -175,6 +175,15 @@ export function purgeOldSessions(db, now = new Date()) {
 }
 
 /**
+ * Whether guests may create and join quick class games on the site at this address. Not in the UK yet: the
+ * company's data protection documents say a guest's work is never saved on the server, and a quick game's
+ * scores are, until it ends. The page says the same from src/app/place.ts.
+ */
+export function quickGamesAt(origin) {
+  return !/^https?:\/\/[^/]*\.mr-salih\.uk(:\d+)?$/i.test(origin ?? "");
+}
+
+/**
  * Returns a request handler for /api/sessions…, or null for other paths.
  * `h` gives the shared helpers: send, readBody, user, umsApi, accounts (teachers and plans,
  * accounts.mjs), limited (rate limit, in memory), address, now.
@@ -372,7 +381,7 @@ export function createLeaderboard(db, h) {
 
       if (body?.classId === undefined || body?.classId === null) {
         // A quick game: no account, no name, nothing kept after it ends. Its players are guests.
-        if (!h.flows.guest()) return send(res, 403, { error: "Games for guests aren't open here at the moment." });
+        if (!h.quickGames || !h.flows.guest()) return send(res, 403, { error: "Games for guests aren't open here at the moment." });
         if (h.limited(`quick:${h.address(req)}`, QUICK_GAMES_PER_HOUR)) return send(res, 429, { error: "Too many games started from here. Try again later." });
         const hostToken = `host_${randomBytes(24).toString("base64url")}`;
         const s = insertSession({ ownerSub: "", title: "", settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: null, hostHash: hash(hostToken), scores: body?.scores === true ? 1 : 0, ranks: body?.scores === true ? 1 : 0 });
@@ -407,7 +416,7 @@ export function createLeaderboard(db, h) {
       const token = randomBytes(24).toString("base64url");
       if (isQuick(s)) {
         // Nobody signs in or types a name: the game names each player.
-        if (!h.flows.guest()) return send(res, 403, { error: "Games for guests aren't open here at the moment." });
+        if (!h.quickGames || !h.flows.guest()) return send(res, 403, { error: "Games for guests aren't open here at the moment." });
         if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
         if (q.playerCount.get(s.id).n >= MAX_QUICK_PLAYERS) return send(res, 409, { error: "This class game is full." });
         const name = randomName(new Set(q.namesOf.all(s.id).map((r) => r.n)));
@@ -446,6 +455,8 @@ export function createLeaderboard(db, h) {
       const player = playerOf(req, s, m2[1]);
       if (!player) return send(res, 401, { error: "You're no longer in this class game. Join it again with the code." });
       if (!UUID.test(gameId)) return send(res, 400, { error: "Bad game id." });
+      // UMS has closed guest play: games under way stop too. While UMS is only silent, they may finish.
+      if (isQuick(s) && h.flows.answering() && !h.flows.guest()) return send(res, 403, { error: "Games for guests aren't open here at the moment." });
       const parsed = parseProgress(await readBody(req), JSON.parse(s.settings));
       if (parsed.error) return send(res, 400, { error: parsed.error });
       const p = parsed.progress;

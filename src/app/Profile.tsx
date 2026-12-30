@@ -10,6 +10,7 @@ import type { ClassMembership } from "../results/classroom";
 import { describeSettings, percentOf, type Membership } from "../results/leaderboard";
 import { fmtDate } from "../teacher/api";
 import type { Teacher } from "../teacher/useTeacher";
+import { place } from "./place";
 import { Link } from "./router";
 import type { Saved } from "./storage";
 
@@ -431,12 +432,12 @@ export function Profile({
         </p>
         <p>
           The site works in one of two ways. <b>Signed in with your school account</b>, your classes and games are kept on this site's server for your
-          school, under your school's agreement. <b>As a guest</b> (not signed in: on your own, or in a quick class game with a made-up name), nothing
-          about you is kept: not on our server, and not in your browser apart from your game settings.
+          school, under your school's agreement. <b>As a guest</b> (not signed in{place().quickGames ? ": on your own, or in a quick class game with a made-up name" : ""}), nothing
+          you do in the game is kept: not on our server, and not in your browser apart from your game settings. {place().visitLog}
         </p>
-        {auth.ready && <p className="hint">{signedIn || teacher.me ? "You're signed in with your school account." : "You're a guest (not signed in), so nothing about you is kept."}</p>}
+        {auth.ready && <p className="hint">{signedIn || teacher.me ? "You're signed in with your school account." : "You're a guest (not signed in), so nothing you do in the game is kept."}</p>}
         {!auth.ready && <p role="status">Loading…</p>}
-        {auth.ready && !signedIn && !teacher.me && (
+        {auth.ready && !signedIn && !teacher.me && auth.modes.school && (
           <p>
             <button type="button" className="linkbtn" onClick={auth.signIn}>
               Sign in with your school account
@@ -446,7 +447,7 @@ export function Profile({
       </section>
 
       {signedIn && (
-        <Place title="Your school account" where="Kept by your school's sign-in service, in Saudi Arabia. This site asks for it when you open this page and does not keep a copy. Your school can change it.">
+        <Place title="Your school account" where={`Kept by your school's sign-in service, in ${place().country}. This site asks for it when you open this page and does not keep a copy. Your school can change it.`}>
           <SchoolAccount profile={profile} error={profileError} />
         </Place>
       )}

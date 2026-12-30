@@ -412,6 +412,11 @@ const MIGRATIONS = [
      target  TEXT NOT NULL,
      counts  TEXT NOT NULL
    );`,
+
+  // 17: whether a parent can see this pupil's progress, as UMS said with their latest token (the sign on
+  // every page, design rule 20); and who asked for an export (a person id), beside what was deleted.
+  `ALTER TABLE ums_sessions ADD COLUMN parent_can_see INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE audit_log ADD COLUMN actor TEXT;`,
 ];
 
 /**

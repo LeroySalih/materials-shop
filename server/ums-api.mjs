@@ -82,7 +82,7 @@ export function createUmsApi(h, { umsOrigin, appOrigin = "", audience = UMS_APP,
     const value = call(path, token);
     memo.set(key, { until: now + ttl, value });
     value.catch(() => memo.delete(key));
-    if (memo.size > 5000) for (const [k, v] of memo) if (v.until <= now) memo.delete(k);
+    if (memo.size > 5000) sweep();
     return value;
   }
 
@@ -90,6 +90,12 @@ export function createUmsApi(h, { umsOrigin, appOrigin = "", audience = UMS_APP,
   function forget(token) {
     const prefix = `${hashOf(token)}|`;
     for (const k of memo.keys()) if (k.startsWith(prefix)) memo.delete(k);
+  }
+
+  /** Answers past their time leave the memory. */
+  function sweep() {
+    const now = h.now().getTime();
+    for (const [k, v] of memo) if (v.until <= now) memo.delete(k);
   }
 
   async function write(path, token, init) {
@@ -197,7 +203,5 @@ export function createUmsApi(h, { umsOrigin, appOrigin = "", audience = UMS_APP,
     return { username: str(r?.username), pin: str(r?.pin) };
   }
 
-  /** The group's School Licence: who may buy it, its trial, when it ends. */
-
-  return { myClasses, entitlements, licensedClasses, pupilSettings, me, members, joinRequests, decide, createClass, pinCards, resetPin, joinUrl, forget };
+  return { myClasses, entitlements, licensedClasses, pupilSettings, me, members, joinRequests, decide, createClass, pinCards, resetPin, joinUrl, forget, sweep };
 }

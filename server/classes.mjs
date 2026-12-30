@@ -93,6 +93,7 @@ export function createClasses(db, h, accounts) {
   const q = {
     shop: db.prepare("SELECT * FROM shop_classes WHERE ums_class_id = ?"),
     addShop: db.prepare("INSERT INTO shop_classes (ums_class_id, ums_school_id, settings, added_at, ums_group_id) VALUES (?, ?, ?, ?, ?)"),
+    setGroup: db.prepare("UPDATE shop_classes SET ums_group_id = ? WHERE ums_class_id = ?"),
     setSettings: db.prepare("UPDATE shop_classes SET settings = ? WHERE ums_class_id = ?"),
     removeShop: db.prepare("DELETE FROM shop_classes WHERE ums_class_id = ?"),
     schoolCount: db.prepare("SELECT count(*) AS n FROM shop_classes WHERE ums_school_id = ?"),
@@ -274,25 +275,26 @@ export function createClasses(db, h, accounts) {
 
   const historyError = (licence) => (licence.limits.history ? null : "Each pupil's games and totals come with your school's School Licence.");
 
-  /** A UMS pupil's own class here: {u, cls, shop, licence, tracking}, or throws 401/404. */
   /**
    * A UMS class's row here: the one a teacher added, or, for a class the school admin ticked for
-   * Materials Shop in UMS (`licensed: true`), one made now. Only ids and the shop's settings.
+   * Materials Shop in UMS (`licensed: true`), one made now. Only ids and the shop's settings. `grp` is
+   * the caller's UMS group, which every row needs so the class goes when UMS deletes the school
+   * (removals.mjs): rows from before it was kept get it here.
    */
-  function shopRow(cls) {
+  function shopRow(cls, grp) {
     const row = q.shop.get(cls.id);
-    if (row || cls.licensed !== true || !cls.schoolId) return row;
-    q.addShop.run(cls.id, cls.schoolId, null, nowIso());
+    if (row && !row.ums_group_id && grp) q.setGroup.run(grp, cls.id);
+    if (!row && cls.licensed === true && cls.schoolId) q.addShop.run(cls.id, cls.schoolId, null, nowIso(), grp);
     return q.shop.get(cls.id);
   }
 
   /** A pupil's class here: a UMS class they are a pupil in, not switched off for the shop (`licensed: false`), and in the shop. */
-  const pupilsShopClass = (c) => c.role === "pupil" && c.licensed !== false && shopRow(c);
+  const pupilsShopClass = (c, grp) => c.role === "pupil" && c.licensed !== false && shopRow(c, grp);
 
   async function pupilClass(req, id) {
     const u = await h.user(req);
     if (!u?.token) throw Object.assign(new Error("Sign in with your school account."), { status: 401 });
-    const cls = UMS_ID.test(id) ? (await ums.myClasses(u.token)).find((c) => c.id === id && pupilsShopClass(c)) : null;
+    const cls = UMS_ID.test(id) ? (await ums.myClasses(u.token)).find((c) => c.id === id && pupilsShopClass(c, u.grp)) : null;
     const shop = cls ? q.shop.get(cls.id) : null;
     if (!shop) throw Object.assign(new Error("You're not in that class. Ask your teacher."), { status: 404 });
     const licence = await accounts.licenceOf({ ums: { token: u.token } });
@@ -314,7 +316,7 @@ export function createClasses(db, h, accounts) {
       const t = await accounts.requireTeacher(req);
       const [licence, mine] = await Promise.all([accounts.licenceOf(t), accounts.myTeaching(t)]);
       if (req.method === "GET") {
-        const added = mine.filter((c) => shopRow(c));
+        const added = mine.filter((c) => shopRow(c, t.ums.grp));
         // Each class's pupils, counted from UMS's roster.
         const counts = await Promise.all(added.map((c) => rosterOf(t.ums.token, c.id).then((r) => r?.pupils.length ?? null, () => null)));
         return send(res, 200, {
@@ -535,7 +537,8 @@ export function createClasses(db, h, accounts) {
     if (path === "/api/my-classes" && req.method === "GET") {
       const u = await h.user(req);
       if (!u?.token) return send(res, 401, { error: "Sign in first." });
-      const list = (await ums.myClasses(u.token)).filter(pupilsShopClass);
+      if (u.data === "none" && !u.staff) return send(res, 200, { classes: [] });
+      const list = (await ums.myClasses(u.token)).filter((c) => pupilsShopClass(c, u.grp));
       const licence = list.length ? await accounts.licenceOf({ ums: { token: u.token } }) : null;
       return send(res, 200, { classes: list.map((c) => pupilView(c, q.shop.get(c.id), accounts.isCovered(licence, c))) });
     }

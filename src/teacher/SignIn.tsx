@@ -56,6 +56,8 @@ function SchoolAccountSignIn({ auth, notTeacher }: { auth: Auth; notTeacher: boo
           <GroupPicker auth={auth} groups={auth.groupChoice} />
         ) : notTeacher ? (
           <NotTeacher auth={auth} />
+        ) : !auth.modes.school && !auth.user ? (
+          <p>School accounts aren't open at the moment.{auth.modes.guest ? " You can play as a guest: no account needed." : ""}</p>
         ) : (
           <p className="hint">
             Teachers and pupils sign in with their school account. Forgotten your password? Use "Forgot password?" on the sign-in page.{auth.modes.guest ? " Pupils don't have to sign in: they can play as guests." : ""}
@@ -67,7 +69,7 @@ function SchoolAccountSignIn({ auth, notTeacher }: { auth: Auth; notTeacher: boo
           </p>
         )}
         <div className="row">
-          {!auth.user && !auth.groupChoice && (
+          {!auth.user && !auth.groupChoice && auth.modes.school && (
             <>
               <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
                 {auth.signingIn ? "Opening sign-in…" : "Sign in"}
@@ -83,7 +85,7 @@ function SchoolAccountSignIn({ auth, notTeacher }: { auth: Auth; notTeacher: boo
             </Link>
           )}
         </div>
-        <p className="hint">Teachers get an account from their school.</p>
+        {auth.modes.school && <p className="hint">Teachers get an account from their school.</p>}
       </section>
     </main>
   );

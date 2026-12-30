@@ -7,6 +7,7 @@ import type { Settings } from "../engine/game";
 import { startQuickGame } from "../results/leaderboard";
 import { SettingsPicker } from "../teacher/SettingsPicker";
 import { Board } from "./ClassGames";
+import { place } from "./place";
 
 const KEY = "materials-shop.host";
 
@@ -96,7 +97,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
         )}
         <p>
           Guests welcome: no account needed. Put the code on the board; players type it on the Play page and the game gives each of them a made-up name, like
-          "red-wood-fox", so nobody types their own. Nothing about the players is kept: when you end the game, or 3 hours after it starts, the board,
+          "red-wood-fox", so nobody types their own. {place().visitLog} Nothing else about the players is kept: when you end the game, or 3 hours after it starts, the board,
           the players and their games are deleted.
         </p>
         <p className="hint">Run the game from this browser tab: closing it leaves the game running until it ends by itself, with no way back to its board.</p>

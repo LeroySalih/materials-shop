@@ -15,6 +15,7 @@
 // UMS is the only source of schools, classes, pupils, names, plans and covered classes: read live
 // with the caller's context token (ums-api.mjs), never stored. The database keeps only game data
 // keyed on UMS ids (db.mjs, migration 15).
+//   POST /api/ums/export            UMS's own request for the school's work kept here: see ums-export.mjs
 //   GET  /api/me/data               the signed-in person: everything stored about them (profile.mjs)
 //
 // Run: node server/api.mjs   (env: see .env.example)
@@ -28,11 +29,12 @@ import { createAccounts } from "./accounts.mjs";
 import { createClasses } from "./classes.mjs";
 import { createFlows, fixedFlows } from "./flows.mjs";
 import { createRemovals } from "./removals.mjs";
-import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
+import { createLeaderboard, purgeOldSessions, quickGamesAt } from "./leaderboard.mjs";
 import { createOidc } from "./oidc.mjs";
 import { createProfile } from "./profile.mjs";
 import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextToken } from "./ums.mjs";
 import { createUmsApi } from "./ums-api.mjs";
+import { createUmsExport } from "./ums-export.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
@@ -110,6 +112,14 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
     return recent.length > max;
   }
 
+  /** Addresses and names past their time leave the memory, so nothing is held longer than the privacy page says. */
+  function sweep() {
+    const t = now().getTime();
+    for (const [k, times] of hits) if (t - times[times.length - 1] >= 3_600_000) hits.delete(k);
+    for (const [k, v] of userCache) if (v.until <= t) userCache.delete(k);
+    umsApi.sweep();
+  }
+
   /**
    * The person a UMS context token (Bearer) belongs to, checked against UMS's keys:
    * { sub, name, staff, reviewer, admin, caps, grp }, or null. `staff` is the teacher capacity
@@ -137,6 +147,8 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       admin: umsAdmins.has(claims.sub),
       caps: claims.caps,
       grp: claims.grp,
+      /** The school's data agreement: "read_only" after it ends, "none" before it starts (schoolRefuses). */
+      data: claims.data,
       // For asking UMS about this person (ums-api.mjs); kept in memory only.
       token: m[1],
     };
@@ -148,15 +160,29 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   const signedInUser = umsUser;
   const isReviewer = async (req) => Boolean((await signedInUser(req))?.reviewer);
 
-  // The address is used for rate limits only, in memory (`limited`), and never logged or stored.
-  // cf-connecting-ip is read while the site is still behind the Cloudflare tunnel (docs/DATA-RULES.md).
-  const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
+  // The address is used for rate limits only, in memory (`limited`), and never logged or stored. It is the
+  // last one in X-Forwarded-For: the one the server's own front door (Caddy in the UK, Cloudflare's tunnel in
+  // Saudi Arabia) wrote. Anything before it, and any other header, a visitor could have made up.
+  const address = (req) => String(req.headers["x-forwarded-for"] ?? "").split(",").pop().trim() || String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
+
+  /**
+   * What the school's data agreement in UMS stops (UMS's integration rule 6), or null. Ended under a year
+   * ago: everything can be read and nothing changed. None yet: staff can set up, pupils have no class here.
+   */
+  async function schoolRefuses(req, path) {
+    if (!/^\/api\/(classes|my-classes|sessions)(\/|$)/.test(path)) return null;
+    const u = await signedInUser(req);
+    if (u?.data === "read_only" && req.method !== "GET") return { error: "Your school's agreement with mr-salih.org has ended. You can look at work, but not change it.", code: "school_read_only" };
+    if (u?.data === "none" && !u.staff && path !== "/api/my-classes") return { error: "Your school is still setting up the Materials Shop. Ask your teacher.", code: "no_agreement" };
+    return null;
+  }
   const umsApi = createUmsApi({ fetchImpl, now }, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience, memoSeconds: umsCfg.memoSeconds ?? 20 });
-  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin, flows };
+  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin, flows, quickGames: quickGamesAt(umsCfg.appOrigin || appOrigin) };
   const accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts });
   const profile = createProfile(db);
+  const umsExport = createUmsExport({ db, send, readRaw, now, verify: (t, typ) => verifyContextToken(t, { jwks, issuer: umsCfg.umsIssuer, audience: umsCfg.audience, nowMs: now().getTime(), typ }) });
 
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://x");
@@ -169,7 +195,7 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
     if (removals.holding()) return send(res, 503, { error: "The site is starting. Try again in a minute." });
 
     // Which ways in UMS has open, and whether to show the Childline notice (flows.mjs).
-    if (path === "/api/modes" && req.method === "GET") return send(res, 200, { guest: flows.guest(), school: flows.school(), answering: flows.answering(), notice: flows.notice() });
+    if (path === "/api/modes" && req.method === "GET") return send(res, 200, { guest: flows.guest(), school: flows.school(), answering: flows.answering(), notice: flows.notice(), quick: helpers.quickGames });
 
     if (path === "/api/flags" && req.method === "POST") {
       if (limited(`flag:${address(req)}`)) return send(res, 429, { error: "Too many flags. Try again later." });
@@ -208,6 +234,10 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       if (handled !== null) return handled;
     }
 
+    if (path === "/api/ums/export") return umsExport(req, res);
+
+    const refused = await schoolRefuses(req, path);
+    if (refused) return send(res, 403, refused);
     if (path.startsWith("/api/sessions")) {
       const handled = await leaderboard(req, res, path);
       if (handled !== null) return handled;
@@ -230,8 +260,11 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       send(res, e.status ?? 500, { error: e.status ? e.message : "Server error." });
     });
   });
-  /** Tidy-up: expired sign-ins. */
-  server.purge = () => oidc.purge();
+  /** Tidy-up: expired sign-ins, and what the memory no longer needs. */
+  server.purge = () => {
+    sweep();
+    return oidc.purge();
+  };
   /** Deleting in step with UMS (removals.mjs). */
   server.removals = removals;
   return server;

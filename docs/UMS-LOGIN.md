@@ -187,7 +187,9 @@ See the report in the project thread for the parts outside this code (hosting, C
 
 - **UMS alone decides who may come in** (design rule 37; `server/flows.mjs`). Its Sign In Flows page switches *Guest* (playing
   without an account, quick games) and *School* (school accounts) for this app; the API asks `GET /v1/installation?app=material-shop` every
-  30 seconds. There is no switch here. While UMS doesn't answer (three times running), or is too old to say, nobody new gets in and those signed in stay in; when it says School is off, they are signed out. An installed copy that is offline still lets a guest play.
+  30 seconds. There is no switch here. Each check tries up to three times within a few seconds. While UMS doesn't answer, or is too old to say, nobody new gets in, those signed in stay in and a guest's open game may be finished; when it says School is off, they are signed out, and when it says Guest is off, guests' games stop. An open page asks `/api/modes` again every minute. With School off, no page offers a sign-in. An installed copy that is offline still lets a guest play; online with no answer it doesn't.
+- **Quick class games are off on the UK site** (`quickGamesAt` in `server/leaderboard.mjs`, `quickGames` in `src/app/place.ts`; keep them the same):
+  the company's data protection documents say a guest's work is never saved on the server, and a quick game's scores are, until it ends.
 - **The Childline notice** (rule 35; `src/app/SignInNotice.tsx`, exact words): pupils at every sign-in and guests before they play,
   unless UMS says `show_monitoring_notice: false`.
 - **2 hours without use signs people out** (rule 17), here and at Keycloak. Only clicks, typing and scrolling count (`src/app/IdleWatch.tsx`

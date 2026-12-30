@@ -103,6 +103,22 @@ export function useAuth(): Auth {
     };
   }, [keeper]);
 
+  // UMS can close a way in while the page is open, so an open page asks again now and then.
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    const ask = async () => {
+      if (document.visibilityState !== "visible") return;
+      const open = await loadModes();
+      if (live) setModes((was) => (JSON.stringify(was) === JSON.stringify(open) ? was : open));
+    };
+    const timer = window.setInterval(() => void ask(), 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [ready]);
+
   const signedInUms = user !== null;
 
   // Keep a school-account sign-in alive while the page is open and in view: the token is renewed

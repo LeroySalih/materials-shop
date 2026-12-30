@@ -50,11 +50,11 @@ export function Terms() {
       <h2>Two ways to use it</h2>
       <ul>
         <li>
-          <b>As a guest (without an account).</b> Where guests are let in, anyone can play without an account and create a quick class game. Nothing about the players is kept: players in a quick game get a
-          made-up name from the game, and the game, its players and their scores are deleted when it ends.
+          <b>As a guest (without an account).</b> Where guests are let in, anyone can play without an account{place().quickGames ? " and create a quick class game" : ""}. Nothing a guest does in the game is kept.
+          {place().quickGames && " Players in a quick game get a made-up name from the game, and the game, its players and their scores are deleted when it ends."}
         </li>
         <li>
-          <b>With a school account.</b> Accounts are for schools only. A school joins through our school account service, we check the school, and its
+          <b>With a school account, where they are open.</b> Accounts are for schools only. A school joins through our school account service, we check the school, and its
           teachers and pupils then sign in with the accounts the school gives them. There are no accounts for individual teachers or pupils outside a school.
           Classes, pupils' games, homework and results are kept for the school under its agreement with us: the school account service's{" "}
           <a href={umsPages().terms} rel="noopener">
@@ -147,8 +147,8 @@ export function Privacy() {
       <h2>Two ways to use the site</h2>
       <ul>
         <li>
-          <b>As a guest, nothing about you is kept.</b> Playing on your own, or in a quick class game with a made-up name, nothing that identifies you is
-          stored on our server or in your browser. The only thing your browser keeps is your game settings (game mode, minutes, topics, difficulty), which say
+          <b>As a guest, nothing you do in the game is kept.</b> Playing on your own{place().quickGames ? ", or in a quick class game with a made-up name" : ""}, your
+          scores and answers are not saved on our server or in your browser. {place().visitLog} The only thing your browser keeps is your game settings (game mode, minutes, topics, difficulty), which say
           nothing about you.
         </li>
         <li>
@@ -172,12 +172,16 @@ export function Privacy() {
         Your scores, your last games and the materials you find hard last only while the page is open. To keep them, you can save them to a file on your own
         device and open it next time; we never see that file.
       </p>
-      <h3>Quick class games</h3>
-      <p>
+      {place().quickGames && (
+        <>
+          <h3>Quick class games</h3>
+          <p>
         The game gives each player a made-up name, like "red-wood-fox"; nobody types their own. We keep each player's scores in the game (takings, customers
         served, times) so the board works, and the host's key in their own browser tab. <b>When the host ends the game, or 3 hours and 35 minutes after it
         starts, the game, its players and their scores are deleted</b>, within 5 minutes.
-      </p>
+          </p>
+        </>
+      )}
       <h3>Flagging an answer</h3>
       <p>
         A flag holds the customer, the material picked, the reason picked from a list, how it scored and the time. It holds no name, account or typed text, so it
@@ -231,7 +235,7 @@ export function Privacy() {
       <h2>Why we use it</h2>
       <ul>
         <li>To run classes and class games and show teachers their pupils' results: because the school asks us to, under its agreement.</li>
-        <li>To run quick games: only for as long as the game lasts.</li>
+        {place().quickGames && <li>To run quick games: only for as long as the game lasts.</li>}
         <li>To keep the site secure and working, and fix wrong answers: because we and our users have a real interest in it.</li>
       </ul>
       <p>We never sell information, use it for advertising, or use pupils' information for anything but their school's use of the game.</p>
@@ -264,7 +268,7 @@ export function Privacy() {
       <h2>Cookies and browser storage</h2>
       <p>
         We use only what the site needs to work: one sign-in cookie for school accounts; your game settings in the browser's storage; and, until the tab closes,
-        your place in a class or game (and, for a quick game's host, the game's key). There are no analytics or advertising cookies, so we don't ask you to accept any.
+        your place in a class or game{place().quickGames ? " (and, for a quick game's host, the game's key)" : ""}. There are no analytics or advertising cookies, so we don't ask you to accept any.
       </p>
 
       <h2>Your rights</h2>

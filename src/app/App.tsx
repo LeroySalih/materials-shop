@@ -71,7 +71,7 @@ function AuthNotice({ auth }: { auth: Auth }) {
       {auth.error && (
         <p className="notice" role="alert">
           {auth.error}{" "}
-          {!auth.user && (
+          {!auth.user && auth.modes.school && (
             <button type="button" className="linkbtn" onClick={auth.signIn}>
               Sign in again
             </button>
@@ -247,7 +247,7 @@ export function App() {
         path={path}
         teacherName={teacherName}
         signedIn={Boolean(auth.user) || auth.session !== "none"}
-        onSignIn={auth.signIn}
+        onSignIn={auth.modes.school ? auth.signIn : null}
         onSignOut={signOutEverywhere}
       />
       <IdleWatch on={auth.session !== "none"} />
@@ -260,7 +260,9 @@ export function App() {
   if (auth.user && auth.notice) return withBar(<SignInNotice onSeen={auth.noticeSeen} />);
   if (path === "/play" || path === "/game" || path === "/host") {
     if (!auth.ready) return withBar(<Loading />);
-    if (!auth.modes.guest && (!auth.user || path === "/host")) return withBar(<GuestsClosed auth={auth} />);
+    // Nobody new while UMS is silent, but a game already under way may be finished; a plain "off" stops it.
+    const finishing = path === "/game" && game !== null && !auth.modes.answering;
+    if (!auth.modes.guest && !finishing && (!auth.user || path === "/host")) return withBar(<GuestsClosed auth={auth} />);
     if (!auth.user && auth.modes.notice && !guestNoticed && path !== "/host") return withBar(<SignInNotice onSeen={() => setGuestNoticed(true)} />);
   }
 
@@ -319,7 +321,7 @@ export function App() {
   if (path === "/contact") return withBar(<Contact />);
   if (path === "/profile") return withBar(<Profile auth={auth} teacher={teacher} saved={saved} membership={membership} classroom={classroom} />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
-  if (path === "/host") return withBar(<HostPage settings={saved.settings} leaderboard={auth.config.leaderboard} />);
+  if (path === "/host") return withBar(<HostPage settings={saved.settings} leaderboard={auth.config.leaderboard && auth.modes.quick} />);
   if (path === "/play") {
     return withBar(
       <Home
@@ -381,7 +383,7 @@ function TeacherPages({ path, teacher, auth, saved }: { path: string; teacher: T
         teacher={teacher}
         settings={settings}
         flags={auth.config.flags}
-        leaderboard={auth.config.leaderboard}
+        quickGames={auth.config.leaderboard && auth.modes.quick}
         onClass={classPage}
         onClassGames={() => navigate("/host")}
         onFlags={() => navigate("/teacher/flags")}

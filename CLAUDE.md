@@ -12,7 +12,7 @@ classes, pupils and names, and the database keeps only the game's own data keyed
 - `npm run seed`: the standard made-up dataset (`scripts/seed.mjs`) into `.data/`, safe to run again.
 - `scripts/release-test.sh`: everything a change must pass (below); the "Tests" check runs it.
 - `scripts/reset-preview-data.sh`: wipes the preview's database and seeds it again (Leroy runs it on coding; see README).
-- `scripts/deploy.sh`: the live deploy on dino.ksa (backup, build, checks; a failed check rolls back to the previous images and the pre-deploy database).
+- `scripts/deploy.sh`: the live deploy (build, checks; a failed check rolls back to the previous images). In the UK the dashboard makes the backups, so it takes none; elsewhere it backs up first and rolls back to that database too.
 
 ## How work moves in this repo (Leroy's rules, 17-12-2026)
 
@@ -20,8 +20,12 @@ The same four steps as every one of Leroy's repos:
 
 1. **Work on a branch.** Commit to your `claude/<topic>` branch (or the one your thread was given),
    started from a fresh `origin/main`, and push. **Every push to a `claude/*` branch shows on the
-   preview, materials-preview.mr-salih.org, within about 2 minutes** (the most recently pushed
+   preview, materials-preview.mr-salih.uk, within about 2 minutes** (the most recently pushed
    `claude/*` branch, with the standard made-up data from `scripts/seed.mjs`; `scripts/preview.sh`).
+   **Push first, test after** (Leroy, 29-12-2026): push a change as soon as it is written, tell Leroy it is on its way to
+   the preview and the tests are still to run, then write the missing tests, run them, and push again if one fails.
+   Tests must still pass before a merge, release or live deploy. No secrets or real people's data on a preview, and don't
+   replace another thread's unreleased work there.
    Tell Leroy: "On the preview: `<branch>` at `<short sha>`".
 2. **Open a pull request into `main`.** The "Tests" check (`.github/workflows/tests.yml`) runs
    `scripts/release-test.sh` on it. Fix it until it is green.
@@ -30,10 +34,10 @@ The same four steps as every one of Leroy's repos:
    `gh api -X PUT repos/LeroySalih/materials-shop/pulls/<n>/merge -f merge_method=merge`.
    Never merge a red PR, never merge without his words, and never push `main` directly. If GitHub
    refuses the merge, stop and ask Leroy to press Merge on the PR; don't get round it.
-4. **Leroy approves on the dashboard.** Live (dino.ksa) follows `main`; the dashboard holds each deploy
+4. **Leroy approves on the dashboard.** Live (materials.mr-salih.uk) follows `main`; the UK dashboard holds each deploy
    as **Needs approval** until Leroy approves with his passkey, and allows that only once the "Tests" run
-   on that commit in `main` passed. `scripts/deploy.sh` backs up the database first and rolls back to
-   the previous images and that backup if the new version fails its checks. After the merge, tell
+   on that commit in `main` passed. `scripts/deploy.sh` rolls back to
+   the previous images if the new version fails its checks. After the merge, tell
    Leroy: "Merged PR <n> into main at `<short sha>`; it is waiting for your Approve on the dashboard."
    If the tests on `main` fail, fix it on a new branch and PR.
 

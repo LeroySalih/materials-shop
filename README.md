@@ -101,7 +101,8 @@ curl -s http://127.0.0.1:8081/api/health   # {"ok":true} (the API and its databa
 ```
 
 Updates: run `./scripts/deploy.sh`. It backs up the database to `./backups/` (a checked,
-consistent copy; the newest 14 are kept, `KEEP_BACKUPS=n` to change), runs `git pull --ff-only`,
+consistent copy; the newest 14 are kept, `KEEP_BACKUPS=n` to change; not in the UK, where only the dashboard makes
+backups), runs `git pull --ff-only`,
 rebuilds and restarts both containers, waits until the game and the API answer on port 8081, then
 removes every image no container uses, then the build cache, to free disk space (volumes are never touched;
 `SKIP_PRUNE=1` skips the prune). It stops at the first failure, so a failed backup means nothing
