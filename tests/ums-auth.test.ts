@@ -562,6 +562,23 @@ const pick = async (cookie: string, group_id: string) =>
 const api = (path: string, token: string, init: RequestInit = {}) => fetch(`${base}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers } });
 
 describe("UMS sign-in flow", () => {
+  it("SIGN_IN_PATH=/auth: Keycloak is asked to send people back to /auth/callback, as the UK's has it", async () => {
+    const uk = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: { ...CFG, signInPath: "/auth" } });
+    await new Promise<void>((r) => uk.listen(0, "127.0.0.1", r));
+    try {
+      const at = `http://127.0.0.1:${(uk.address() as AddressInfo).port}`;
+      const start = await fetch(`${at}/api/auth/login`, { redirect: "manual" });
+      const to = new URL(start.headers.get("location")!);
+      expect(to.searchParams.get("redirect_uri")).toBe("https://shop.test/auth/callback");
+      pendingCodes.set("uk", { account: "sam", challenge: to.searchParams.get("code_challenge")!, redirect: "https://shop.test/auth/callback", nonce: to.searchParams.get("nonce") });
+      const back = await fetch(`${at}/api/auth/callback?code=uk&state=${to.searchParams.get("state")}`, { redirect: "manual" });
+      expect(back.headers.get("location")).toBe("/"); // the token exchange named the same address
+      expect(back.headers.get("set-cookie")).toMatch(/Path=\/api\/auth/);
+    } finally {
+      uk.close();
+    }
+  });
+
   it("one group: signed in straight away, with a context token keyed on the person id", async () => {
     const cookie = await signIn("sam");
     const s1 = await session(cookie);

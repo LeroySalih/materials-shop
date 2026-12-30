@@ -1,0 +1,48 @@
+{
+  "name": "material-shop",
+  "repo": "LeroySalih/materials-shop",
+  "description": "The Materials Shop (materials.mr-salih.org): live, follows main (each deploy waits for Approve on the dashboard). Set up by hand.",
+  "approvers": ["LeroySalih"],
+  "prod": {
+    "server": "dino",
+    "branch": "main",
+    "manual": true,
+    "dir": "/opt/materials-shop",
+    "command": "bash scripts/deploy.sh",
+    "timeoutMinutes": 20
+  },
+  "preview": {
+    "server": "coding",
+    "dir": "/srv/preview/materials-shop",
+    "command": "bash scripts/preview.sh",
+    "timeoutMinutes": 15,
+    "hostname": "materials-preview.mr-salih.org",
+    "service": "http://materials-shop-preview-web:8080"
+  },
+  "installations": {
+    "uk": {
+      "server": "prod-uk",
+      "branch": "main",
+      "description": "The Materials Shop for the UK (materials.mr-salih.uk): live, follows main (each deploy waits for Approve on the dashboard).",
+      "dir": "/opt/material-shop",
+      "command": "SKIP_PRUNE=1 bash scripts/deploy.sh",
+      "timeoutMinutes": 30,
+      "hostname": "materials.mr-salih.uk",
+      "service": "http://materials-shop-web:8080",
+      "env": {
+        "APP_ORIGIN": "https://materials.mr-salih.uk",
+        "OIDC_ISSUER": "https://auth.mr-salih.uk/realms/mrsalih",
+        "UMS_ORIGIN": "https://ums.mr-salih.uk",
+        "SIGN_IN_PATH": "/auth"
+      },
+      "generate": {
+        "KEYCLOAK_CLIENT_SECRET": "secret"
+      },
+      "ums": {
+        "name": "The Materials Shop",
+        "purpose": "Materials science games, homework and results for the school's classes.",
+        "dataUsed": "Pupil id, names and class lists read from UMS, game and homework results."
+      }
+    }
+  }
+}

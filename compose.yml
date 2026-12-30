@@ -44,6 +44,8 @@ services:
       ADMIN_PERSON_IDS: ${ADMIN_PERSON_IDS:-}
       # This site's own address: the sign-in redirect URI is $APP_ORIGIN/api/auth/callback.
       APP_ORIGIN: ${APP_ORIGIN:-}
+      # "/auth" in the UK, whose Keycloak sends people back to /auth/callback (nginx passes it on).
+      SIGN_IN_PATH: ${SIGN_IN_PATH:-/api/auth}
     volumes:
       - api-data:/data   # materials-shop.db lives here
     networks: [default]

@@ -45,6 +45,8 @@ export interface UmsConfig {
   umsIssuer: string;
   audience: string;
   appOrigin: string;
+  /** "/api/auth", or "/auth" in the UK: the redirect URI is this and "/callback". */
+  signInPath?: string;
   adminPersonIds: string[];
   /** Seconds a UMS answer is remembered in memory per context token; 0 turns it off. */
   memoSeconds?: number;

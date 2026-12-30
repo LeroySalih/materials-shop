@@ -5,7 +5,8 @@
 // it sends as a Bearer token to the rest of the API. See docs/UMS-LOGIN.md.
 //
 //   GET  /api/auth/login              starts sign-in: redirects to Keycloak (?pin=1: the pupil card page)
-//   GET  /api/auth/callback           Keycloak returns here (the redirect URI to register)
+//   GET  /api/auth/callback           Keycloak returns here (the redirect URI to register;
+//                                     /auth/callback where SIGN_IN_PATH=/auth, which nginx passes on here)
 //   GET  /api/auth/session            {state: "signed_out" | "no_group" | "pick_group" | "signed_in", …};
 //                                     renews the context token when it is near its end
 //   POST /api/auth/group {group_id}   picks (or switches) the group; a new context token
@@ -104,7 +105,7 @@ export function createOidc(db, h, cfg) {
   const box = sealer(cfg.clientSecret);
   const nowMs = () => h.now().getTime();
   const nowIso = () => h.now().toISOString();
-  const redirectUri = `${cfg.appOrigin}/api/auth/callback`;
+  const redirectUri = `${cfg.appOrigin}${cfg.signInPath ?? "/api/auth"}/callback`;
   const secureCookie = cfg.appOrigin.startsWith("https://");
   const locks = new Map(); // session id hash -> the renewal in progress
   const names = new Map(); // person id -> { name, until }; memory only, never stored
