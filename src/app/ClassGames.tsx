@@ -98,7 +98,9 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
   const shown = useMemo(() => data?.players.filter((p) => !p.hidden) ?? [], [data]);
   const hidden = data?.players.filter((p) => p.hidden) ?? [];
   const playing = shown.filter((p) => p.playing).length;
-  const sort = useSort(shown, BOARD_COLUMNS, "rank", "asc");
+  const scores = s?.scores === true;
+  const ranks = s?.ranks === true;
+  const sort = useSort(shown, BOARD_COLUMNS, ranks ? "rank" : "name", "asc");
   const lobby = Boolean(s?.live && !s.startedAt);
   const bestLabel = s?.settings.mode === "day" ? "Best day" : "Best game";
 
@@ -107,7 +109,7 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
       <header className="board-head">
         <div>
           <h1 ref={heading} tabIndex={-1}>
-            {s?.title || (s?.quick ? "Game leaderboard" : "Class leaderboard")}
+            {s?.title || (s?.quick ? "Quick game" : "Class game")}
           </h1>
           {s && <p className="hint">{describeSettings(s.settings)}</p>}
           {s?.live && s.startedAt && s.settings.mode === "timed" && <BoardClock startedAt={s.startedAt} limitMs={timeLimitMs(s.settings)} />}
@@ -185,12 +187,16 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
               <caption className="visually-hidden">Each player's best game. Click a column heading to sort by it.</caption>
               <thead>
                 <tr>
+                  {ranks && (
                   <SortHeader k="rank" sort={sort} first="asc">
                     #
                   </SortHeader>
+                  )}
                   <SortHeader k="name" sort={sort} first="asc">
                     Name
                   </SortHeader>
+                  {scores && (
+                    <>
                   <SortHeader k="best" sort={sort}>
                     {bestLabel}
                   </SortHeader>
@@ -205,6 +211,8 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
                   <SortHeader k="served" sort={sort}>
                     Customers
                   </SortHeader>
+                    </>
+                  )}
                   <th scope="col">
                     <span className="visually-hidden">Status</span>
                   </th>
@@ -216,12 +224,16 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
               <tbody>
                 {sort.sorted.map((p) => (
                   <tr key={p.id} className={p.rank !== null && p.rank <= 3 ? `top top${p.rank}` : ""}>
-                    <td>{p.rank ?? "–"}</td>
+                    {ranks && <td>{p.rank ?? "–"}</td>}
                     <th scope="row">{p.name}</th>
+                    {scores && (
+                      <>
                     <td>{p.money === null ? "–" : `£${p.money}`}</td>
                     <td>{p.percent === null ? "–" : `${p.percent}%`}</td>
                     {!s?.live && <td>{p.games ? `£${p.total}` : "–"}</td>}
                     <td>{p.served ?? "–"}</td>
+                      </>
+                    )}
                     <td className="status">{p.playing ? "Playing" : p.finished ? "Finished" : p.games ? "" : "Joined"}</td>
                     <td>
                       <button type="button" className="linkbtn" disabled={busy} onClick={() => void act((t) => setHidden(t, code, p.id, true))}>
@@ -237,7 +249,13 @@ export function Board({ token, code, onBack, backLabel = "Back", onEnded }: { to
             </table>
             </div>
           )}
-          <p className="hint small">% is the takings as a share of the money on offer: £50 for every customer served, so a full day is out of £400.</p>
+          {scores ? (
+            <p className="hint small">% is the takings as a share of the money on offer: £50 for every customer served, so a full day is out of £400.</p>
+          ) : (
+            <p className="hint small">
+              Scores and places are off. {s?.quick ? "Whoever starts a quick game can choose to show them." : "Your school can turn leaderboards on in its school account settings. Scores still show on the class's page."}
+            </p>
+          )}
         </>
       )}
 

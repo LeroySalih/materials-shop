@@ -12,8 +12,8 @@ import { SiteFooter } from "./app/SiteFooter";
 import { SiteHeader } from "./app/SiteHeader";
 
 /** Nobody is signed in at build time. */
-// Class games are on by default (deploy/40-config.sh), so the static front page offers "Create a game".
-const SIGNED_OUT = { error: null, user: null, config: { flags: true, leaderboard: true } } as unknown as Auth;
+// Whether guests may play is UMS's to say when the page opens, so the static front page doesn't offer it.
+const SIGNED_OUT = { error: null, user: null, config: { flags: true, leaderboard: true }, modes: { guest: false, school: true, notice: true } } as unknown as Auth;
 
 export interface StaticPage {
   path: string;

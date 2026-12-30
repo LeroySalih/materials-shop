@@ -18,6 +18,9 @@ export interface ClassSession {
   startedAt: string | null;
   /** The class it was started for, if any. */
   classId?: string | null;
+  /** Whether its board shows scores, and places. */
+  scores?: boolean;
+  ranks?: boolean;
   createdAt: string;
   closesAt: string;
   /** In a teacher's list only. */
@@ -203,8 +206,8 @@ export const startSession = (token: string, settings: Settings, title: string, l
   request<ClassSession>(SESSIONS_PATH, { method: "POST", token, body: JSON.stringify({ settings, title, live, classId }) }, f);
 
 /** A quick game: anyone can host one, no account. The host token is the only key to it. */
-export async function startQuickGame(settings: Settings, live: boolean, f?: typeof fetch): Promise<{ session: ClassSession; hostToken: string }> {
-  const { hostToken, ...session } = await request<ClassSession & { hostToken: string }>(SESSIONS_PATH, { method: "POST", body: JSON.stringify({ settings, live }) }, f);
+export async function startQuickGame(settings: Settings, live: boolean, scores = false, f?: typeof fetch): Promise<{ session: ClassSession; hostToken: string }> {
+  const { hostToken, ...session } = await request<ClassSession & { hostToken: string }>(SESSIONS_PATH, { method: "POST", body: JSON.stringify({ settings, live, scores }) }, f);
   return { session, hostToken };
 }
 

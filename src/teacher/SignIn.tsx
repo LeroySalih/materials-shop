@@ -58,8 +58,7 @@ function SchoolAccountSignIn({ auth, notTeacher }: { auth: Auth; notTeacher: boo
           <NotTeacher auth={auth} />
         ) : (
           <p className="hint">
-            Teachers and pupils sign in with their school account. Forgotten your password? Use "Forgot password?" on the sign-in page. Pupils don't have to sign in:
-            they can play as guests.
+            Teachers and pupils sign in with their school account. Forgotten your password? Use "Forgot password?" on the sign-in page.{auth.modes.guest ? " Pupils don't have to sign in: they can play as guests." : ""}
           </p>
         )}
         {auth.error && (
@@ -78,9 +77,11 @@ function SchoolAccountSignIn({ auth, notTeacher }: { auth: Auth; notTeacher: boo
               </button>
             </>
           )}
-          <Link to="/play" className="btn ghost">
-            Play as a guest
-          </Link>
+          {auth.modes.guest && (
+            <Link to="/play" className="btn ghost">
+              Play as a guest
+            </Link>
+          )}
         </div>
         <p className="hint">Teachers get an account from their school.</p>
       </section>

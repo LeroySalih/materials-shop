@@ -82,6 +82,9 @@ export function Home({
         <h1 id={`${id}-h`}>Get ready to open the shop</h1>
 
         <Account auth={auth} />
+        {!auth.user && (
+          <p className="hint">You are playing as a guest. Nothing is saved when you close the page. If you want to keep your games, sign in before you start.</p>
+        )}
         {auth.ready && <UmsClassJoin auth={auth} classroom={classroom} onJoined={onJoinedClass} />}
         {auth.ready && (
           <Classroom
@@ -390,8 +393,7 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
       {auth.config.leaderboard && (
         <>
           <p>
-            <b>Play together</b> Create a game and share its code: everyone who joins plays the same game, and the board shows who has joined and their
-            scores as they play. Guests are welcome (no account needed), and the game is deleted when it ends.
+            <b>Play together</b> Create a game and share its code: everyone who joins plays the same game, and the board shows who has joined. Guests are welcome (no account needed), and the game is deleted when it ends.
           </p>
           <div className="row">
             <Link to="/host" className="btn">
@@ -724,12 +726,12 @@ function ClassGame({
       <div className="classgame" role="group" aria-labelledby={`${id}-in`}>
         <p id={`${id}-in`}>
           <b>Game{membership.title ? `: ${membership.title}` : ""}</b> (code {formatCode(membership.code)}). You're on the
-          leaderboard as <b>{membership.name}</b>.
+          board as <b>{membership.name}</b>.
         </p>
         <p className="hint">Everyone plays: {describeSettings(membership.settings)}.</p>
         {finished && (
           <p className="notice" role="status">
-            This class game has finished, so new games won't go on its leaderboard.
+            This class game has finished, so new games won't go on its board.
           </p>
         )}
         <button type="button" className="btn ghost" onClick={onLeave}>
@@ -767,7 +769,7 @@ function ClassGame({
       }}
     >
       <p id={`${id}-h`}>
-        <b>Playing a game in class?</b> Type the code from the board. The game gives you a name for the leaderboard, so you don't type yours.
+        <b>Playing a game in class?</b> Type the code from the board. The game gives you a name for the board, so you don't type yours.
       </p>
       <div className="joinrow">
         <label className="field">

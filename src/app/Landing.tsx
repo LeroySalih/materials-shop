@@ -45,6 +45,7 @@ export function Landing({
   liveCode?: string | null;
 }) {
   const materials = CONTENT.materials.length;
+  const guests = auth.modes.guest;
   return (
     <main className="wrap landing">
       {auth.error && (
@@ -58,15 +59,17 @@ export function Landing({
           <Scene customer={null} mood="neutral" entering={false} />
         </div>
         <div className="row center">
-          <Link to="/play" className="btn">
-            Play now
-          </Link>
+          {(guests || auth.user) && (
+            <Link to="/play" className="btn">
+              Play now
+            </Link>
+          )}
           {teacherName && (
             <Link to="/teacher" className="btn ghost">
               Your teacher page
             </Link>
           )}
-          {(teacherName || !auth.user) && auth.config.leaderboard && (
+          {guests && (teacherName || !auth.user) && auth.config.leaderboard && (
             <Link to="/host" className="btn ghost">
               Create a game
             </Link>
@@ -80,7 +83,7 @@ export function Landing({
             </Link>
           </p>
         )}
-        {!teacherName && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
+        {(guests || auth.user) && !teacherName && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
         {!teacherName && !auth.user && (
           <p className="hint">
             Teachers and pupils with a school account: <Link to="/signin">Sign in</Link>. Teachers get an account from their school.
@@ -94,7 +97,7 @@ export function Landing({
           <p>
             Serve a day of customers, or race the clock. {materials} materials from timbers, metals, polymers, textiles, papers and boards.
           </p>
-          <p className="hint">Play as a guest: no account needed, and nothing about guests is kept.</p>
+          {guests && <p className="hint">Play as a guest: no account needed, and nothing about guests is kept.</p>}
         </li>
         <li>
           <h2>For teachers</h2>

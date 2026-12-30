@@ -92,7 +92,7 @@ export function createClasses(db, h, accounts) {
   const ums = h.umsApi;
   const q = {
     shop: db.prepare("SELECT * FROM shop_classes WHERE ums_class_id = ?"),
-    addShop: db.prepare("INSERT INTO shop_classes (ums_class_id, ums_school_id, settings, added_at) VALUES (?, ?, ?, ?)"),
+    addShop: db.prepare("INSERT INTO shop_classes (ums_class_id, ums_school_id, settings, added_at, ums_group_id) VALUES (?, ?, ?, ?, ?)"),
     setSettings: db.prepare("UPDATE shop_classes SET settings = ? WHERE ums_class_id = ?"),
     removeShop: db.prepare("DELETE FROM shop_classes WHERE ums_class_id = ?"),
     schoolCount: db.prepare("SELECT count(*) AS n FROM shop_classes WHERE ums_school_id = ?"),
@@ -357,7 +357,7 @@ export function createClasses(db, h, accounts) {
         cls = { id: made.id, name: made.name, code: made.code, schoolId: made.schoolId ?? school, licensed: null };
       }
       if (!cls.schoolId) return send(res, 400, { error: "That class isn't in a school." });
-      q.addShop.run(cls.id, cls.schoolId, parsed.settings ? JSON.stringify(parsed.settings) : null, nowIso());
+      q.addShop.run(cls.id, cls.schoolId, parsed.settings ? JSON.stringify(parsed.settings) : null, nowIso(), t.ums.grp);
       // A class just made in UMS shows in the context token's caps once it is renewed.
       return send(res, 201, { ...classView(cls, q.shop.get(cls.id), { tracking: accounts.isCovered(licence, cls), mine: true, pupils: 0 }), renew: true });
     }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer, parseFlag } from "../server/api.mjs";
+import { fixedFlows } from "../server/flows.mjs";
 import { SCHEMA_VERSION, openDb } from "../server/db.mjs";
 
 const good = { jobId: "sketch-paper", matId: "cartridge-paper", propId: "textured-surface", outcome: "partial", contentVersion: "1.2.0", reason: "wrong-reason" };
@@ -31,7 +32,7 @@ let close: () => void;
 
 beforeEach(async () => {
   db = openDb(":memory:");
-  const server = createApiServer({ db, fetchImpl: fakeUms, ums: UMS_CFG });
+  const server = createApiServer({ db, fetchImpl: fakeUms, ums: UMS_CFG, flows: fixedFlows() });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   close = () => {

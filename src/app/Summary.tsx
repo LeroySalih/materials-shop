@@ -67,12 +67,12 @@ export function Summary({
         {classResult && (
           <p className={`sent ${classResult === "sending" ? "" : classResult.ok ? "sent" : "rejected"}`} role="status">
             {classResult === "sending"
-              ? "Sending your score to the leaderboard…"
+              ? "Sending your score…"
               : !classResult.ok
-                ? `Your score couldn't go on the leaderboard: ${classResult.error}`
+                ? `Your score couldn't be sent: ${classResult.error}`
                 : classResult.rank
                   ? `You're ${ordinal(classResult.rank)} of ${classResult.of} on the leaderboard.`
-                  : "Your score is on the leaderboard."}
+                  : "Your score has been sent."}
           </p>
         )}
         {homeworkNote && (

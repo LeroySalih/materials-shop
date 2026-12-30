@@ -7,7 +7,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run check && npm run build
+# The site's own address: which country's terms and links the public pages carry (scripts/prerender.mjs).
+ARG SITE_ORIGIN=https://materials.mr-salih.org
+RUN npm run check && SITE_ORIGIN="$SITE_ORIGIN" npm run build
 
 FROM nginx:1.27-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

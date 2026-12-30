@@ -65,6 +65,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
   const id = useId();
   const [settings, setSettings] = useState<Settings>(initial);
   const [live, setLive] = useState(true);
+  const [scores, setScores] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -74,7 +75,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
     setBusy(true);
     setError(null);
     try {
-      const { session, hostToken } = await startQuickGame(settings, live);
+      const { session, hostToken } = await startQuickGame(settings, live, scores);
       onStarted({ code: session.code, hostToken });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the game.");
@@ -121,10 +122,16 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
             <label className="choice">
               <input type="radio" name={`${id}-live`} checked={!live} onChange={() => setLive(false)} />
               <span>
-                <b>Players start when they're ready.</b> They can play as many games as they like; the board shows each player's best.
+                <b>Players start when they're ready.</b> They can play as many games as they like; the board shows who is playing.
               </span>
             </label>
           </fieldset>
+          <label className="choice">
+            <input type="checkbox" checked={scores} onChange={(e) => setScores(e.target.checked)} />
+            <span>
+              <b>Show scores and places on the board.</b> Everyone sees them next to the made-up names.
+            </span>
+          </label>
           <div className="row">
             <button type="submit" className="btn" disabled={busy}>
               {busy ? "Starting…" : live ? "Open the lobby" : "Start and show the board"}

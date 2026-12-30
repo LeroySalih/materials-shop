@@ -1,9 +1,9 @@
 // Who is signed in. Everyone signs in with their school account (UMS, docs/UMS-LOGIN.md); guests
 // play without signing in, and nothing about them is kept (docs/DATA-RULES.md).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DEFAULT_CONFIG, loadConfig, type AppConfig } from "../app/config";
+import { CLOSED, DEFAULT_CONFIG, loadConfig, loadModes, type AppConfig, type Modes } from "../app/config";
 import { flushFlags } from "../results/flags";
-import { chooseGroup, createTokenKeeper, fetchSession, rolesOf, startUmsSignIn, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
+import { chooseGroup, createTokenKeeper, fetchSession, rolesOf, signInErrorMessage, startUmsSignIn, takeSignInError, umsSignOut, type UmsCap, type UmsGroup, type UmsSession } from "./ums";
 
 /** The signed-in person. `roles` lists one entry per capacity (teacher, guardian …). */
 export interface SignedInUser {
@@ -22,6 +22,11 @@ export const isStaff = (roles: string[]) => roles.includes("teacher") || roles.i
 
 export interface Auth {
   config: AppConfig;
+  /** Which ways in are open, as UMS has them. */
+  modes: Modes;
+  /** A pupil who has just signed in still has to see the notice. */
+  notice: boolean;
+  noticeSeen: () => void;
   ready: boolean;
   user: SignedInUser | null;
   error: string | null;
@@ -49,6 +54,8 @@ const umsUser = (s: UmsSession): SignedInUser | null =>
 
 export function useAuth(): Auth {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
+  const [modes, setModes] = useState<Modes>(CLOSED);
+  const [notice, setNotice] = useState(false);
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<SignedInUser | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,11 +68,12 @@ export function useAuth(): Auth {
     () =>
       createTokenKeeper((s) => {
         setUser(umsUser(s));
+        setNotice(s.state === "signed_in" && s.notice === true);
         setGroupChoice(s.state === "pick_group" ? s.groups : null);
         setGroups(s.state === "signed_in" ? s.groups : []);
         setSession(s.state === "signed_out" ? "none" : s.state);
         if (s.state === "no_group") setError("Your account isn't in a school or group that uses Materials Shop yet. Ask your teacher.");
-        if (s.state === "signed_out" && s.ended) setError("Your sign-in has ended. Sign in again.");
+        if (s.state === "signed_out" && s.ended) setError(s.why ? signInErrorMessage(s.why) : "Your sign-in has ended. Sign in again.");
       }),
     [],
   );
@@ -74,8 +82,9 @@ export function useAuth(): Auth {
     let live = true;
     let flagsOn = false;
     (async () => {
-      const cfg = await loadConfig();
+      const [cfg, open] = await Promise.all([loadConfig(), loadModes()]);
       if (!live) return;
+      setModes(open);
       setConfig(cfg);
       const problem = takeSignInError();
       if (problem) setError(problem);
@@ -131,6 +140,12 @@ export function useAuth(): Auth {
     }
   }, [keeper]);
 
+  const noticeSeen = useCallback(() => {
+    setNotice(false);
+    // If this doesn't reach the server, the notice only shows again after a refresh.
+    void fetch("/api/auth/notice", { method: "POST" }).catch(() => {});
+  }, []);
+
   const doSignOut = useCallback(() => {
     setUser(null);
     setSession("none");
@@ -158,6 +173,9 @@ export function useAuth(): Auth {
 
   return {
     config,
+    modes,
+    notice,
+    noticeSeen,
     ready,
     user,
     error,

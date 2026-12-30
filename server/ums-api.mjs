@@ -130,6 +130,17 @@ export function createUmsApi(h, { umsOrigin, appOrigin = "", audience = UMS_APP,
     return { plan: e?.plan ?? null, features: e?.features && typeof e.features === "object" ? e.features : {} };
   }
 
+  /**
+   * What a school lets apps show to pupils: {leaderboards, rankings}, both off unless UMS says the
+   * school turned them on (design rules 5 and 8). Off too when UMS can't say.
+   */
+  async function pupilSettings(token, schoolId) {
+    const r = await get("/v1/me/school-settings", token).catch(() => null);
+    const s = (Array.isArray(r?.schools) ? r.schools : []).find((x) => (x?.school_id ?? x?.id) === schoolId);
+    const leaderboards = s?.pupils?.leaderboards === true;
+    return { leaderboards, rankings: leaderboards && s?.pupils?.rankings === true };
+  }
+
   /** Per school of the caller: the licence's limit and the classes the school admin chose. */
   const licensedClasses = async (token) => parseLicensed(await get("/v1/me/licensed-classes", token));
 
@@ -188,5 +199,5 @@ export function createUmsApi(h, { umsOrigin, appOrigin = "", audience = UMS_APP,
 
   /** The group's School Licence: who may buy it, its trial, when it ends. */
 
-  return { myClasses, entitlements, licensedClasses, me, members, joinRequests, decide, createClass, pinCards, resetPin, joinUrl, forget };
+  return { myClasses, entitlements, licensedClasses, pupilSettings, me, members, joinRequests, decide, createClass, pinCards, resetPin, joinUrl, forget };
 }

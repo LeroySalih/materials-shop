@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer } from "../server/api.mjs";
+import { fixedFlows } from "../server/flows.mjs";
 import { openDb } from "../server/db.mjs";
 import { NAME_ANIMALS, NAME_COLOURS, NAME_MATERIALS, normaliseCode, parseProgress, parseSettings, percentOf, purgeOldSessions, randomName, shortName } from "../server/leaderboard.mjs";
 
@@ -27,7 +28,7 @@ beforeEach(async () => {
     outside.push(String(url));
     return new Response(null, { status: 500 });
   }) as typeof fetch;
-  const server = createApiServer({ db, fetchImpl, now: () => new Date(clock), ums: UMS_CFG });
+  const server = createApiServer({ db, fetchImpl, now: () => new Date(clock), ums: UMS_CFG, flows: fixedFlows() });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   close = () => {

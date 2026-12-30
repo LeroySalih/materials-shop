@@ -182,8 +182,8 @@ export function purgeOldSessions(db, now = new Date()) {
 export function createLeaderboard(db, h) {
   const q = {
     insertSession: db.prepare(
-      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed, ums_class_id, host_hash)
-       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed, :classId, :hostHash)`,
+      `INSERT INTO sessions (id, code, owner_sub, title, settings, created_at, closes_at, live, seed, ums_class_id, host_hash, show_scores, show_ranks)
+       VALUES (:id, :code, :ownerSub, :title, :settings, :createdAt, :closesAt, :live, :seed, :classId, :hostHash, :scores, :ranks)`,
     ),
     sessionByCode: db.prepare("SELECT * FROM sessions WHERE code = ?"),
     sessionsOf: db.prepare(
@@ -191,6 +191,8 @@ export function createLeaderboard(db, h) {
        FROM sessions s WHERE owner_sub = ? AND ums_class_id IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 50`,
     ),
     setStarted: db.prepare("UPDATE sessions SET started_at = ? WHERE id = ? AND started_at IS NULL"),
+    setShown: db.prepare("UPDATE sessions SET show_scores = ?, show_ranks = ? WHERE id = ?"),
+    shopSchool: db.prepare("SELECT ums_school_id AS id FROM shop_classes WHERE ums_class_id = ?"),
     setOpen: db.prepare("UPDATE sessions SET closed_at = :closedAt, closes_at = :closesAt WHERE id = :id"),
     removeSession: db.prepare("DELETE FROM sessions WHERE id = ?"),
     playersOf: db.prepare("SELECT id, name, person_id AS personId, hidden, joined_at AS joinedAt FROM players WHERE session_id = ?"),
@@ -238,6 +240,9 @@ export function createLeaderboard(db, h) {
     classId: s.ums_class_id ?? null,
     /** A quick game: zero personal data, deleted when it ends. */
     quick: isQuick(s),
+    /** Whether the board shows scores, and places (off by default: design rules 5 and 8). */
+    scores: Boolean(s.show_scores),
+    ranks: Boolean(s.show_ranks),
     createdAt: s.created_at,
     closesAt: s.closed_at ?? s.closes_at,
     /** When a quick game and everything in it is deleted. */
@@ -251,11 +256,14 @@ export function createLeaderboard(db, h) {
       q.playsOf.all(s.id).map((g) => ({ ...g, finished: Boolean(g.finished) })),
       h.now().getTime(),
     );
+    // Places off: in the order of their names, so the order doesn't give the places away. Scores off: none leave here.
+    if (!s.show_ranks) ranked.sort((a, b) => a.name.localeCompare(b.name));
+    if (!s.show_scores) return ranked.map(({ id, name, hidden, games, playing, finished }) => ({ id, name, hidden, rank: null, money: null, served: null, full: null, percent: null, total: 0, games, playing, finished }));
     return ranked.map(({ id, name, hidden, rank, best, total, games, playing, finished }) => ({
       id,
       name,
       hidden,
-      rank,
+      rank: s.show_ranks ? rank : null,
       money: best?.money ?? null,
       served: best?.served ?? null,
       full: best?.full ?? null,
@@ -325,6 +333,12 @@ export function createLeaderboard(db, h) {
     return (id) => names.get(id) ?? "A pupil who has left the class";
   }
 
+  /** What the class's school lets the board show, asked of UMS with the teacher's token. */
+  const shownFor = async (t, classId) => {
+    const p = await h.umsApi.pupilSettings(t.ums.token, q.shopSchool.get(classId)?.id ?? null);
+    return { scores: p.leaderboards ? 1 : 0, ranks: p.rankings ? 1 : 0 };
+  };
+
   function insertSession(base) {
     const createdAt = nowIso();
     for (let tries = 0; tries < 10; tries++) {
@@ -357,10 +371,11 @@ export function createLeaderboard(db, h) {
       const live = body?.live === true;
 
       if (body?.classId === undefined || body?.classId === null) {
-        // A quick game: no account, no name, nothing kept after it ends.
+        // A quick game: no account, no name, nothing kept after it ends. Its players are guests.
+        if (!h.flows.guest()) return send(res, 403, { error: "Games for guests aren't open here at the moment." });
         if (h.limited(`quick:${h.address(req)}`, QUICK_GAMES_PER_HOUR)) return send(res, 429, { error: "Too many games started from here. Try again later." });
         const hostToken = `host_${randomBytes(24).toString("base64url")}`;
-        const s = insertSession({ ownerSub: "", title: "", settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: null, hostHash: hash(hostToken) });
+        const s = insertSession({ ownerSub: "", title: "", settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: null, hostHash: hash(hostToken), scores: body?.scores === true ? 1 : 0, ranks: body?.scores === true ? 1 : 0 });
         if (!s) return send(res, 503, { error: "Couldn't make a join code. Try again." });
         return send(res, 201, { ...publicSession(s), hostToken });
       }
@@ -371,7 +386,7 @@ export function createLeaderboard(db, h) {
       if (live) await h.accounts.requireLiveGames(t);
       await h.accounts.requireActiveClass(t, c, "start live games");
       const title = typeof body?.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 60) : "";
-      const s = insertSession({ ownerSub: t.sub, title, settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: c.id, hostHash: null });
+      const s = insertSession({ ownerSub: t.sub, title, settings: JSON.stringify(parsed.settings), live: live ? 1 : 0, classId: c.id, hostHash: null, ...(await shownFor(t, c.id)) });
       if (!s) return send(res, 503, { error: "Couldn't make a join code. Try again." });
       return send(res, 201, publicSession(s));
     }
@@ -392,6 +407,7 @@ export function createLeaderboard(db, h) {
       const token = randomBytes(24).toString("base64url");
       if (isQuick(s)) {
         // Nobody signs in or types a name: the game names each player.
+        if (!h.flows.guest()) return send(res, 403, { error: "Games for guests aren't open here at the moment." });
         if (!isOpen(s)) return send(res, 410, { error: "This class game has finished. Ask your teacher for a new code." });
         if (q.playerCount.get(s.id).n >= MAX_QUICK_PLAYERS) return send(res, 409, { error: "This class game is full." });
         const name = randomName(new Set(q.namesOf.all(s.id).map((r) => r.n)));
@@ -457,7 +473,7 @@ export function createLeaderboard(db, h) {
       }
       const all = board(s);
       const mine = all.find((x) => x.id === player.id);
-      const of = all.filter((x) => x.rank !== null).length;
+      const of = s.show_ranks ? all.filter((x) => x.rank !== null).length : 0;
       return send(res, 200, { rank: mine?.rank ?? null, of });
     }
 
@@ -466,6 +482,13 @@ export function createLeaderboard(db, h) {
 
     if (rest === "/board" && req.method === "GET") {
       if (!who) return notYours("see its board");
+      if (who.teacher && s.ums_class_id) {
+        const now = await shownFor(who.teacher, s.ums_class_id);
+        if (now.scores !== s.show_scores || now.ranks !== s.show_ranks) {
+          q.setShown.run(now.scores, now.ranks, s.id);
+          Object.assign(s, { show_scores: now.scores, show_ranks: now.ranks });
+        }
+      }
       return send(res, 200, { session: publicSession(s), players: board(s, await classNamer(who, s)) });
     }
 

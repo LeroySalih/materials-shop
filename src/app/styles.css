@@ -373,3 +373,6 @@ mark.todo { background: var(--warn-bg); color: var(--warn); border: 1px dashed v
 }
 .progressfile p { margin: 4px 0; }
 .progressfile .row { margin-top: 4px; }
+
+/* Signed out soon for not using the site (IdleWatch.tsx): always on screen. */
+.idle-warning { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 20; margin: 0; box-shadow: 0 4px 16px rgb(0 0 0 / 0.3); }

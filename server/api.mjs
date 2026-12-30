@@ -7,6 +7,7 @@
 //   POST /api/flags                 anyone (guests too): a fixed reason, never typed text; rate-limited per address
 //   GET  /api/flags                 a UMS teacher or school_admin capacity
 //   POST /api/flags/<id>/checked    the same: marks a flag as checked ({"checked": false} undoes it)
+//   GET  /api/modes                 which ways in UMS has open: see flows.mjs
 //   /api/sessions…                  class games and quick class games: see leaderboard.mjs
 //   /api/teacher/me                 the teacher and their plan, read from UMS: see accounts.mjs
 //   /api/classes…, /api/school…, /api/my-classes…   UMS classes and their games: see classes.mjs
@@ -25,6 +26,8 @@ import { pathToFileURL } from "node:url";
 import { openDb } from "./db.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { createClasses } from "./classes.mjs";
+import { createFlows, fixedFlows } from "./flows.mjs";
+import { createRemovals } from "./removals.mjs";
 import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
 import { createOidc } from "./oidc.mjs";
 import { createProfile } from "./profile.mjs";
@@ -53,10 +56,11 @@ export function parseFlag(raw) {
  * `db` is an open database from openDb(); `ums` the UMS settings (umsConfigFromEnv). Tests pass a
  * fake `fetchImpl` and `now`.
  */
-export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(), appOrigin = "", ums: umsCfg, umsJwks = null }) {
+export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(), appOrigin = "", ums: umsCfg, umsJwks = null, flows = fixedFlows({ answering: false }) }) {
   if (!umsCfg) throw new Error("The API needs the UMS settings (UMS_ORIGIN, OIDC_ISSUER, MATERIAL_SHOP_OIDC_SECRET …).");
   const jwks = umsJwks ?? createJwks(`${umsCfg.umsOrigin}/.well-known/jwks.json`, { fetchImpl });
-  const oidc = createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks }, umsCfg);
+  const oidc = createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks, flows }, umsCfg);
+  const removals = createRemovals({ db, appCall: oidc.appCall, now, onPerson: oidc.forget });
   const umsAdmins = new Set(umsCfg.adminPersonIds ?? []);
   const insertFlag = db.prepare(
     `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, reason, game_id)
@@ -148,7 +152,7 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   // cf-connecting-ip is read while the site is still behind the Cloudflare tunnel (docs/DATA-RULES.md).
   const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
   const umsApi = createUmsApi({ fetchImpl, now }, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience, memoSeconds: umsCfg.memoSeconds ?? 20 });
-  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin };
+  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin, flows };
   const accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts });
@@ -161,6 +165,11 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       db.prepare("SELECT 1").get();
       return send(res, 200, { ok: true });
     }
+    // The database may be a backup put back: nobody is answered until people deleted since are deleted again.
+    if (removals.holding()) return send(res, 503, { error: "The site is starting. Try again in a minute." });
+
+    // Which ways in UMS has open, and whether to show the Childline notice (flows.mjs).
+    if (path === "/api/modes" && req.method === "GET") return send(res, 200, { guest: flows.guest(), school: flows.school(), answering: flows.answering(), notice: flows.notice() });
 
     if (path === "/api/flags" && req.method === "POST") {
       if (limited(`flag:${address(req)}`)) return send(res, 429, { error: "Too many flags. Try again later." });
@@ -223,6 +232,8 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   });
   /** Tidy-up: expired sign-ins. */
   server.purge = () => oidc.purge();
+  /** Deleting in step with UMS (removals.mjs). */
+  server.removals = removals;
   return server;
 }
 
@@ -236,12 +247,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const ums = umsConfigFromEnv();
   if (!ums.clientSecret) console.error("materials-shop api: WARNING MATERIAL_SHOP_OIDC_SECRET is empty: nobody can sign in");
   if (!ums.appOrigin) console.error("materials-shop api: WARNING APP_ORIGIN is empty: the redirect URI can't be built");
-  const server = createApiServer({ db, appOrigin, ums });
+  const flows = createFlows(ums);
+  await flows.check();
+  flows.start();
+  const server = createApiServer({ db, appOrigin, ums, flows });
+  if (ums.clientSecret) server.removals.start();
   // Quick class games keep nothing once they end, so ended ones are deleted every few minutes;
   // class games (a school's data) after 30 days; expired sign-ins with them.
   const tidy = () => {
     purgeOldSessions(db);
-    server.purge();
+    void server.purge();
   };
   tidy();
   setInterval(tidy, 5 * 60_000).unref();

@@ -6,6 +6,7 @@ import type { Server } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer } from "../server/api.mjs";
+import { fixedFlows } from "../server/flows.mjs";
 import { openDb } from "../server/db.mjs";
 import { purgeOldSessions } from "../server/leaderboard.mjs";
 import { readCookie, sealer } from "../server/oidc.mjs";
@@ -523,7 +524,7 @@ beforeEach(async () => {
   accessTokens = new Map();
   endedSessions = new Set();
   db = openDb(":memory:");
-  server = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: CFG });
+  server = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: CFG, flows: fixedFlows() });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -563,7 +564,7 @@ const api = (path: string, token: string, init: RequestInit = {}) => fetch(`${ba
 
 describe("UMS sign-in flow", () => {
   it("SIGN_IN_PATH=/auth: Keycloak is asked to send people back to /auth/callback, as the UK's has it", async () => {
-    const uk = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: { ...CFG, signInPath: "/auth" } });
+    const uk = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: { ...CFG, signInPath: "/auth" }, flows: fixedFlows() });
     await new Promise<void>((r) => uk.listen(0, "127.0.0.1", r));
     try {
       const at = `http://127.0.0.1:${(uk.address() as AddressInfo).port}`;
