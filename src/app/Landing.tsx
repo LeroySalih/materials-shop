@@ -1,5 +1,5 @@
-// The front page: what the game is, and the way in for pupils (play now, no account), teachers
-// (sign in with the school account), and a quick game anyone can create or join with a code, with
+// The front page: what the game is, a card for each way in that UMS has open (guest, school account;
+// Leroy, 30 Dec 2026), and a quick game anyone can create or join with a code, with
 // no account (Leroy, 5 Dec 2026). Signed-in pupils get the code box but not "Create a game".
 import type { Auth } from "../auth/useAuth";
 import { CONTENT } from "../content";
@@ -47,6 +47,8 @@ export function Landing({
 }) {
   const materials = CONTENT.materials.length;
   const guests = auth.modes.guest;
+  const guestCard = guests && !auth.user;
+  const schoolCard = auth.modes.school || !!auth.user;
   return (
     <main className="wrap landing">
       {auth.error && (
@@ -56,6 +58,10 @@ export function Landing({
       )}
       <section className="panel hero" aria-labelledby="landing-h">
         <h1 id="landing-h">The Materials Shop</h1>
+        <p>
+          Serve a day of customers, or race the clock. Choose from {materials} materials: timbers, metals, polymers, textiles, papers and boards. Each customer
+          tells you why your choice was right or wrong.
+        </p>
         <div className="scene">
           <Scene customer={null} mood="neutral" entering={false} />
         </div>
@@ -90,36 +96,32 @@ export function Landing({
           </p>
         )}
         {(auth.user || (guests && auth.modes.quick)) && !teacherName && onJoinGame && auth.config.leaderboard && <JoinGameBox onJoin={onJoinGame} />}
-        {!teacherName && !auth.user && auth.modes.school && (
-          <p className="hint">
-            Teachers and pupils with a school account: <Link to="/signin">Sign in</Link>. Teachers get an account from their school.
-          </p>
-        )}
       </section>
 
-      <ul className="features">
-        <li>
-          <h2>For pupils</h2>
-          <p>
-            Serve a day of customers, or race the clock. {materials} materials from timbers, metals, polymers, textiles, papers and boards.
-          </p>
-          {guests && <p className="hint">Play as a guest: no account needed, and nothing you do in the game is kept. {place().visitLog}</p>}
-        </li>
-        <li>
-          <h2>For teachers</h2>
-          {auth.modes.school || auth.user ? (
-            <>
-              <p>With your school's account, run live games in the lesson, follow every pupil's games and set homework.</p>
-              <p className="hint">Accounts come from your school, under the school's agreement.</p>
-            </>
-          ) : (
-            <>
-              <p>Show it on the board or let pupils play on their own: each customer's feedback says why a material was right or wrong.</p>
-              <p className="hint">School accounts aren't open yet.</p>
-            </>
+      {/* One card for each sign-in flow UMS has switched on for this app (design rule 37): never one for a flow that is off. */}
+      {(guestCard || schoolCard) && (
+        <ul className="features" aria-label="Ways to play">
+          {guestCard && (
+            <li>
+              <h2>Play as a guest</h2>
+              <p>You don't need an account, and nothing you do in the game is kept.</p>
+              {place().visitLog && <p className="hint">{place().visitLog}</p>}
+            </li>
           )}
-        </li>
-      </ul>
+          {schoolCard && (
+            <li>
+              <h2>Use your school account</h2>
+              <p>Pupils play in their class and see their homework. Teachers run live games, set homework and follow every pupil's games.</p>
+              <p className="hint">Accounts come from your school, under the school's agreement.</p>
+              {!auth.user && (
+                <Link to="/signin" className="btn ghost">
+                  Sign in
+                </Link>
+              )}
+            </li>
+          )}
+        </ul>
+      )}
     </main>
   );
 }

@@ -132,7 +132,8 @@ test("guests only: no page offers a sign-in or a class game", async ({ page }) =
   const signIn = page.getByRole("button", { name: /Sign in/ }).or(page.getByRole("link", { name: /Sign in/i }));
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Play now" })).toBeInViewport();
-  await expect(page.getByText("School accounts aren't open yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Play as a guest"]);
+  await expect(page.getByText(/school account/i)).toHaveCount(0);
   await expect(signIn).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Create a game" })).toHaveCount(0);
   await expect(page.getByLabel("Game code from the board")).toHaveCount(0);
@@ -152,6 +153,24 @@ test("guests only: no page offers a sign-in or a class game", async ({ page }) =
   await expect(signIn).toHaveCount(0);
   await page.goto("/host");
   await expect(page.getByText("Class games aren't switched on for this site.")).toBeVisible();
+});
+
+test("the front page has one card for each sign-in flow that is on", async ({ page }) => {
+  const cards = page.getByRole("list", { name: "Ways to play" }).getByRole("heading", { level: 2 });
+  await session(page, { state: "signed_out" });
+  await modes(page, { guest: true, school: true });
+  await page.goto("/");
+  await expect(cards).toHaveText(["Play as a guest", "Use your school account"]);
+  await expect(page.getByRole("list", { name: "Ways to play" }).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/signin");
+  await noA11y(page);
+  await modes(page, { guest: false, school: true });
+  await page.reload();
+  await expect(cards).toHaveText(["Use your school account"]);
+  await modes(page, { guest: false, school: false });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "The Materials Shop", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Play now" })).toHaveCount(0);
+  await expect(cards).toHaveCount(0);
 });
 
 test("guests only: a game sends nothing about the player and leaves only the settings behind", async ({ page, context }) => {
