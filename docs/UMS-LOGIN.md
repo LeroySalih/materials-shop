@@ -119,6 +119,8 @@ ADMIN_PERSON_IDS=…                 # your UMS person_id (comma-separated for m
 In Keycloak (client `material-shop`), tighten:
 
 - **Valid redirect URIs**: `https://materials.mr-salih.org/api/auth/callback` (exactly this)
+  (In the UK, `https://materials.mr-salih.uk/auth/callback`: UMS's `add-app.sh` registers it, and
+  `SIGN_IN_PATH=/auth` in `deploy/dino-app.json` makes the API use it.)
 - **Valid post logout redirect URIs**: `https://materials.mr-salih.org/`
 - **Web origins**: none needed (the browser never calls Keycloak's APIs directly)
 - Client authentication **on**, standard flow **on**, PKCE method `S256`.

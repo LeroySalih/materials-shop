@@ -188,6 +188,17 @@ export function guardianOf(caps, pupilId) {
 export const capLabel = (cap) => (cap ? cap.r : "none");
 
 /**
+ * Where Keycloak sends people back, before "/callback". The UK's sign-in is set up by one script for
+ * every app, which registers https://<app>/auth/callback; nginx passes /auth/ on to /api/auth/. The
+ * Saudi site keeps the address registered for it by hand.
+ */
+function signInPath(raw) {
+  const p = String(raw ?? "").trim() || "/api/auth";
+  if (p !== "/api/auth" && p !== "/auth") throw new Error('SIGN_IN_PATH must be "/api/auth" or "/auth".');
+  return p;
+}
+
+/**
  * Settings for UMS from the environment. Everything has a default for the school's own servers,
  * except the client secret.
  */
@@ -202,6 +213,7 @@ export function umsConfigFromEnv(env = process.env) {
     umsIssuer: trim(env.UMS_ISSUER) || umsOrigin,
     audience: String(env.UMS_AUDIENCE ?? "").trim() || "material-shop",
     appOrigin: trim(env.APP_ORIGIN),
+    signInPath: signInPath(env.SIGN_IN_PATH),
     adminPersonIds: String(env.ADMIN_PERSON_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     /** Seconds a UMS answer is remembered in memory per context token (ums-api.mjs); 0 turns it off. */
     memoSeconds: Number.isFinite(Number(env.UMS_READ_MEMO_SECONDS)) && String(env.UMS_READ_MEMO_SECONDS ?? "").trim() !== "" ? Math.max(0, Number(env.UMS_READ_MEMO_SECONDS)) : 20,

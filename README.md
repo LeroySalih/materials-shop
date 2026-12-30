@@ -86,6 +86,10 @@ for now, the `cloudflared` tunnel container, which reaches this stack as
 DNS record and certificate on the server, as `auth.mr-salih.org` and `ums.mr-salih.org` already
 are (docs/DATA-RULES.md, M10): point the TLS proxy that serves those at `127.0.0.1:8081`.
 
+**The UK copy** (materials.mr-salih.uk, on prod-uk) is set up by the UK dashboard's Add repo from
+`deploy/dino-app.json` (`installations.uk`): its folder, settings, sign-in secret, address and sign-in.
+It also follows `main`, with its own Approve. The steps below are for the Saudi copy.
+
 First time:
 
 ```bash

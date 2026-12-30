@@ -31,8 +31,8 @@ export default defineConfig(({ isSsrBuild }) => ({
             { src: "maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
           ],
         },
-        // /api/ is never the app shell: sign-in (/api/auth/login, /api/auth/callback) must reach the server.
-        workbox: { globPatterns: ["**/*.{js,css,html,svg,png}"], navigateFallback: "/index.html", navigateFallbackDenylist: [/^\/api\//] },
+        // /api/ is never the app shell: sign-in (/api/auth/login, /api/auth/callback, and /auth/… in the UK) must reach the server.
+        workbox: { globPatterns: ["**/*.{js,css,html,svg,png}"], navigateFallback: "/index.html", navigateFallbackDenylist: [/^\/api\//, /^\/auth\//] },
       }),
   ],
   test: { include: ["src/**/*.test.ts", "tests/**/*.test.ts"], exclude: ["tests/e2e/**"] },

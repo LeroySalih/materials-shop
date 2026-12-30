@@ -130,6 +130,10 @@ for part in "client_id=material-shop" "redirect_uri=http%3A%2F%2F127.0.0.1%3A$PO
   [[ "$location" == *"$part"* ]] || fail "sign-in redirect lacks $part: $location"
 done
 echo "OK  sign-in redirects to Keycloak with this site's callback"
+# The UK's addresses for the same two (SIGN_IN_PATH=/auth) reach the API, not the app's page.
+get /auth/login 302
+get "/auth/callback?state=none&code=none" 302
+grep -qi '^location: /?signin_error=expired' "$TMP/headers" || fail "/auth/callback did not reach the API"
 
 step "npm run e2e against the containers"
 E2E_BASE_URL="$BASE" CI=true npm run e2e

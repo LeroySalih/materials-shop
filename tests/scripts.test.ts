@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { umsConfigFromEnv } from '../server/ums.mjs'
 
 const scriptsDir = join(import.meta.dirname, '..', 'scripts')
 
@@ -79,5 +80,43 @@ describe('scripts/deploy.sh follows the branch the dashboard deploys', () => {
     expect(r.status).not.toBe(0)
     expect(r.stderr).toContain('only main')
     expect(git(live, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('prod')
+  })
+})
+
+// The UK dashboard's Add repo sets the live copy up from this file (dino-webhook onboard/dino-app.mjs),
+// and UMS's add-app.sh registers the app from it: https://<hostname>/auth/callback, folder /opt/<name>.
+describe('deploy/dino-app.json, the UK copy', () => {
+  const root = join(scriptsDir, '..')
+  const m = JSON.parse(readFileSync(join(root, 'deploy', 'dino-app.json'), 'utf8'))
+  const uk = m.installations.uk
+
+  test('uses only UK addresses, the folder UMS looks in, and follows main', () => {
+    expect(uk.dir).toBe(`/opt/${m.name}`)
+    expect(uk.branch).toBe('main')
+    expect(uk.env.APP_ORIGIN).toBe(`https://${uk.hostname}`)
+    expect(JSON.stringify(uk)).not.toContain('mr-salih.org')
+  })
+
+  test('makes its own sign-in secret and signs in at /auth/callback', () => {
+    expect(uk.generate).toEqual({ KEYCLOAK_CLIENT_SECRET: 'secret' })
+    const cfg = umsConfigFromEnv({ ...uk.env, KEYCLOAK_CLIENT_SECRET: 'x' })
+    expect(cfg.signInPath).toBe('/auth')
+    expect(cfg.issuer).toBe('https://auth.mr-salih.uk/realms/mrsalih')
+    expect(cfg.umsOrigin).toBe('https://ums.mr-salih.uk')
+  })
+
+  test('every setting it gives reaches the API through compose.yml', () => {
+    const compose = readFileSync(join(root, 'compose.yml'), 'utf8')
+    for (const k of [...Object.keys(uk.env), ...Object.keys(uk.generate)]) expect(compose).toContain(`${k}: \${${k}:-`)
+  })
+
+  test('never prunes other apps\' images, and leaves the Saudi live copy alone', () => {
+    expect(uk.command).toBe('SKIP_PRUNE=1 bash scripts/deploy.sh')
+    expect(m.prod.manual).toBe(true)
+  })
+
+  test('the default sign-in path stays as registered in Saudi Arabia, and nothing else is taken', () => {
+    expect(umsConfigFromEnv({}).signInPath).toBe('/api/auth')
+    expect(() => umsConfigFromEnv({ SIGN_IN_PATH: 'https://x' })).toThrow()
   })
 })

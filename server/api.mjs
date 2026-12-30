@@ -246,7 +246,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   tidy();
   setInterval(tidy, 5 * 60_000).unref();
   server.listen(port, () => {
-    console.log(`materials-shop api: listening on ${port}, database ${file}, sign-in UMS ${ums.umsOrigin} (redirect URI ${ums.appOrigin}/api/auth/callback)`);
+    console.log(`materials-shop api: listening on ${port}, database ${file}, sign-in UMS ${ums.umsOrigin} (redirect URI ${ums.appOrigin}${ums.signInPath}/callback)`);
   });
   const stop = () => server.close(() => (db.close(), process.exit(0)));
   process.on("SIGTERM", stop);
