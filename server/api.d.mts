@@ -13,4 +13,4 @@ export function createApiServer(opts: {
   umsJwks?: { get(kid?: string): Promise<unknown> } | null;
   /** Left out: nobody new gets in, as when UMS doesn't answer. */
   flows?: Flows;
-}): Server & { purge: () => Promise<void>; removals: { check(): Promise<void>; holding(): boolean } };
+}): Server & { purge: () => Promise<void> };

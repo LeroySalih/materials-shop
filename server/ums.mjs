@@ -65,10 +65,9 @@ export function createJwks(url, { fetchImpl = fetch, now = () => Date.now() } = 
 /**
  * Checks a UMS context token and returns its claims. Throws TokenError when it is not acceptable:
  * bad shape, not RS256, unknown key, bad signature, wrong iss or aud, expired, or not yet valid.
- * `jwks` is from createJwks (or anything with `get(kid)`); `nowMs` is for tests. `typ`: a token of another
- * kind that UMS signs the same way (its request for an export, ums-export.mjs), which must say so.
+ * `jwks` is from createJwks (or anything with `get(kid)`); `nowMs` is for tests.
  */
-export async function verifyContextToken(token, { jwks, issuer, audience, nowMs = Date.now(), typ = null }) {
+export async function verifyContextToken(token, { jwks, issuer, audience, nowMs = Date.now() }) {
   if (typeof token !== "string") throw new TokenError("No token.");
   const parts = token.split(".");
   if (parts.length !== 3) throw new TokenError("Not a JWT.");
@@ -80,7 +79,7 @@ export async function verifyContextToken(token, { jwks, issuer, audience, nowMs 
     throw new TokenError("Not a JWT.");
   }
   if (header?.alg !== "RS256") throw new TokenError("Not RS256.");
-  if (typ ? header.typ !== typ : header.typ !== undefined && String(header.typ).toLowerCase() !== "at+jwt") throw new TokenError("Not a context token.");
+  if (header.typ !== undefined && String(header.typ).toLowerCase() !== "at+jwt") throw new TokenError("Not a context token.");
   const key = await jwks.get(header.kid ?? "");
   if (!key) throw new TokenError("Unknown signing key.");
   const ok = verifySignature("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2], "base64url"));

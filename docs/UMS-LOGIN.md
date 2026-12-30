@@ -195,6 +195,6 @@ See the report in the project thread for the parts outside this code (hosting, C
 - **2 hours without use signs people out** (rule 17), here and at Keycloak. Only clicks, typing and scrolling count (`src/app/IdleWatch.tsx`
   tells `/api/auth/used`); a request a page sends by itself must not. A warning shows 5 minutes before.
 - **What a tab keeps** (rules 27 and 33; `src/app/visit.ts`) is wiped at sign-in, at sign-out and when a closed tab is brought back.
-- **Deleting in step with UMS** (rules 13 and 31; `server/removals.mjs`): every hour the API reads `/v1/apps/changes` with its own
-  client token and deletes the people, classes and schools listed; `audit_log` keeps ids and counts for 6 years. If the last check is over 2 hours old at
-  start (a backup put back), the API answers nobody until a check has worked. A new table about people or classes must be added there.
+- **Left for school accounts (version 1.1), not in the code yet**: deleting in step with UMS (rules 13 and 31), UMS's export of a school's work,
+  what a school can do once its agreement has ended, and the notices, terms and parent sign UMS asks for at sign-in. They were written and
+  taken out of version 1 (guests only) on 30-12-2026; commit a4eee3e has them. School must stay off in UMS for a live copy until they are back.

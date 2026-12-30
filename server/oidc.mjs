@@ -13,7 +13,6 @@
 //   GET  /api/auth/left               {left_s, ended?}: seconds until they are signed out for not using it. Not use itself
 //   POST /api/auth/used {idle_s}      they last used the page that many seconds ago
 //   POST /api/auth/notice             a pupil has seen the notice shown at each sign-in
-//   POST /api/auth/messages           UMS's sign-in notices (`messages` in the session) have been shown
 //   POST /api/auth/logout             ends the Keycloak session, then this one; {redirect} for the browser
 //
 // Nothing here logs tokens, names or emails: only ids and status codes.
@@ -100,7 +99,7 @@ export function createOidc(db, h, cfg) {
     get: db.prepare("SELECT * FROM ums_sessions WHERE id_hash = ?"),
     tokens: db.prepare("UPDATE ums_sessions SET refresh_token = :refresh, access_token = :access, access_expires_at = :accessExp, id_token = coalesce(:idToken, id_token) WHERE id_hash = :idHash"),
     groups: db.prepare("UPDATE ums_sessions SET groups = ? WHERE id_hash = ?"),
-    context: db.prepare("UPDATE ums_sessions SET group_id = :groupId, person_id = :personId, context_token = :token, context_expires_at = :exp, parent_can_see = :parent WHERE id_hash = :idHash"),
+    context: db.prepare("UPDATE ums_sessions SET group_id = :groupId, person_id = :personId, context_token = :token, context_expires_at = :exp WHERE id_hash = :idHash"),
     used: db.prepare("UPDATE ums_sessions SET last_used_at = ? WHERE id_hash = ?"),
     drop: db.prepare("DELETE FROM ums_sessions WHERE id_hash = ?"),
     idle: db.prepare("SELECT * FROM ums_sessions WHERE last_used_at <= ?"),
@@ -112,7 +111,6 @@ export function createOidc(db, h, cfg) {
   const redirectUri = `${cfg.appOrigin}${cfg.signInPath ?? "/api/auth"}/callback`;
   const secureCookie = cfg.appOrigin.startsWith("https://");
   const locks = new Map(); // session id hash -> the renewal in progress
-  const messages = new Map(); // session id hash -> UMS's sign-in notices not shown yet: [{ id, text }]; memory only
   const names = new Map(); // person id -> { name, until }; memory only, never stored
 
   let discovery = null;
@@ -217,23 +215,8 @@ export function createOidc(db, h, cfg) {
     return t.access_token;
   }
 
-  /** One of UMS's own pages, to send someone to and have them sent back to `back` here; null for any other address. */
-  function umsPage(raw, back, extra = {}) {
-    try {
-      const url = new URL(raw);
-      if (url.origin !== new URL(cfg.umsOrigin).origin) return null;
-      for (const [k, v] of Object.entries({ ...extra, return_to: `${cfg.appOrigin}${back}` })) url.searchParams.set(k, v);
-      return url.href;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * Asks UMS for a context token for `groupId` and stores it. Returns UMS's page with the pupil privacy
-   * notice when this pupil has to see it first (design rule 20), coming back to `back`; else null.
-   */
-  async function issueContext(s, groupId, back = "/") {
+  /** Asks UMS for a context token for `groupId` and stores it. */
+  async function issueContext(s, groupId) {
     const access = await keycloakAccess(s);
     let reply;
     try {
@@ -249,12 +232,8 @@ export function createOidc(db, h, cfg) {
     // Only school accounts come in here: home accounts and classes without a school have ways in of their own (rule 37).
     if (claims.data === "no_school" || claims.caps.some((c) => c.r === "home_pupil")) throw fail(401, CONTEXT_MESSAGES.no_school, "no_school");
     if (claims.grp !== groupId) throw fail(502, "The school sign-in service sent the wrong group.", "wrong_group");
-    q.context.run({ idHash: s.id_hash, groupId, personId: claims.sub, token: reply.context_token, exp: new Date(claims.exp * 1000).toISOString(), parent: reply.pupil_notice?.parent_can_see === true ? 1 : 0 });
+    q.context.run({ idHash: s.id_hash, groupId, personId: claims.sub, token: reply.context_token, exp: new Date(claims.exp * 1000).toISOString() });
     Object.assign(s, q.get.get(s.id_hash));
-    const news = (Array.isArray(reply.notices) ? reply.notices : []).filter((x) => x?.id != null && typeof x.text === "string").map((x) => ({ id: x.id, text: x.text }));
-    if (news.length) messages.set(s.id_hash, news);
-    // The address is for this pupil and works for 10 minutes: never stored or logged.
-    return reply.pupil_notice?.needs_showing === true ? umsPage(reply.pupil_notice.show_url, back) : null;
   }
 
   /** Runs `fn` with no other renewal of the same session at the same time (refresh tokens rotate). */
@@ -313,11 +292,6 @@ export function createOidc(db, h, cfg) {
       expiresAt: new Date(claims.exp * 1000).toISOString(),
       // The notice about answers and Childline, at every sign-in of a pupil (design rule 35).
       notice: h.flows.notice() && !s.notice_seen && claims.caps.some((c) => c.r === "pupil"),
-      /** A parent can see this pupil's progress: said on every page while it is so (design rule 20). */
-      parentCanSee: Boolean(s.parent_can_see) && claims.caps.some((c) => c.r === "pupil"),
-      /** The school's data agreement, when it limits what they can do here. */
-      ...(claims.data === "read_only" || claims.data === "none" ? { data: claims.data } : {}),
-      ...(messages.has(s.id_hash) ? { messages: messages.get(s.id_hash) } : {}),
       user: { sub: claims.sub, grp: claims.grp, caps: claims.caps, name: await nameOf(claims.sub, s.context_token), group: group?.name ?? "" },
       groups: groups.length > 1 ? groups : [],
     };
@@ -440,11 +414,9 @@ export function createOidc(db, h, cfg) {
       storeTokens(idHash, t);
       cookie(res, raw);
       const s = q.get.get(idHash);
-      const back = login.return_to || "/";
-      let first = null; // a page of UMS's they have to see before starting
       if (groups.length === 1) {
         try {
-          first = await issueContext({ ...s }, groups[0].group_id, back);
+          await issueContext({ ...s }, groups[0].group_id);
         } catch (e) {
           console.error(`[auth] UMS refused /v1/context: ${e.code ?? e.message}`);
           if (e.code === "signup_required") endSession(res, q.get.get(idHash));
@@ -455,10 +427,7 @@ export function createOidc(db, h, cfg) {
         // No personal data: only how many groups UMS listed.
         console.log(groups.length ? `[auth] signed in, ${groups.length} groups to pick from` : "[auth] signed in, but UMS lists no active group for this account");
       }
-      // Terms UMS needs this person to agree to come first; UMS's page sends them back.
-      const legal = (await ums("/v1/me", t.access_token).catch(() => null))?.legal;
-      const terms = legal?.needs_acceptance === true ? umsPage(legal.accept_url, back, { app: cfg.audience }) : null;
-      return redirect(res, terms ?? first ?? back);
+      return redirect(res, login.return_to || "/");
     }
 
     if (path === "/api/auth/session" && req.method === "GET") {
@@ -495,17 +464,11 @@ export function createOidc(db, h, cfg) {
       return send(res, 200, s ? { left_s: Math.ceil((Date.parse(s.last_used_at) + IDLE_MS - nowMs()) / 1000) } : { left_s: 0, ended: why ?? "gone" });
     }
 
-    if ((path === "/api/auth/used" || path === "/api/auth/notice" || path === "/api/auth/messages") && req.method === "POST") {
+    if ((path === "/api/auth/used" || path === "/api/auth/notice") && req.method === "POST") {
       if (!sameOrigin(req)) return send(res, 403, { error: "Not from this site." });
       const { s } = await liveSession(req, res);
       if (!s) return send(res, 401, { error: "Your sign-in has ended. Sign in again." });
       if (path.endsWith("/notice")) q.noticed.run(s.id_hash);
-      else if (path.endsWith("/messages")) {
-        const ids = (messages.get(s.id_hash) ?? []).map((x) => x.id);
-        messages.delete(s.id_hash);
-        // If this doesn't reach UMS, it gives them again with the next token.
-        if (ids.length) await locked(s.id_hash, async () => ums("/v1/me/notices/seen", await keycloakAccess({ ...q.get.get(s.id_hash) }), { method: "POST", body: JSON.stringify({ ids }) })).catch((e) => console.error(`[auth] notices/seen failed: ${e.umsStatus ?? e.code ?? "no reply"}`));
-      }
       else {
         const idle = (await h.readBody(req))?.idle_s;
         if (!Number.isFinite(idle) || idle < 0) return send(res, 400, { error: "Expected {idle_s}." });
@@ -528,8 +491,8 @@ export function createOidc(db, h, cfg) {
           200,
           await locked(s.id_hash, async () => {
             const row = { ...q.get.get(s.id_hash) };
-            const first = await issueContext(row, groupId);
-            return { ...(await view(row)), ...(first ? { go: first } : {}) };
+            await issueContext(row, groupId);
+            return view(row);
           }),
         );
       } catch (e) {
@@ -624,15 +587,8 @@ export function createOidc(db, h, cfg) {
     return null;
   }
 
-  /** Asks UMS something as this app itself (its own client-credentials token), not for a person. */
-  async function appCall(path) {
-    const t = await tokenRequest({ grant_type: "client_credentials" });
-    return ums(path, t.access_token);
-  }
-
   async function purge() {
     for (const [k, v] of names) if (v.until <= nowMs()) names.delete(k);
-    for (const k of messages.keys()) if (!q.get.get(k)) messages.delete(k);
     q.oldLogins.run(new Date(nowMs() - LOGIN_MINUTES * 60_000).toISOString());
     for (const s of q.idle.all(new Date(nowMs() - IDLE_MS).toISOString())) {
       q.drop.run(s.id_hash);
@@ -640,8 +596,5 @@ export function createOidc(db, h, cfg) {
     }
   }
 
-  /** Someone UMS deleted: their name leaves the memory too. */
-  const forget = (personId) => names.delete(personId);
-
-  return { handle, purge, appCall, forget, nameOf, redirectUri, postLogoutRedirectUri: `${cfg.appOrigin}/` };
+  return { handle, purge, nameOf, redirectUri, postLogoutRedirectUri: `${cfg.appOrigin}/` };
 }

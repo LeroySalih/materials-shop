@@ -25,7 +25,7 @@ export interface Jwks {
 export function createJwks(url: string, opts?: { fetchImpl?: typeof fetch; now?: () => number }): Jwks;
 export function verifyContextToken(
   token: unknown,
-  opts: { jwks: { get(kid?: string): Promise<unknown> }; issuer: string; audience: string; nowMs?: number; typ?: string | null },
+  opts: { jwks: { get(kid?: string): Promise<unknown> }; issuer: string; audience: string; nowMs?: number },
 ): Promise<ContextClaims>;
 export function verifyIdToken(
   token: unknown,

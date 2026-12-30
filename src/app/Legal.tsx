@@ -205,8 +205,7 @@ export function Privacy() {
         The class's id in the school account service and its game settings; and for each game, the pupil's account id, its settings, takings, customers served,
         full sales, times, the homework it was for, and each answer (the customer, the material picked, the material type and how it scored). Class names, class
         lists and pupils' names are read from the school account service when a teacher's page needs them, not kept here. This is kept until the teacher takes
-        the class out of the Materials Shop, or the account, the class or the school is deleted in the school account service: a pupil's 90 days after they leave
-        the school. We check for that every hour. Teachers on the school's licence can see the results of the
+        the class out of the Materials Shop, or the school's agreement ends. Teachers on the school's licence can see the results of the
         school's classes. A pupil's place in a class is remembered in their browser tab until it closes.
       </p>
       <h3>Class games</h3>
@@ -228,8 +227,7 @@ export function Privacy() {
         anyone can sign in, start or join games, or send flags, and are never written down. The servers' own error messages (no IP addresses, names or tokens)
         are kept for {place().logDays}. {place().uk
           ? "We keep backups of the database for 14 days, so the service can be restored after a fault."
-          : "We keep copies of the database as backups (the 14 most recent), on the same server, so the service can be restored after a fault."}{" "}
-        We keep a list of what was deleted and when (ids and counts, no names) for 6 years.
+          : "We keep copies of the database as backups (the 14 most recent), on the same server, so the service can be restored after a fault."}
       </p>
 
       <h2>Why we use it</h2>

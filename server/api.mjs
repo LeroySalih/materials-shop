@@ -15,7 +15,6 @@
 // UMS is the only source of schools, classes, pupils, names, plans and covered classes: read live
 // with the caller's context token (ums-api.mjs), never stored. The database keeps only game data
 // keyed on UMS ids (db.mjs, migration 15).
-//   POST /api/ums/export            UMS's own request for the school's work kept here: see ums-export.mjs
 //   GET  /api/me/data               the signed-in person: everything stored about them (profile.mjs)
 //
 // Run: node server/api.mjs   (env: see .env.example)
@@ -28,13 +27,11 @@ import { openDb } from "./db.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { createClasses } from "./classes.mjs";
 import { createFlows, fixedFlows } from "./flows.mjs";
-import { createRemovals } from "./removals.mjs";
 import { createLeaderboard, purgeOldSessions, quickGamesAt } from "./leaderboard.mjs";
 import { createOidc } from "./oidc.mjs";
 import { createProfile } from "./profile.mjs";
 import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextToken } from "./ums.mjs";
 import { createUmsApi } from "./ums-api.mjs";
-import { createUmsExport } from "./ums-export.mjs";
 
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
@@ -62,7 +59,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   if (!umsCfg) throw new Error("The API needs the UMS settings (UMS_ORIGIN, OIDC_ISSUER, MATERIAL_SHOP_OIDC_SECRET …).");
   const jwks = umsJwks ?? createJwks(`${umsCfg.umsOrigin}/.well-known/jwks.json`, { fetchImpl });
   const oidc = createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks, flows }, umsCfg);
-  const removals = createRemovals({ db, appCall: oidc.appCall, now, onPerson: oidc.forget });
   const umsAdmins = new Set(umsCfg.adminPersonIds ?? []);
   const insertFlag = db.prepare(
     `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, reason, game_id)
@@ -147,8 +143,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       admin: umsAdmins.has(claims.sub),
       caps: claims.caps,
       grp: claims.grp,
-      /** The school's data agreement: "read_only" after it ends, "none" before it starts (schoolRefuses). */
-      data: claims.data,
       // For asking UMS about this person (ums-api.mjs); kept in memory only.
       token: m[1],
     };
@@ -165,24 +159,12 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   // Saudi Arabia) wrote. Anything before it, and any other header, a visitor could have made up.
   const address = (req) => String(req.headers["x-forwarded-for"] ?? "").split(",").pop().trim() || String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
 
-  /**
-   * What the school's data agreement in UMS stops (UMS's integration rule 6), or null. Ended under a year
-   * ago: everything can be read and nothing changed. None yet: staff can set up, pupils have no class here.
-   */
-  async function schoolRefuses(req, path) {
-    if (!/^\/api\/(classes|my-classes|sessions)(\/|$)/.test(path)) return null;
-    const u = await signedInUser(req);
-    if (u?.data === "read_only" && req.method !== "GET") return { error: "Your school's agreement with mr-salih.org has ended. You can look at work, but not change it.", code: "school_read_only" };
-    if (u?.data === "none" && !u.staff && path !== "/api/my-classes") return { error: "Your school is still setting up the Materials Shop. Ask your teacher.", code: "no_agreement" };
-    return null;
-  }
   const umsApi = createUmsApi({ fetchImpl, now }, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience, memoSeconds: umsCfg.memoSeconds ?? 20 });
   const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin, flows, quickGames: quickGamesAt(umsCfg.appOrigin || appOrigin) };
   const accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts });
   const profile = createProfile(db);
-  const umsExport = createUmsExport({ db, send, readRaw, now, verify: (t, typ) => verifyContextToken(t, { jwks, issuer: umsCfg.umsIssuer, audience: umsCfg.audience, nowMs: now().getTime(), typ }) });
 
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://x");
@@ -191,9 +173,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       db.prepare("SELECT 1").get();
       return send(res, 200, { ok: true });
     }
-    // The database may be a backup put back: nobody is answered until people deleted since are deleted again.
-    if (removals.holding()) return send(res, 503, { error: "The site is starting. Try again in a minute." });
-
     // Which ways in UMS has open, and whether to show the Childline notice (flows.mjs).
     if (path === "/api/modes" && req.method === "GET") return send(res, 200, { guest: flows.guest(), school: flows.school(), answering: flows.answering(), notice: flows.notice(), quick: helpers.quickGames });
 
@@ -234,10 +213,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       if (handled !== null) return handled;
     }
 
-    if (path === "/api/ums/export") return umsExport(req, res);
-
-    const refused = await schoolRefuses(req, path);
-    if (refused) return send(res, 403, refused);
     if (path.startsWith("/api/sessions")) {
       const handled = await leaderboard(req, res, path);
       if (handled !== null) return handled;
@@ -265,8 +240,6 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
     sweep();
     return oidc.purge();
   };
-  /** Deleting in step with UMS (removals.mjs). */
-  server.removals = removals;
   return server;
 }
 
@@ -284,7 +257,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   await flows.check();
   flows.start();
   const server = createApiServer({ db, appOrigin, ums, flows });
-  if (ums.clientSecret) server.removals.start();
   // Quick class games keep nothing once they end, so ended ones are deleted every few minutes;
   // class games (a school's data) after 30 days; expired sign-ins with them.
   const tidy = () => {

@@ -22,12 +22,9 @@ export function createAccounts(db, h) {
     schoolOrder: db.prepare("SELECT ums_class_id AS id FROM shop_classes WHERE ums_school_id = ? ORDER BY added_at, rowid"),
   };
 
-  /** For 12 months after a school's agreement ends its teachers can still look at everything; api.mjs refuses changes. */
-  const stillReadable = (l, t) => (t.data === "read_only" ? { ...l, limits: { ...l.limits, history: true, homework: true, schoolResults: true, analysis: true } } : l);
-
   /** The teacher's plan, read live from UMS (once per request). */
   async function licenceOf(t) {
-    if (!t._licence) t._licence = h.umsApi.entitlements(t.ums.token).then((e) => stillReadable(licenceFromUms(e), t));
+    if (!t._licence) t._licence = h.umsApi.entitlements(t.ums.token).then((e) => licenceFromUms(e));
     return t._licence;
   }
 
@@ -38,7 +35,7 @@ export function createAccounts(db, h) {
   async function teacher(req) {
     const u = await h.user(req);
     if (!u?.staff) return null;
-    return { sub: u.sub, name: u.name ?? "", admin: Boolean(u.admin), data: u.data, ums: { token: u.token, grp: u.grp ?? null, caps: u.caps ?? [] } };
+    return { sub: u.sub, name: u.name ?? "", admin: Boolean(u.admin), ums: { token: u.token, grp: u.grp ?? null, caps: u.caps ?? [] } };
   }
 
   /** Throws a 401 when the request has no teacher. */
@@ -92,7 +89,7 @@ export function createAccounts(db, h) {
     if (path === "/api/teacher/me" && req.method === "GET") {
       const t = await requireTeacher(req);
       const [e, p] = await Promise.all([h.umsApi.entitlements(t.ums.token), h.umsApi.me(t.ums.token)]);
-      const licence = stillReadable(licenceFromUms(e, p.groupName), t);
+      const licence = licenceFromUms(e, p.groupName);
       return h.send(res, 200, {
         id: t.sub,
         name: t.name,

@@ -81,7 +81,7 @@ Playwright's Chromium), because `tests.yml` is the same in every repo and has no
 - UMS alone switches guests and school accounts on and off: never add a switch here, and check on the server, not only on the page.
 - Leaderboards stay off unless the school (or a quick game's host) turns them on. The Childline notice keeps its exact words.
 - Work of signed-in people never goes in browser storage. A request a page sends by itself never counts as use (2-hour sign-out).
-- A new table about people, classes or schools must be added to `server/removals.mjs`. Each country's legal details are in `src/app/place.ts`.
+- Each country's legal details are in `src/app/place.ts`.
 
 ## Data rules that tests and seeds must keep
 
