@@ -182,3 +182,17 @@ See the report in the project thread for the parts outside this code (hosting, C
   (`details.signup_url`, on UMS only), with `return_to` set to this site's `/api/auth/login`, so
   they come back signed in. For that, UMS's `app.return_urls` for `material-shop` must allow
   `https://materials.mr-salih.org/`.
+
+## Ways in, the notice and the time limit
+
+- **UMS alone decides who may come in** (design rule 37; `server/flows.mjs`). Its Sign In Flows page switches *Guest* (playing
+  without an account, quick games) and *School* (school accounts) for this app; the API asks `GET /v1/installation?app=material-shop` every
+  30 seconds. There is no switch here. While UMS doesn't answer (three times running), or is too old to say, nobody new gets in and those signed in stay in; when it says School is off, they are signed out. An installed copy that is offline still lets a guest play.
+- **The Childline notice** (rule 35; `src/app/SignInNotice.tsx`, exact words): pupils at every sign-in and guests before they play,
+  unless UMS says `show_monitoring_notice: false`.
+- **2 hours without use signs people out** (rule 17), here and at Keycloak. Only clicks, typing and scrolling count (`src/app/IdleWatch.tsx`
+  tells `/api/auth/used`); a request a page sends by itself must not. A warning shows 5 minutes before.
+- **What a tab keeps** (rules 27 and 33; `src/app/visit.ts`) is wiped at sign-in, at sign-out and when a closed tab is brought back.
+- **Deleting in step with UMS** (rules 13 and 31; `server/removals.mjs`): every hour the API reads `/v1/apps/changes` with its own
+  client token and deletes the people, classes and schools listed; `audit_log` keeps ids and counts for 6 years. If the last check is over 2 hours old at
+  start (a backup put back), the API answers nobody until a check has worked. A new table about people or classes must be added there.

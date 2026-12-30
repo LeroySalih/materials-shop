@@ -12,6 +12,11 @@ Two kinds of game put a live **leaderboard** on the classroom screen (`server/le
 | How long it is kept | until it ends: the host ends it (deleted at once), or 35 minutes after it closes (3 hours after it starts unless stopped), deleted by the next 5-minute tidy | 30 days; the games stay in the class's results |
 | The host's key | a host token, kept only in that browser tab (sessionStorage) | the teacher's sign-in |
 
+
+**Scores and places are off by default** (design rules 5 and 8, 30-12-2026). A class game shows them only when the class's school has
+turned on leaderboards (and rankings, for places) in UMS; the board asks UMS again each time it loads. For a quick game, which has made-up names only,
+the host ticks *Show scores and places*. Off, the board lists who is playing by name, and the API sends no scores.
+
 ## Hosting a quick game
 
 1. Press **Create a game** (`/host`; on the landing page and the start screen for guests

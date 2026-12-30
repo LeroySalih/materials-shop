@@ -39,7 +39,7 @@ test("a guest joins a quick game with the code, gets a made-up name, plays and s
   await expect(page.getByLabel("Game code")).toHaveValue("k7q-m2x");
   await expect(page.getByLabel(/Your name/)).toHaveCount(0); // nobody types their name
   await page.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(page.getByText(/You're on the leaderboard as red-wood-fox/)).toBeVisible();
+  await expect(page.getByText(/You're on the board as red-wood-fox/)).toBeVisible();
   await expect(page.getByText(/Everyone plays: A day in the shop · Starter · All topics/)).toBeVisible();
   await expect(page.getByRole("group", { name: "Difficulty" })).toHaveCount(0); // the teacher's settings, not the pupil's
   expect(joinedWith).toEqual({});
@@ -61,7 +61,7 @@ test("a guest joins a quick game with the code, gets a made-up name, plays and s
   // The place survives a reload in this tab; leaving forgets it.
   await page.getByRole("button", { name: "Back to the start" }).click();
   await page.reload();
-  await expect(page.getByText(/You're on the leaderboard as/)).toBeVisible();
+  await expect(page.getByText(/You're on the board as/)).toBeVisible();
   await page.getByRole("button", { name: "Leave the class game" }).click();
   await expect(page.getByLabel("Game code")).toBeVisible();
 });
@@ -111,6 +111,6 @@ test("a game this tab remembers that no longer exists is forgotten, and a typed 
   });
   joined = false;
   await page.getByRole("button", { name: "Join the game" }).click();
-  await expect(page.getByText(/You're on the leaderboard as green-steel-cat/)).toBeVisible();
+  await expect(page.getByText(/You're on the board as green-steel-cat/)).toBeVisible();
   expect(joined).toBe(true);
 });

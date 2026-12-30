@@ -31,7 +31,7 @@ const UK: Place = {
   law: "the law of England and Wales, and its courts hear any dispute",
   country: "the United Kingdom",
   ums: "https://ums.mr-salih.uk",
-  logDays: "14 days",
+  logDays: "30 days",
   updated: "30-12-2026",
 };
 

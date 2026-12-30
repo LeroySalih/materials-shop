@@ -18,17 +18,19 @@ let base: string;
 let close: () => void;
 let clock: number;
 let outside: string[];
+let flowState: { guest: boolean };
 
 beforeEach(async () => {
   clock = Date.parse("2026-12-02T09:00:00Z");
   outside = [];
+  flowState = { guest: true };
   db = openDb(":memory:");
   // A quick game never asks UMS anything: any call out is recorded and fails.
   const fetchImpl = (async (url: string) => {
     outside.push(String(url));
     return new Response(null, { status: 500 });
   }) as typeof fetch;
-  const server = createApiServer({ db, fetchImpl, now: () => new Date(clock), ums: UMS_CFG, flows: fixedFlows() });
+  const server = createApiServer({ db, fetchImpl, now: () => new Date(clock), ums: UMS_CFG, flows: { ...fixedFlows(), guest: () => flowState.guest } });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   close = () => {
@@ -49,8 +51,8 @@ const call = async (method: string, path: string, body?: unknown, token?: string
 const minutes = (m: number) => (clock += m * 60_000);
 
 /** Hosts a quick game with no account: its code and the host's token. */
-async function host(settings = SETTINGS, live = false) {
-  const r = await call("POST", "/api/sessions", { settings, title: "Sam Taylor's group", live });
+async function host(settings = SETTINGS, live = false, scores = false) {
+  const r = await call("POST", "/api/sessions", { settings, title: "Sam Taylor's group", live, scores });
   expect(r.status).toBe(201);
   return { code: r.body.code as string, hostToken: r.body.hostToken as string, session: r.body };
 }
@@ -61,6 +63,17 @@ const report = (code: string, p: { playerId: string; playerToken: string }, game
   call("POST", `/api/sessions/${code}/players/${p.playerId}/plays/${gameId}`, progress, p.playerToken);
 const G1 = "00000000-0000-4000-8000-000000000001";
 const G2 = "00000000-0000-4000-8000-000000000002";
+
+describe("guests switched off in UMS", () => {
+  it("no new quick games and nobody new in one; the page is told", async () => {
+    const { code } = await host();
+    flowState.guest = false;
+    expect((await call("GET", "/api/modes")).body).toEqual({ guest: false, school: true, answering: true, notice: false });
+    expect((await call("POST", "/api/sessions", { settings: SETTINGS })).status).toBe(403);
+    expect((await join(code)).status).toBe(403);
+    expect(outside).toEqual([]);
+  });
+});
 
 describe("checks", () => {
   it("normalises codes and names", () => {
@@ -130,7 +143,7 @@ describe("quick class games (zero personal data)", () => {
   });
 
   it("ranks each player's best game and shows the board to its host only", async () => {
-    const { code, hostToken } = await host();
+    const { code, hostToken } = await host(SETTINGS, false, true);
     const other = await host();
     const a = (await join(code)).body;
     const b = (await join(code)).body;
@@ -174,6 +187,19 @@ describe("quick class games (zero personal data)", () => {
     // A removed player's token no longer works.
     expect((await call("GET", `/api/sessions/${code}/players/${d.playerId}`, undefined, d.playerToken)).status).toBe(401);
     expect((await report(code, d, G1, { money: 0, served: 0, full: 0, finished: false })).status).toBe(401);
+  });
+
+  it("keeps scores and places off the board unless the host asks for them", async () => {
+    const { code, hostToken, session } = await host();
+    expect(session).toMatchObject({ scores: false, ranks: false });
+    const a = (await join(code)).body;
+    const b = (await join(code)).body;
+    await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false });
+    minutes(1);
+    expect((await report(code, a, G1, { money: 100, served: 2, full: 2, finished: true })).body).toEqual({ rank: null, of: 0 });
+    const board = await call("GET", `/api/sessions/${code}/board`, undefined, hostToken);
+    expect(board.body.players.map((p: { name: string }) => p.name)).toEqual([a.name, b.name].sort((x, y) => x.localeCompare(y)));
+    expect(board.body.players.find((p: { name: string }) => p.name === a.name)).toMatchObject({ rank: null, money: null, served: null, full: null, percent: null, total: 0, games: 1, finished: true });
   });
 
   it("refuses scores that can't happen, or from someone else", async () => {
@@ -237,7 +263,7 @@ describe("quick class games (zero personal data)", () => {
     expect(percentOf(400, 8)).toBe(100);
     expect(percentOf(125, 3)).toBe(83);
     expect(percentOf(0, 0)).toBeNull();
-    const { code, hostToken } = await host();
+    const { code, hostToken } = await host(SETTINGS, false, true);
     const a = (await join(code)).body;
     await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false });
     minutes(1);

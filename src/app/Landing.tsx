@@ -64,6 +64,11 @@ export function Landing({
               Play now
             </Link>
           )}
+          {!guests && !auth.user && auth.modes.school && (
+            <Link to="/signin" className="btn">
+              Sign in to play
+            </Link>
+          )}
           {teacherName && (
             <Link to="/teacher" className="btn ghost">
               Your teacher page

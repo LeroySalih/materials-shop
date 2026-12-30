@@ -7,37 +7,30 @@ refunds: the School Licence and its terms are the school's, in UMS. The text bel
 Three pages, in `src/app/Legal.tsx`, linked from the footer of every page (`src/app/SiteFooter.tsx`),
 the pricing page and *Your account*. Rewritten 5 Dec 2026 for the site's two modes
 ([DATA-RULES.md](DATA-RULES.md), M12): no account and nothing kept, or a school account under the
-school's agreement, which is UMS's terms and privacy notice (`UMS_LEGAL` in `src/app/legal.ts`:
-`https://ums.mr-salih.org/legal/terms` and `/legal/privacy`, both drafts on UMS's side).
+school's agreement, which is UMS's terms and privacy notice (`umsPages` in `src/app/place.ts`:
+`/legal/terms`, `/legal/privacy` and `/legal/pupils` on the country's UMS).
 
 | Address | Page |
 | --- | --- |
 | `/terms` | Terms of service: the service, the two modes, teachers and schools, the free plan and the School Licence (with Paddle's required Merchant of Record wording), licence end, fair use, liability, law. |
-| `/privacy` | Privacy notice: the two modes; without an account (settings only in the browser, progress files, quick games deleted when they end, flags with a fixed reason); with a school account (school as controller, sign-in, classes, class games, teachers, Paddle through UMS); logs with no IP addresses and backups; where (server, UMS in KSA, Cloudflare while `VIA_CLOUDFLARE`, Paddle); cookies and browser storage; rights. |
+| `/privacy` | Privacy notice: the two modes; without an account (settings only in the browser, progress files, quick games deleted when they end, flags with a fixed reason); with a school account (school as controller, sign-in, classes, class games, teachers, Paddle through UMS); logs with no IP addresses and backups; where (server, UMS in KSA, Cloudflare on the Saudi site, Paddle); cookies and browser storage; rights. |
 | `/refunds` | Refund policy: full refund within 14 days of a payment or renewal (BILLING-DECISIONS G3, recommended, not yet confirmed), then cancel any time; school licences per quote. |
 
 They are a **draft written from what the code does, not legal advice**: have them checked before
 Paddle's website review.
 
-## The owner's details
+## Each country's details
 
-Filled in 04-12-2026 (Leroy): seller mr-salih.org, a sole trader (no company) in Saudi Arabia, no
-postal address shown, contact leroy@mr-salih.org, Saudi law and courts, server in Saudi Arabia,
-logs kept 14 days.
+Every fact only the owner can give is in `src/app/place.ts`, once per country; `*.mr-salih.uk` shows the UK's and every other
+address Saudi Arabia's. The public pages are built with one of them: `compose.yml` passes `APP_ORIGIN` to the image as
+`SITE_ORIGIN`.
 
-### Changing them
+- **UK**: MR-SALIH LTD, its registered address, company and ICO numbers, privacy@mr-salih.org, the law of England and Wales,
+  ums.mr-salih.uk. The server's request logs (Caddy) hold IP addresses and go after 30 days
+  (`deploy/uk/limit-logs.sh` in dino-ums), like the containers' own messages; backups are kept 14 days, with an encrypted copy at Amazon in London.
+- **Saudi Arabia**: mr-salih.org, a sole trader (Leroy, 04-12-2026), Saudi law, ums.mr-salih.org.
 
-Every fact only the owner can give is in `src/app/legal.ts` (`LEGAL`). A value still in
-`[square brackets]` is shown highlighted on the pages, and while any is left the pages say
-"Draft". Fill in:
-
-- `seller`: the seller's legal name (the person or business Paddle verifies; BILLING-DECISIONS B1)
-- `email`: contact email for the service, data requests and refunds
-- `law`: governing law and courts (e.g. "the laws of England and Wales and the courts of England")
-- `serverCountry`: the country the VPS is in
-- `logDays`: how long web server logs (IP addresses) are kept
-- `refundDays`: 14 unless you decide otherwise (G3)
-- `updated`: the date the version takes effect (DD-MM-YYYY)
+Change `updated` with any of them. They must say the same as the company's GDPR documents.
 
 ## Keep them true
 
@@ -71,5 +64,5 @@ days. Docker keeps the containers' output with no age limit, so:
 
 Only this project's containers are covered. While the site is still behind the tunnel, the
 `cloudflared` container belongs to the DINO compose project; at its default log level it logs
-tunnel connections, not each visitor. Once the site has its own DNS and certificate (M10), set
-`VIA_CLOUDFLARE` to false in `src/app/legal.ts` so the privacy page stops listing Cloudflare.
+tunnel connections, not each visitor. Once the site has its own DNS and certificate (M10),
+take the Cloudflare line out of `src/app/Legal.tsx`.

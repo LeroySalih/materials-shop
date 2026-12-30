@@ -298,7 +298,7 @@ test("a signed-in pupil types a game code on the front page and joins the game; 
   await page.getByLabel("Game code from the board").fill("k7q-m2x");
   await page.getByRole("button", { name: "Join the game" }).click();
   await expect(page).toHaveURL(/\/play$/);
-  await expect(page.getByText(/You're on the leaderboard as red-wood-fox/)).toBeVisible();
+  await expect(page.getByText(/You're on the board as red-wood-fox/)).toBeVisible();
   expect(joined).toBe(true);
 });
 
