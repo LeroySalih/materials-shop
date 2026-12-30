@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer } from "../server/api.mjs";
+import { fixedFlows } from "../server/flows.mjs";
 import { openDb } from "../server/db.mjs";
 import { NAME_ANIMALS, NAME_COLOURS, NAME_MATERIALS, normaliseCode, parseProgress, parseSettings, percentOf, purgeOldSessions, randomName, shortName } from "../server/leaderboard.mjs";
 
@@ -17,17 +18,19 @@ let base: string;
 let close: () => void;
 let clock: number;
 let outside: string[];
+let flowState: { guest: boolean; answering: boolean };
 
 beforeEach(async () => {
   clock = Date.parse("2026-12-02T09:00:00Z");
   outside = [];
+  flowState = { guest: true, answering: true };
   db = openDb(":memory:");
   // A quick game never asks UMS anything: any call out is recorded and fails.
   const fetchImpl = (async (url: string) => {
     outside.push(String(url));
     return new Response(null, { status: 500 });
   }) as typeof fetch;
-  const server = createApiServer({ db, fetchImpl, now: () => new Date(clock), ums: UMS_CFG });
+  const server = createApiServer({ db, fetchImpl, now: () => new Date(clock), ums: UMS_CFG, flows: { ...fixedFlows(), guest: () => flowState.guest, answering: () => flowState.answering } });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   close = () => {
@@ -48,8 +51,8 @@ const call = async (method: string, path: string, body?: unknown, token?: string
 const minutes = (m: number) => (clock += m * 60_000);
 
 /** Hosts a quick game with no account: its code and the host's token. */
-async function host(settings = SETTINGS, live = false) {
-  const r = await call("POST", "/api/sessions", { settings, title: "Sam Taylor's group", live });
+async function host(settings = SETTINGS, live = false, scores = false) {
+  const r = await call("POST", "/api/sessions", { settings, title: "Sam Taylor's group", live, scores });
   expect(r.status).toBe(201);
   return { code: r.body.code as string, hostToken: r.body.hostToken as string, session: r.body };
 }
@@ -60,6 +63,60 @@ const report = (code: string, p: { playerId: string; playerToken: string }, game
   call("POST", `/api/sessions/${code}/players/${p.playerId}/plays/${gameId}`, progress, p.playerToken);
 const G1 = "00000000-0000-4000-8000-000000000001";
 const G2 = "00000000-0000-4000-8000-000000000002";
+
+describe("guests switched off in UMS", () => {
+  it("no new quick games and nobody new in one; the page is told", async () => {
+    const { code } = await host();
+    flowState.guest = false;
+    expect((await call("GET", "/api/modes")).body).toEqual({ guest: false, school: true, answering: true, notice: false, quick: true });
+    expect((await call("POST", "/api/sessions", { settings: SETTINGS })).status).toBe(403);
+    expect((await join(code)).status).toBe(403);
+    expect(outside).toEqual([]);
+  });
+});
+
+describe("games under way when UMS changes", () => {
+  it("a plain no from UMS stops a quick game's scores; silence lets it finish", async () => {
+    const { code } = await host();
+    const p = (await join(code)).body;
+    const play = (served: number) => report(code, p, G1, { money: 0, served, full: 0, finished: false });
+    expect((await play(0)).status).toBe(200);
+    flowState.guest = flowState.answering = false;
+    expect((await play(1)).status).toBe(200);
+    expect((await join(code)).status).toBe(403);
+    flowState.answering = true;
+    expect((await play(2)).status).toBe(403);
+  });
+});
+
+describe("the UK's site", () => {
+  it("has no quick class games: the server refuses them, whatever the page asks", async () => {
+    const uk = createApiServer({ db, ums: { ...UMS_CFG, appOrigin: "https://materials.mr-salih.uk" }, flows: fixedFlows() });
+    await new Promise<void>((r) => uk.listen(0, "127.0.0.1", r));
+    try {
+      const { code } = await host(); // the same database, made elsewhere
+      base = `http://127.0.0.1:${(uk.address() as AddressInfo).port}`;
+      expect((await call("GET", "/api/modes")).body).toMatchObject({ guest: true, quick: false });
+      expect((await call("POST", "/api/sessions", { settings: SETTINGS })).status).toBe(403);
+      expect((await join(code)).status).toBe(403);
+      expect(db.prepare("SELECT count(*) AS n FROM players").get()).toEqual({ n: 0 });
+    } finally {
+      uk.close();
+    }
+  });
+});
+
+describe("the address a limit counts", () => {
+  const start = (headers: Record<string, string>) =>
+    fetch(`${base}/api/sessions`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ settings: SETTINGS }) }).then((r) => r.status);
+
+  it("is the one the front door wrote last: nothing a visitor sends gets round it, and visitors don't share one", async () => {
+    let last = 0;
+    for (let i = 0; i < 21; i++) last = await start({ "x-forwarded-for": `10.0.0.${i}, 203.0.113.7`, "cf-connecting-ip": `10.1.0.${i}`, "x-real-ip": "172.18.0.2" });
+    expect(last).toBe(429);
+    expect(await start({ "x-forwarded-for": "203.0.113.8", "x-real-ip": "172.18.0.2" })).toBe(201);
+  });
+});
 
 describe("checks", () => {
   it("normalises codes and names", () => {
@@ -129,7 +186,7 @@ describe("quick class games (zero personal data)", () => {
   });
 
   it("ranks each player's best game and shows the board to its host only", async () => {
-    const { code, hostToken } = await host();
+    const { code, hostToken } = await host(SETTINGS, false, true);
     const other = await host();
     const a = (await join(code)).body;
     const b = (await join(code)).body;
@@ -173,6 +230,19 @@ describe("quick class games (zero personal data)", () => {
     // A removed player's token no longer works.
     expect((await call("GET", `/api/sessions/${code}/players/${d.playerId}`, undefined, d.playerToken)).status).toBe(401);
     expect((await report(code, d, G1, { money: 0, served: 0, full: 0, finished: false })).status).toBe(401);
+  });
+
+  it("keeps scores and places off the board unless the host asks for them", async () => {
+    const { code, hostToken, session } = await host();
+    expect(session).toMatchObject({ scores: false, ranks: false });
+    const a = (await join(code)).body;
+    const b = (await join(code)).body;
+    await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false });
+    minutes(1);
+    expect((await report(code, a, G1, { money: 100, served: 2, full: 2, finished: true })).body).toEqual({ rank: null, of: 0 });
+    const board = await call("GET", `/api/sessions/${code}/board`, undefined, hostToken);
+    expect(board.body.players.map((p: { name: string }) => p.name)).toEqual([a.name, b.name].sort((x, y) => x.localeCompare(y)));
+    expect(board.body.players.find((p: { name: string }) => p.name === a.name)).toMatchObject({ rank: null, money: null, served: null, full: null, percent: null, total: 0, games: 1, finished: true });
   });
 
   it("refuses scores that can't happen, or from someone else", async () => {
@@ -236,7 +306,7 @@ describe("quick class games (zero personal data)", () => {
     expect(percentOf(400, 8)).toBe(100);
     expect(percentOf(125, 3)).toBe(83);
     expect(percentOf(0, 0)).toBeNull();
-    const { code, hostToken } = await host();
+    const { code, hostToken } = await host(SETTINGS, false, true);
     const a = (await join(code)).body;
     await report(code, a, G1, { money: 0, served: 0, full: 0, finished: false });
     minutes(1);

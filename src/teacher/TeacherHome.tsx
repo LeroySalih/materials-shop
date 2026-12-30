@@ -25,7 +25,7 @@ export function TeacherHome({
   teacher,
   settings,
   flags,
-  leaderboard,
+  quickGames,
   onClass,
   onClassGames,
   onFlags,
@@ -35,7 +35,7 @@ export function TeacherHome({
   teacher: Teacher;
   settings: Settings;
   flags: boolean;
-  leaderboard: boolean;
+  quickGames: boolean;
   onClass: (id: string) => void;
   onClassGames: () => void;
   onFlags: () => void;
@@ -218,7 +218,7 @@ export function TeacherHome({
 
         <h2>More</h2>
         <div className="row">
-          {leaderboard && (
+          {quickGames && (
             <button type="button" className="btn ghost" onClick={onClassGames}>
               Quick class game (no class, no names kept)
             </button>

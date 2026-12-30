@@ -4,7 +4,7 @@ export const PAGE_META: Record<string, { title: string; description: string }> =
   "/": {
     title: "The Materials Shop: a GCSE D&T materials game",
     description:
-      "Run a shop, read each customer's job, pick the right material and say why. A free GCSE Design and Technology materials game for pupils, with quick class games for anyone and classes for schools.",
+      "Run a shop, read each customer's job, pick the right material and say why. A free GCSE Design and Technology materials game for pupils.",
   },
   "/host": {
     title: "Create a game | The Materials Shop",

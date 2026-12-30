@@ -394,6 +394,31 @@ const MIGRATIONS = [
      finished    INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (player_id, game_id)
    );`,
+
+  // 16: the UK's design rules (30 Dec 2026). A class's UMS group, so it goes when UMS deletes the school;
+  // whether a game's board shows scores and places (off unless the school turned them on in UMS, or a
+  // quick game's host ticked it); whether a pupil has seen the notice at this sign-in; when UMS's list of
+  // deleted accounts was last read (settings) and what was deleted because of it (audit_log: ids and
+  // counts only, kept 6 years). The group, settings and audit_log are for school accounts (version 1.1):
+  // empty until then, and kept because the preview's database already has them.
+  `ALTER TABLE shop_classes ADD COLUMN ums_group_id TEXT;
+   ALTER TABLE sessions ADD COLUMN show_scores INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE sessions ADD COLUMN show_ranks INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE ums_sessions ADD COLUMN notice_seen INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+   CREATE TABLE audit_log (
+     id      INTEGER PRIMARY KEY,
+     at      TEXT NOT NULL,
+     action  TEXT NOT NULL,
+     target  TEXT NOT NULL,
+     counts  TEXT NOT NULL
+   );`,
+
+  // 17: whether a parent can see this pupil's progress, as UMS said with their latest token (the sign on
+  // every page, design rule 20); and who asked for an export (a person id), beside what was deleted.
+  // For version 1.1 too: nothing uses them yet.
+  `ALTER TABLE ums_sessions ADD COLUMN parent_can_see INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE audit_log ADD COLUMN actor TEXT;`,
 ];
 
 /**

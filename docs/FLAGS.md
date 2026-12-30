@@ -16,7 +16,7 @@ text**, so anyone can flag and flags are not personal data. Migration 15 emptied
 `comment` older flags held.
 
 A flag that can't be sent waits in memory and is sent again while the page is open (nothing is
-written to the browser's storage). Each address can send at most 30 flags an hour (counted in
+written to the browser's storage). Each address can send at most 120 flags an hour (counted in
 memory).
 
 ## Seeing them

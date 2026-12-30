@@ -7,6 +7,7 @@ import type { Settings } from "../engine/game";
 import { startQuickGame } from "../results/leaderboard";
 import { SettingsPicker } from "../teacher/SettingsPicker";
 import { Board } from "./ClassGames";
+import { place } from "./place";
 
 const KEY = "materials-shop.host";
 
@@ -65,6 +66,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
   const id = useId();
   const [settings, setSettings] = useState<Settings>(initial);
   const [live, setLive] = useState(true);
+  const [scores, setScores] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -74,7 +76,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
     setBusy(true);
     setError(null);
     try {
-      const { session, hostToken } = await startQuickGame(settings, live);
+      const { session, hostToken } = await startQuickGame(settings, live, scores);
       onStarted({ code: session.code, hostToken });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the game.");
@@ -95,7 +97,7 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
         )}
         <p>
           Guests welcome: no account needed. Put the code on the board; players type it on the Play page and the game gives each of them a made-up name, like
-          "red-wood-fox", so nobody types their own. Nothing about the players is kept: when you end the game, or 3 hours after it starts, the board,
+          "red-wood-fox", so nobody types their own. {place().visitLog} Nothing else about the players is kept: when you end the game, or 3 hours after it starts, the board,
           the players and their games are deleted.
         </p>
         <p className="hint">Run the game from this browser tab: closing it leaves the game running until it ends by itself, with no way back to its board.</p>
@@ -121,10 +123,16 @@ function StartQuickGame({ initial, ended, onStarted }: { initial: Settings; ende
             <label className="choice">
               <input type="radio" name={`${id}-live`} checked={!live} onChange={() => setLive(false)} />
               <span>
-                <b>Players start when they're ready.</b> They can play as many games as they like; the board shows each player's best.
+                <b>Players start when they're ready.</b> They can play as many games as they like; the board shows who is playing.
               </span>
             </label>
           </fieldset>
+          <label className="choice">
+            <input type="checkbox" checked={scores} onChange={(e) => setScores(e.target.checked)} />
+            <span>
+              <b>Show scores and places on the board.</b> Everyone sees them next to the made-up names.
+            </span>
+          </label>
           <div className="row">
             <button type="submit" className="btn" disabled={busy}>
               {busy ? "Starting…" : live ? "Open the lobby" : "Start and show the board"}

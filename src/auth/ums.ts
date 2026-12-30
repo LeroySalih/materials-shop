@@ -3,6 +3,8 @@
 // cookie and asks /api/auth/session for the current UMS context token, which it keeps in memory only
 // and sends as a Bearer token to the game's API. The token has no names or emails.
 
+import { clearTab } from "../app/visit";
+
 export interface UmsCap {
   r: string;
   school?: string;
@@ -25,10 +27,10 @@ export interface UmsUser {
 }
 
 export type UmsSession =
-  | { state: "signed_out"; ended?: boolean }
+  | { state: "signed_out"; ended?: boolean; why?: string }
   | { state: "no_group" }
   | { state: "pick_group"; groups: UmsGroup[] }
-  | { state: "signed_in"; token: string; expiresAt: string; user: UmsUser; groups: UmsGroup[] };
+  | { state: "signed_in"; token: string; expiresAt: string; notice?: boolean; user: UmsUser; groups: UmsGroup[] };
 
 /** Ask for a new token this long before the current one ends (the server renews 2 minutes early). */
 const RENEW_EARLY_MS = 90_000;
@@ -42,6 +44,8 @@ export function signInErrorMessage(code: string | null): string | null {
   return (
     {
       cancelled: "Sign-in was cancelled.",
+      idle: "You were signed out because you did not use the Materials Shop for 2 hours. Please sign in again.",
+      closed: "Signing in with a school account is switched off at the moment. Ask your teacher.",
       expired: "That sign-in took too long. Please try again.",
       signup_required: "Your account isn't finished. Ask your teacher.",
       app_not_enabled: "Your school hasn't switched on the Materials Shop for your class.",
@@ -82,6 +86,7 @@ export const chooseGroup = (groupId: string, f?: typeof fetch) => call<UmsSessio
 
 /** Sends the browser to the school sign-in page (via this site's server). */
 export function startUmsSignIn({ pin = false, back }: { pin?: boolean; back?: string } = {}): void {
+  clearTab(); // what was done as a guest never goes into an account
   const p = new URLSearchParams({ return: back ?? window.location.pathname + window.location.search });
   if (pin) p.set("pin", "1");
   window.location.assign(`/api/auth/login?${p}`);
@@ -89,6 +94,7 @@ export function startUmsSignIn({ pin = false, back }: { pin?: boolean; back?: st
 
 /** Ends the Keycloak session and this site's, then sends the browser to Keycloak to clear its cookie. */
 export async function umsSignOut(f?: typeof fetch): Promise<void> {
+  clearTab();
   let redirect = "/";
   try {
     redirect = (await call<{ redirect: string }>("/api/auth/logout", { method: "POST", body: "{}" }, f)).redirect || "/";

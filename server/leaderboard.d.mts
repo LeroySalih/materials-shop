@@ -16,3 +16,4 @@ export function randomName(taken?: Set<string>): string | null;
 export function parseProgress(raw: unknown, settings: { mode: string }): { error: string; progress?: undefined } | { progress: { money: number; served: number; full: number; finished: boolean }; error?: undefined };
 export function purgeOldSessions(db: DatabaseSync, now?: Date): number;
 export function percentOf(money: number, served: number): number | null;
+export function quickGamesAt(origin: string | undefined | null): boolean;

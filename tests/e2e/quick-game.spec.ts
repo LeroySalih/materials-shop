@@ -26,12 +26,14 @@ async function joinAsPlayer(page: Page, code: string) {
 }
 
 test("anyone hosts a live quick game: players join with made-up names, the host starts it, then ends and deletes it", async ({ page, browser }) => {
-  await page.setExtraHTTPHeaders({ "cf-connecting-ip": `10.2.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.2.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
   await config(page);
   await page.goto("/host");
   await expect(page.getByRole("heading", { name: "Create a game" })).toBeVisible();
   await noA11y(page);
   await page.getByLabel("Against the clock").check();
+  await expect(page.getByLabel(/Show scores and places/)).not.toBeChecked(); // off unless the host wants them
+  await page.getByLabel(/Show scores and places/).check();
   await page.getByRole("button", { name: "Open the lobby" }).click();
   const code = (await page.locator(".code.big").textContent())!.replace("-", "");
   expect(code).toMatch(/^[A-Z2-9]{6}$/);
@@ -100,4 +102,20 @@ test("a code that isn't a game says so", async ({ page }) => {
   await page.getByLabel("Game code").fill("ZZZ-ZZZ");
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("There's no game with that code");
+});
+
+test("without the tick, the board shows who is playing and no scores", async ({ page, browser }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.3.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
+  await config(page);
+  await page.goto("/host");
+  await page.getByRole("button", { name: "Open the lobby" }).click();
+  const code = (await page.locator(".code.big").textContent())!.replace("-", "");
+  const ctx = await browser.newContext();
+  const name = await joinAsPlayer(await ctx.newPage(), code);
+  await page.getByRole("button", { name: "Start the game for everyone" }).click();
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toBeVisible();
+  await expect(page.getByText(/Scores and places are off/)).toBeVisible();
+  await expect(page.getByRole("table")).not.toContainText(/£|%/);
+  await noA11y(page);
+  await ctx.close();
 });

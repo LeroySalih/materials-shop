@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import type { Auth } from "./auth/useAuth";
+import { CLOSED } from "./app/config";
 import { Landing } from "./app/Landing";
 import { Contact, Privacy, Terms } from "./app/Legal";
 import { PAGE_META } from "./app/pageMeta";
@@ -12,8 +13,8 @@ import { SiteFooter } from "./app/SiteFooter";
 import { SiteHeader } from "./app/SiteHeader";
 
 /** Nobody is signed in at build time. */
-// Class games are on by default (deploy/40-config.sh), so the static front page offers "Create a game".
-const SIGNED_OUT = { error: null, user: null, config: { flags: true, leaderboard: true } } as unknown as Auth;
+// Which ways in are open is UMS's to say when the page opens, so the static pages offer none.
+const SIGNED_OUT = { error: null, user: null, config: { flags: true, leaderboard: true }, modes: CLOSED } as unknown as Auth;
 
 export interface StaticPage {
   path: string;
@@ -37,7 +38,7 @@ export const STATIC_PAGES: StaticPage[] = [
 export function renderPage(p: StaticPage): string {
   return renderToString(
     <>
-      <SiteHeader path={p.path} teacherName={null} signedIn={false} />
+      <SiteHeader path={p.path} teacherName={null} signedIn={false} onSignIn={null} />
       {p.page()}
       <SiteFooter />
     </>,

@@ -19,6 +19,11 @@ createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify(doc));
   }
+  // And UMS's sign-in flows (server/flows.mjs): guests and school accounts on, in a country without the notice.
+  if (path === "/v1/installation") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ app: "material-shop", country: "SA", show_monitoring_notice: false, flows: { guest: true, school: true } }));
+  }
   if (path === "/health") return res.end("ok");
   res.writeHead(404);
   res.end();

@@ -200,7 +200,7 @@ test("Your profile never blanks the page on data it doesn't expect", async ({ pa
 test("Your profile signed out says nothing is kept and shows only this browser", async ({ page }) => {
   await ums(page, { state: "signed_out" });
   await page.goto("/profile");
-  await expect(page.getByText("You're a guest (not signed in), so nothing about you is kept.")).toBeVisible();
+  await expect(page.getByText("You're a guest (not signed in), so nothing you do in the game is kept.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your school account" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "In this browser" })).toBeVisible();
   await noA11y(page);
@@ -298,7 +298,7 @@ test("a signed-in pupil types a game code on the front page and joins the game; 
   await page.getByLabel("Game code from the board").fill("k7q-m2x");
   await page.getByRole("button", { name: "Join the game" }).click();
   await expect(page).toHaveURL(/\/play$/);
-  await expect(page.getByText(/You're on the leaderboard as red-wood-fox/)).toBeVisible();
+  await expect(page.getByText(/You're on the board as red-wood-fox/)).toBeVisible();
   expect(joined).toBe(true);
 });
 

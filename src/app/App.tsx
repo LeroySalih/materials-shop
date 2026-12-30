@@ -17,9 +17,11 @@ import { Flags } from "./Flags";
 import { GroupPicker, Home } from "./Home";
 import { Landing } from "./Landing";
 import { Contact, Privacy, Terms } from "./Legal";
+import { IdleWatch } from "./IdleWatch";
 import { DEFAULT_TITLE, PAGE_META } from "./pageMeta";
 import { Profile } from "./Profile";
 import { Link, matchPath, navigate, usePath } from "./router";
+import { SignInNotice } from "./SignInNotice";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
 import { Play } from "./Play";
@@ -69,7 +71,7 @@ function AuthNotice({ auth }: { auth: Auth }) {
       {auth.error && (
         <p className="notice" role="alert">
           {auth.error}{" "}
-          {!auth.user && (
+          {!auth.user && auth.modes.school && (
             <button type="button" className="linkbtn" onClick={auth.signIn}>
               Sign in again
             </button>
@@ -91,6 +93,41 @@ function Loading() {
   return (
     <main className="wrap">
       <p role="status">Loading…</p>
+    </main>
+  );
+}
+
+/** Playing without an account is switched off in UMS, or UMS doesn't answer. */
+function GuestsClosed({ auth }: { auth: Auth }) {
+  return (
+    <main className="wrap">
+      <section className="panel" aria-labelledby="closed-h">
+        <h1 id="closed-h">{auth.user ? "Games for guests are closed" : "Sign in to play"}</h1>
+        {auth.error && (
+          <p className="notice" role="alert">
+            {auth.error}
+          </p>
+        )}
+        {auth.groupChoice ? (
+          <GroupPicker auth={auth} groups={auth.groupChoice} />
+        ) : auth.user ? (
+          <p>You can still run a live game for your own class, from the class's page.</p>
+        ) : auth.modes.school ? (
+          <>
+            <p>You need a school account to play at the moment.</p>
+            <div className="row">
+              <button type="button" className="btn" onClick={auth.signIn} disabled={auth.signingIn}>
+                Sign in
+              </button>
+              <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
+                Sign in with a pupil card
+              </button>
+            </div>
+          </>
+        ) : (
+          <p>The Materials Shop isn't open at the moment. Please try again later.</p>
+        )}
+      </section>
     </main>
   );
 }
@@ -122,6 +159,8 @@ export function App() {
     },
   };
   const [saved, setSaved] = useState<Saved>(load);
+  // A guest has seen the notice: in memory only, so the next person to open the site sees it.
+  const [guestNoticed, setGuestNoticed] = useState(false);
   const [game, setGame] = useState<{ key: number; seed: number; resume?: { gameId: string; state: GameState } } | null>(null);
   const [membership, setMembership] = useState<Membership | null>(loadMembership);
   const [classroom, setClassroom] = useState<ClassMembership | null>(loadClassMembership);
@@ -208,14 +247,24 @@ export function App() {
         path={path}
         teacherName={teacherName}
         signedIn={Boolean(auth.user) || auth.session !== "none"}
-        onSignIn={auth.signIn}
+        onSignIn={auth.modes.school ? auth.signIn : null}
         onSignOut={signOutEverywhere}
       />
+      <IdleWatch on={auth.session !== "none"} />
       {!OWN_AUTH_NOTICES.has(path) && <AuthNotice auth={auth} />}
       {page}
       <SiteFooter />
     </>
   );
+
+  if (auth.user && auth.notice) return withBar(<SignInNotice onSeen={auth.noticeSeen} />);
+  if (path === "/play" || path === "/game" || path === "/host") {
+    if (!auth.ready) return withBar(<Loading />);
+    // Nobody new while UMS is silent, but a game already under way may be finished; a plain "off" stops it.
+    const finishing = path === "/game" && game !== null && !auth.modes.answering;
+    if (!auth.modes.guest && !finishing && (!auth.user || path === "/host")) return withBar(<GuestsClosed auth={auth} />);
+    if (!auth.user && auth.modes.notice && !guestNoticed && path !== "/host") return withBar(<SignInNotice onSeen={() => setGuestNoticed(true)} />);
+  }
 
   if (path === "/game") {
     // Opened directly (a reload, a bookmark): a live game in progress picks up where the player was;
@@ -233,6 +282,7 @@ export function App() {
       return <StartOnMount onStart={start} />;
     }
     return (
+      <>
       <Game
         key={game.key}
         seed={game.seed}
@@ -247,6 +297,8 @@ export function App() {
         onAgain={membership?.live ? () => navigate(`/play${kept()}`) : start}
         onHome={() => navigate(`/play${kept()}`)}
       />
+      <IdleWatch on={auth.session !== "none"} />
+      </>
     );
   }
   if (path === "/")
@@ -269,7 +321,7 @@ export function App() {
   if (path === "/contact") return withBar(<Contact />);
   if (path === "/profile") return withBar(<Profile auth={auth} teacher={teacher} saved={saved} membership={membership} classroom={classroom} />);
   if (path === "/signin") return withBar(<SignInPage auth={auth} teacher={teacher} />);
-  if (path === "/host") return withBar(<HostPage settings={saved.settings} leaderboard={auth.config.leaderboard} />);
+  if (path === "/host") return withBar(<HostPage settings={saved.settings} leaderboard={auth.config.leaderboard && auth.modes.quick} />);
   if (path === "/play") {
     return withBar(
       <Home
@@ -331,7 +383,7 @@ function TeacherPages({ path, teacher, auth, saved }: { path: string; teacher: T
         teacher={teacher}
         settings={settings}
         flags={auth.config.flags}
-        leaderboard={auth.config.leaderboard}
+        quickGames={auth.config.leaderboard && auth.modes.quick}
         onClass={classPage}
         onClassGames={() => navigate("/host")}
         onFlags={() => navigate("/teacher/flags")}
@@ -408,7 +460,8 @@ function Game({
 
   // A live game is kept for this tab as it goes, so a refresh picks it up again; gone once it ends.
   useEffect(() => {
-    if (!live || !membership) return;
+    // Not for someone signed in: their work is only on the server (design rule 33), and Rejoin carries on from it.
+    if (!live || !membership || auth.user) return;
     saveLivePlay(state.phase === "end" ? null : { code: membership.code, playerId: membership.playerId, gameId, state });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, state.answers.length, state.matId, state.tab]);

@@ -90,6 +90,8 @@ test("the app can be installed and works offline", async ({ page, context }) => 
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
   await page.goto("/play");
+  // Offline, nobody can say which country this is, so the notice shows first.
+  await page.getByRole("button", { name: "OK" }).click();
   await expect(page.getByRole("button", { name: "Open the shop" })).toBeVisible();
 });
 

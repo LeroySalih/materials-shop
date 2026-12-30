@@ -1,11 +1,11 @@
 // The bar across the top of every page except the game itself: the name (back to the landing page),
-// Play, and when signed in the teacher's page, Your profile and Sign out; else just Sign in
+// Play, and when signed in the teacher's page, Your profile and Sign out; else just Sign in, while UMS has school accounts on
 // (Leroy, 5 Dec 2026: no join, host or ask-your-school links in the bar for a guest).
 import { useEffect, useState } from "react";
 import { Link } from "./router";
 
 /**
- * `onSignIn`, when given (school accounts), makes Sign In go straight to the sign-in service instead of the /signin page.
+ * `onSignIn` goes straight to the sign-in service; null (school accounts are off) leaves Sign in out.
  * `onSignOut` ends every sign-in on this device (the school account's Keycloak session too).
  */
 export function SiteHeader({
@@ -18,7 +18,7 @@ export function SiteHeader({
   path: string;
   teacherName: string | null;
   signedIn: boolean;
-  onSignIn?: () => void;
+  onSignIn: (() => void) | null;
   onSignOut?: () => void;
 }) {
   const [leaving, setLeaving] = useState(false);
@@ -57,17 +57,11 @@ export function SiteHeader({
               {leaving ? "Signing out…" : "Sign out"}
             </button>
           </>
-        ) : (
-          onSignIn ? (
-            <button type="button" className="cta" onClick={onSignIn}>
-              Sign in
-            </button>
-          ) : (
-            <Link to="/signin" className="cta" aria-current={here("/signin")}>
-              Sign in
-            </Link>
-          )
-        )}
+        ) : onSignIn ? (
+          <button type="button" className="cta" onClick={onSignIn}>
+            Sign in
+          </button>
+        ) : null}
       </nav>
     </header>
   );

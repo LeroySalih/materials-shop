@@ -82,6 +82,12 @@ export function Home({
         <h1 id={`${id}-h`}>Get ready to open the shop</h1>
 
         <Account auth={auth} />
+        {!auth.user && (
+          <p className="hint">
+            You are playing as a guest. Nothing is saved when you close the page.{" "}
+            {auth.modes.school ? "If you want to keep your games, sign in before you start." : "If you want to keep your scores, save them to a file below."}
+          </p>
+        )}
         {auth.ready && <UmsClassJoin auth={auth} classroom={classroom} onJoined={onJoinedClass} />}
         {auth.ready && (
           <Classroom
@@ -94,7 +100,7 @@ export function Home({
             leaderboard={auth.config.leaderboard}
           />
         )}
-        {auth.ready && auth.config.leaderboard && (
+        {auth.ready && auth.config.leaderboard && (auth.user || membership || auth.modes.quick) && (
           <ClassGame
             auth={auth}
             membership={membership}
@@ -385,13 +391,14 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
       </p>
     ) : null;
   }
+  const quick = auth.config.leaderboard && auth.modes.quick;
+  if (!quick && !auth.modes.school) return null;
   return (
-    <div className="classgame" role="group" aria-label="Play together">
-      {auth.config.leaderboard && (
+    <div className="classgame" role="group" aria-label={quick ? "Play together" : "Your class"}>
+      {quick && (
         <>
           <p>
-            <b>Play together</b> Create a game and share its code: everyone who joins plays the same game, and the board shows who has joined and their
-            scores as they play. Guests are welcome (no account needed), and the game is deleted when it ends.
+            <b>Play together</b> Create a game and share its code: everyone who joins plays the same game, and the board shows who has joined. Guests are welcome (no account needed), and the game is deleted when it ends.
           </p>
           <div className="row">
             <Link to="/host" className="btn">
@@ -400,17 +407,21 @@ function UmsClassJoin({ auth, classroom, onJoined }: { auth: Auth; classroom: Cl
           </div>
         </>
       )}
-      <p>
-        <b>In a class?</b> Sign in with your school account and your class's games are kept for your teacher. You can always play as a guest instead.
-      </p>
-      <div className="row">
-        <button type="button" className="btn ghost" onClick={auth.signIn} disabled={auth.signingIn}>
-          Sign in
-        </button>
-        <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
-          Sign in with a pupil card
-        </button>
-      </div>
+      {auth.modes.school && (
+        <>
+          <p>
+            <b>In a class?</b> Sign in with your school account and your class's games are kept for your teacher. You can always play as a guest instead.
+          </p>
+          <div className="row">
+            <button type="button" className="btn ghost" onClick={auth.signIn} disabled={auth.signingIn}>
+              Sign in
+            </button>
+            <button type="button" className="btn ghost" onClick={auth.signInWithCard} disabled={auth.signingIn}>
+              Sign in with a pupil card
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -724,12 +735,12 @@ function ClassGame({
       <div className="classgame" role="group" aria-labelledby={`${id}-in`}>
         <p id={`${id}-in`}>
           <b>Game{membership.title ? `: ${membership.title}` : ""}</b> (code {formatCode(membership.code)}). You're on the
-          leaderboard as <b>{membership.name}</b>.
+          board as <b>{membership.name}</b>.
         </p>
         <p className="hint">Everyone plays: {describeSettings(membership.settings)}.</p>
         {finished && (
           <p className="notice" role="status">
-            This class game has finished, so new games won't go on its leaderboard.
+            This class game has finished, so new games won't go on its board.
           </p>
         )}
         <button type="button" className="btn ghost" onClick={onLeave}>
@@ -747,7 +758,7 @@ function ClassGame({
       if (!game) throw new Error("There's no game with that code. Check it on the board.");
       if (game.quick) onJoined(await joinSession(code));
       else if (auth.user) onJoined(await joinSession(code, { umsToken: await auth.userToken() }));
-      else throw new Error(auth.user ? "This game is for a class you're not in here yet." : "This game is for your teacher's class. Sign in with your school account to join it.");
+      else throw new Error(`This game is for your teacher's class. ${auth.modes.school ? "Sign in with your school account to join it." : "Joining it needs a school account, and those aren't open yet."}`);
       setCode("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't join.");
@@ -767,7 +778,7 @@ function ClassGame({
       }}
     >
       <p id={`${id}-h`}>
-        <b>Playing a game in class?</b> Type the code from the board. The game gives you a name for the leaderboard, so you don't type yours.
+        <b>Playing a game in class?</b> Type the code from the board. The game gives you a name for the board, so you don't type yours.
       </p>
       <div className="joinrow">
         <label className="field">

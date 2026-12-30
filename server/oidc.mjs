@@ -10,6 +10,9 @@
 //   GET  /api/auth/session            {state: "signed_out" | "no_group" | "pick_group" | "signed_in", …};
 //                                     renews the context token when it is near its end
 //   POST /api/auth/group {group_id}   picks (or switches) the group; a new context token
+//   GET  /api/auth/left               {left_s, ended?}: seconds until they are signed out for not using it. Not use itself
+//   POST /api/auth/used {idle_s}      they last used the page that many seconds ago
+//   POST /api/auth/notice             a pupil has seen the notice shown at each sign-in
 //   POST /api/auth/logout             ends the Keycloak session, then this one; {redirect} for the browser
 //
 // Nothing here logs tokens, names or emails: only ids and status codes.
@@ -23,9 +26,8 @@ const LOGIN_MINUTES = 10;
 export const RENEW_EARLY_MS = 2 * 60_000;
 /** Use the Keycloak access token only while it has at least this left. */
 const ACCESS_EARLY_MS = 30_000;
-/** Sessions not used for this long are deleted. */
-const IDLE_DAYS = 30;
-const DAY = 86_400_000;
+/** Someone who hasn't used the site for this long is signed out, here and at Keycloak (design rule 17). */
+export const IDLE_MS = 2 * 3_600_000;
 const NAME_TTL_MS = 60 * 60_000;
 
 /** A page of this site to return to, else "/". */
@@ -100,7 +102,8 @@ export function createOidc(db, h, cfg) {
     context: db.prepare("UPDATE ums_sessions SET group_id = :groupId, person_id = :personId, context_token = :token, context_expires_at = :exp WHERE id_hash = :idHash"),
     used: db.prepare("UPDATE ums_sessions SET last_used_at = ? WHERE id_hash = ?"),
     drop: db.prepare("DELETE FROM ums_sessions WHERE id_hash = ?"),
-    idle: db.prepare("DELETE FROM ums_sessions WHERE last_used_at < ?"),
+    idle: db.prepare("SELECT * FROM ums_sessions WHERE last_used_at <= ?"),
+    noticed: db.prepare("UPDATE ums_sessions SET notice_seen = 1 WHERE id_hash = ?"),
   };
   const box = sealer(cfg.clientSecret);
   const nowMs = () => h.now().getTime();
@@ -226,10 +229,11 @@ export function createOidc(db, h, cfg) {
       throw fail(502, "Couldn't reach the school sign-in service. Try again.", "ums_unreachable");
     }
     const claims = await verifyContextToken(reply.context_token, { jwks: h.jwks, issuer: cfg.umsIssuer, audience: cfg.audience, nowMs: nowMs() });
+    // Only school accounts come in here: home accounts and classes without a school have ways in of their own (rule 37).
+    if (claims.data === "no_school" || claims.caps.some((c) => c.r === "home_pupil")) throw fail(401, CONTEXT_MESSAGES.no_school, "no_school");
     if (claims.grp !== groupId) throw fail(502, "The school sign-in service sent the wrong group.", "wrong_group");
     q.context.run({ idHash: s.id_hash, groupId, personId: claims.sub, token: reply.context_token, exp: new Date(claims.exp * 1000).toISOString() });
     Object.assign(s, q.get.get(s.id_hash));
-    return claims;
   }
 
   /** Runs `fn` with no other renewal of the same session at the same time (refresh tokens rotate). */
@@ -286,9 +290,40 @@ export function createOidc(db, h, cfg) {
       state: "signed_in",
       token: s.context_token,
       expiresAt: new Date(claims.exp * 1000).toISOString(),
+      // The notice about answers and Childline, at every sign-in of a pupil (design rule 35).
+      notice: h.flows.notice() && !s.notice_seen && claims.caps.some((c) => c.r === "pupil"),
       user: { sub: claims.sub, grp: claims.grp, caps: claims.caps, name: await nameOf(claims.sub, s.context_token), group: group?.name ?? "" },
       groups: groups.length > 1 ? groups : [],
     };
+  }
+
+  /** Ends the Keycloak session, so its page asks for the password again. */
+  async function endKeycloak(s) {
+    const refresh = box.open(s.refresh_token);
+    const d = refresh ? await oidc().catch(() => null) : null;
+    if (!d?.end_session_endpoint) return;
+    const basic = Buffer.from(`${encodeURIComponent(cfg.clientId)}:${encodeURIComponent(cfg.clientSecret)}`).toString("base64");
+    await h
+      .fetchImpl(d.end_session_endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` },
+        body: new URLSearchParams({ refresh_token: refresh }),
+        signal: AbortSignal.timeout(8000),
+      })
+      .catch(() => undefined);
+  }
+
+  /** Why this sign-in is over: "idle", "closed" (UMS switched school accounts off), or null. */
+  const over = (s) => (nowMs() - Date.parse(s.last_used_at) >= IDLE_MS ? "idle" : h.flows.answering() && !h.flows.school() ? "closed" : null);
+
+  /** The session of a request, if it isn't over; one that is over is ended everywhere. */
+  async function liveSession(req, res) {
+    const s = sessionOf(req);
+    const why = s ? over(s) : null;
+    if (!why) return { s, why: null };
+    endSession(res, s);
+    await endKeycloak(s);
+    return { s: null, why };
   }
 
   function endSession(res, s) {
@@ -309,6 +344,7 @@ export function createOidc(db, h, cfg) {
 
     if (path === "/api/auth/login" && req.method === "GET") {
       if (!cfg.clientSecret || !cfg.appOrigin) return send(res, 503, { error: "Sign-in isn't set up on this server yet." });
+      if (!h.flows.school()) return redirect(res, `/?signin_error=${h.flows.answering() ? "closed" : "unreachable"}`);
       const d = await oidc().catch(() => null);
       if (!d) return redirect(res, "/?signin_error=unreachable");
       const state = b64url(randomBytes(24));
@@ -338,6 +374,7 @@ export function createOidc(db, h, cfg) {
       if (url.searchParams.get("error")) return redirect(res, `/?signin_error=${url.searchParams.get("error") === "access_denied" ? "cancelled" : "failed"}`);
       const code = url.searchParams.get("code");
       if (!login || !code || Date.parse(login.created_at) < nowMs() - LOGIN_MINUTES * 60_000) return redirect(res, "/?signin_error=expired");
+      if (!h.flows.school()) return redirect(res, `/?signin_error=${h.flows.answering() ? "closed" : "unreachable"}`);
       let t;
       try {
         t = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: box.open(login.verifier) ?? "" });
@@ -394,8 +431,8 @@ export function createOidc(db, h, cfg) {
     }
 
     if (path === "/api/auth/session" && req.method === "GET") {
-      const s = sessionOf(req);
-      if (!s) return send(res, 200, { state: "signed_out" });
+      const { s, why } = await liveSession(req, res);
+      if (!s) return send(res, 200, why ? { state: "signed_out", ended: true, why } : { state: "signed_out" });
       try {
         return send(
           res,
@@ -407,7 +444,7 @@ export function createOidc(db, h, cfg) {
             // ?renew=1: a new context token now, e.g. after making a class, so it shows in caps.
             const renew = url.searchParams.get("renew") === "1" && sameOrigin(req);
             if (row.context_token && (renew || Date.parse(row.context_expires_at) - nowMs() < RENEW_EARLY_MS)) await issueContext(row, row.group_id);
-            q.used.run(nowIso(), row.id_hash);
+            // Not use: the page asks for this by itself. Use is told to /api/auth/used.
             return view(row);
           }),
         );
@@ -422,9 +459,28 @@ export function createOidc(db, h, cfg) {
       }
     }
 
+    if (path === "/api/auth/left" && req.method === "GET") {
+      const { s, why } = await liveSession(req, res);
+      return send(res, 200, s ? { left_s: Math.ceil((Date.parse(s.last_used_at) + IDLE_MS - nowMs()) / 1000) } : { left_s: 0, ended: why ?? "gone" });
+    }
+
+    if ((path === "/api/auth/used" || path === "/api/auth/notice") && req.method === "POST") {
+      if (!sameOrigin(req)) return send(res, 403, { error: "Not from this site." });
+      const { s } = await liveSession(req, res);
+      if (!s) return send(res, 401, { error: "Your sign-in has ended. Sign in again." });
+      if (path.endsWith("/notice")) q.noticed.run(s.id_hash);
+      else {
+        const idle = (await h.readBody(req))?.idle_s;
+        if (!Number.isFinite(idle) || idle < 0) return send(res, 400, { error: "Expected {idle_s}." });
+        const at = new Date(nowMs() - idle * 1000).toISOString();
+        if (at > s.last_used_at) q.used.run(at, s.id_hash);
+      }
+      return send(res, 200, { ok: true });
+    }
+
     if (path === "/api/auth/group" && req.method === "POST") {
       if (!sameOrigin(req)) return send(res, 403, { error: "Not from this site." });
-      const s = sessionOf(req);
+      const { s } = await liveSession(req, res);
       if (!s) return send(res, 401, { error: "Sign in first." });
       const body = await h.readBody(req);
       const groupId = typeof body?.group_id === "string" ? body.group_id : "";
@@ -452,7 +508,7 @@ export function createOidc(db, h, cfg) {
     // person in this group, every group with its schools and roles, and their classes. Asked of UMS
     // (in KSA) from here and passed to the browser; nothing is stored or logged.
     if (path === "/api/auth/profile" && req.method === "GET") {
-      const s = sessionOf(req);
+      const { s } = await liveSession(req, res);
       if (!s) return send(res, 401, { error: "Sign in to see your data." });
       let row;
       let access;
@@ -516,19 +572,8 @@ export function createOidc(db, h, cfg) {
       let redirectTo = "/";
       if (s && d?.end_session_endpoint) {
         const idToken = box.open(s.id_token);
-        const refresh = box.open(s.refresh_token);
         // 1. End the Keycloak session from here, so it ends even if the browser never gets there.
-        if (refresh) {
-          const basic = Buffer.from(`${encodeURIComponent(cfg.clientId)}:${encodeURIComponent(cfg.clientSecret)}`).toString("base64");
-          await h
-            .fetchImpl(d.end_session_endpoint, {
-              method: "POST",
-              headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` },
-              body: new URLSearchParams({ refresh_token: refresh }),
-              signal: AbortSignal.timeout(8000),
-            })
-            .catch(() => undefined);
-        }
+        await endKeycloak(s);
         // 3. Then send the browser there too, so Keycloak's own cookie goes (shared school devices).
         const p = new URLSearchParams({ client_id: cfg.clientId, post_logout_redirect_uri: `${cfg.appOrigin}/` });
         if (idToken) p.set("id_token_hint", idToken);
@@ -542,9 +587,13 @@ export function createOidc(db, h, cfg) {
     return null;
   }
 
-  function purge() {
+  async function purge() {
+    for (const [k, v] of names) if (v.until <= nowMs()) names.delete(k);
     q.oldLogins.run(new Date(nowMs() - LOGIN_MINUTES * 60_000).toISOString());
-    q.idle.run(new Date(nowMs() - IDLE_DAYS * DAY).toISOString());
+    for (const s of q.idle.all(new Date(nowMs() - IDLE_MS).toISOString())) {
+      q.drop.run(s.id_hash);
+      await endKeycloak(s);
+    }
   }
 
   return { handle, purge, nameOf, redirectUri, postLogoutRedirectUri: `${cfg.appOrigin}/` };

@@ -7,6 +7,7 @@
 //   POST /api/flags                 anyone (guests too): a fixed reason, never typed text; rate-limited per address
 //   GET  /api/flags                 a UMS teacher or school_admin capacity
 //   POST /api/flags/<id>/checked    the same: marks a flag as checked ({"checked": false} undoes it)
+//   GET  /api/modes                 which ways in UMS has open: see flows.mjs
 //   /api/sessions…                  class games and quick class games: see leaderboard.mjs
 //   /api/teacher/me                 the teacher and their plan, read from UMS: see accounts.mjs
 //   /api/classes…, /api/school…, /api/my-classes…   UMS classes and their games: see classes.mjs
@@ -25,7 +26,8 @@ import { pathToFileURL } from "node:url";
 import { openDb } from "./db.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { createClasses } from "./classes.mjs";
-import { createLeaderboard, purgeOldSessions } from "./leaderboard.mjs";
+import { createFlows, fixedFlows } from "./flows.mjs";
+import { createLeaderboard, purgeOldSessions, quickGamesAt } from "./leaderboard.mjs";
 import { createOidc } from "./oidc.mjs";
 import { createProfile } from "./profile.mjs";
 import { capacityFor, createJwks, TokenError, umsConfigFromEnv, verifyContextToken } from "./ums.mjs";
@@ -34,7 +36,7 @@ import { createUmsApi } from "./ums-api.mjs";
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
 const MAX_BODY = 4096;
-const RATE_LIMIT = 30; // flags per address per hour
+const RATE_LIMIT = 120; // flags per address per hour: a whole school often shares one address
 /** Why a pupil flags an answer: fixed choices only, so nobody can type personal data into a flag. */
 export const FLAG_REASONS = ["wrong-material", "wrong-reason", "unclear-question", "other"];
 
@@ -53,10 +55,10 @@ export function parseFlag(raw) {
  * `db` is an open database from openDb(); `ums` the UMS settings (umsConfigFromEnv). Tests pass a
  * fake `fetchImpl` and `now`.
  */
-export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(), appOrigin = "", ums: umsCfg, umsJwks = null }) {
+export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(), appOrigin = "", ums: umsCfg, umsJwks = null, flows = fixedFlows({ answering: false }) }) {
   if (!umsCfg) throw new Error("The API needs the UMS settings (UMS_ORIGIN, OIDC_ISSUER, MATERIAL_SHOP_OIDC_SECRET …).");
   const jwks = umsJwks ?? createJwks(`${umsCfg.umsOrigin}/.well-known/jwks.json`, { fetchImpl });
-  const oidc = createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks }, umsCfg);
+  const oidc = createOidc(db, { send: (...a) => send(...a), readBody: (r) => readBody(r), now, fetchImpl, jwks, flows }, umsCfg);
   const umsAdmins = new Set(umsCfg.adminPersonIds ?? []);
   const insertFlag = db.prepare(
     `INSERT INTO flags (id, at, job_id, mat_id, prop_id, outcome, content_version, reason, game_id)
@@ -106,6 +108,14 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
     return recent.length > max;
   }
 
+  /** Addresses and names past their time leave the memory, so nothing is held longer than the privacy page says. */
+  function sweep() {
+    const t = now().getTime();
+    for (const [k, times] of hits) if (t - times[times.length - 1] >= 3_600_000) hits.delete(k);
+    for (const [k, v] of userCache) if (v.until <= t) userCache.delete(k);
+    umsApi.sweep();
+  }
+
   /**
    * The person a UMS context token (Bearer) belongs to, checked against UMS's keys:
    * { sub, name, staff, reviewer, admin, caps, grp }, or null. `staff` is the teacher capacity
@@ -144,11 +154,13 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
   const signedInUser = umsUser;
   const isReviewer = async (req) => Boolean((await signedInUser(req))?.reviewer);
 
-  // The address is used for rate limits only, in memory (`limited`), and never logged or stored.
-  // cf-connecting-ip is read while the site is still behind the Cloudflare tunnel (docs/DATA-RULES.md).
-  const address = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
+  // The address is used for rate limits only, in memory (`limited`), and never logged or stored. It is the
+  // last one in X-Forwarded-For: the one the server's own front door (Caddy in the UK, Cloudflare's tunnel in
+  // Saudi Arabia) wrote. Anything before it, and any other header, a visitor could have made up.
+  const address = (req) => String(req.headers["x-forwarded-for"] ?? "").split(",").pop().trim() || String(req.headers["x-real-ip"] ?? req.socket.remoteAddress ?? "");
+
   const umsApi = createUmsApi({ fetchImpl, now }, { umsOrigin: umsCfg.umsOrigin, appOrigin: umsCfg.appOrigin || appOrigin, audience: umsCfg.audience, memoSeconds: umsCfg.memoSeconds ?? 20 });
-  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin };
+  const helpers = { send, readBody, readRaw, user: signedInUser, limited, now, address, fetchImpl, appOrigin, umsApi, umsOrigin: umsCfg.umsOrigin, flows, quickGames: quickGamesAt(umsCfg.appOrigin || appOrigin) };
   const accounts = createAccounts(db, helpers);
   const classes = createClasses(db, helpers, accounts);
   const leaderboard = createLeaderboard(db, { ...helpers, accounts });
@@ -161,6 +173,8 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       db.prepare("SELECT 1").get();
       return send(res, 200, { ok: true });
     }
+    // Which ways in UMS has open, and whether to show the Childline notice (flows.mjs).
+    if (path === "/api/modes" && req.method === "GET") return send(res, 200, { guest: flows.guest(), school: flows.school(), answering: flows.answering(), notice: flows.notice(), quick: helpers.quickGames });
 
     if (path === "/api/flags" && req.method === "POST") {
       if (limited(`flag:${address(req)}`)) return send(res, 429, { error: "Too many flags. Try again later." });
@@ -221,8 +235,11 @@ export function createApiServer({ db, fetchImpl = fetch, now = () => new Date(),
       send(res, e.status ?? 500, { error: e.status ? e.message : "Server error." });
     });
   });
-  /** Tidy-up: expired sign-ins. */
-  server.purge = () => oidc.purge();
+  /** Tidy-up: expired sign-ins, and what the memory no longer needs. */
+  server.purge = () => {
+    sweep();
+    return oidc.purge();
+  };
   return server;
 }
 
@@ -236,12 +253,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const ums = umsConfigFromEnv();
   if (!ums.clientSecret) console.error("materials-shop api: WARNING MATERIAL_SHOP_OIDC_SECRET is empty: nobody can sign in");
   if (!ums.appOrigin) console.error("materials-shop api: WARNING APP_ORIGIN is empty: the redirect URI can't be built");
-  const server = createApiServer({ db, appOrigin, ums });
+  const flows = createFlows(ums);
+  await flows.check();
+  flows.start();
+  const server = createApiServer({ db, appOrigin, ums, flows });
   // Quick class games keep nothing once they end, so ended ones are deleted every few minutes;
   // class games (a school's data) after 30 days; expired sign-ins with them.
   const tidy = () => {
     purgeOldSessions(db);
-    server.purge();
+    void server.purge();
   };
   tidy();
   setInterval(tidy, 5 * 60_000).unref();

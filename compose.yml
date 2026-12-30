@@ -7,7 +7,10 @@
 # flags, teachers) in the api-data volume; only "web" can reach it.
 services:
   web:
-    build: .
+    build:
+      context: .
+      args:
+        SITE_ORIGIN: ${APP_ORIGIN:-https://materials.mr-salih.org}
     image: materials-shop:latest
     container_name: materials-shop-web
     restart: unless-stopped

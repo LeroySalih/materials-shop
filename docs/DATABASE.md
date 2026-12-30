@@ -39,6 +39,11 @@ docker compose cp api:/data/backup-2026-12-02-17-00-00.db ./
 `backups/materials-shop-<date-time>.db` in the repo folder on the server (git-ignored; the newest
 14 are kept). Each backup is checked with `PRAGMA integrity_check` before it is kept.
 
+**Not in the UK** (`APP_ORIGIN` ends in `.mr-salih.uk`): there the dashboard makes, tests and restores every backup
+(company design rules 9 and 31), so a deploy copies nothing, deletes the copies older deploys left once they are 14 days
+old, and a failed deploy goes back to the previous images only. So a migration must leave a database that the version
+before it can still use: add tables and columns, and drop or rename one only in a later release.
+
 To restore, stop the API (`docker compose stop api`), copy the backup over
 `/data/materials-shop.db` (for example with `docker compose cp` into a stopped container),
 and start it again.

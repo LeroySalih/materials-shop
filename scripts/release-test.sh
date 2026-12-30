@@ -115,6 +115,7 @@ done
 echo "OK  security headers on pages, assets and the API"
 get /config.json 200 '"leaderboard": true'
 get /api/health 200
+get /api/modes 200 '"guest":true'
 get /api/auth/session 200 '"signed_out"'
 get /api/nothing-here 404
 # The seed is in the running stack: its open quick game answers by code.

@@ -182,3 +182,19 @@ See the report in the project thread for the parts outside this code (hosting, C
   (`details.signup_url`, on UMS only), with `return_to` set to this site's `/api/auth/login`, so
   they come back signed in. For that, UMS's `app.return_urls` for `material-shop` must allow
   `https://materials.mr-salih.org/`.
+
+## Ways in, the notice and the time limit
+
+- **UMS alone decides who may come in** (design rule 37; `server/flows.mjs`). Its Sign In Flows page switches *Guest* (playing
+  without an account, quick games) and *School* (school accounts) for this app; the API asks `GET /v1/installation?app=material-shop` every
+  30 seconds. There is no switch here. Each check tries up to three times within a few seconds. While UMS doesn't answer, or is too old to say, nobody new gets in, those signed in stay in and a guest's open game may be finished; when it says School is off, they are signed out, and when it says Guest is off, guests' games stop. An open page asks `/api/modes` again every minute. With School off, no page offers a sign-in. An installed copy that is offline still lets a guest play; online with no answer it doesn't.
+- **Quick class games are off on the UK site** (`quickGamesAt` in `server/leaderboard.mjs`, `quickGames` in `src/app/place.ts`; keep them the same):
+  the company's data protection documents say a guest's work is never saved on the server, and a quick game's scores are, until it ends.
+- **The Childline notice** (rule 35; `src/app/SignInNotice.tsx`, exact words): pupils at every sign-in and guests before they play,
+  unless UMS says `show_monitoring_notice: false`.
+- **2 hours without use signs people out** (rule 17), here and at Keycloak. Only clicks, typing and scrolling count (`src/app/IdleWatch.tsx`
+  tells `/api/auth/used`); a request a page sends by itself must not. A warning shows 5 minutes before.
+- **What a tab keeps** (rules 27 and 33; `src/app/visit.ts`) is wiped at sign-in, at sign-out and when a closed tab is brought back.
+- **Left for school accounts (version 1.1), not in the code yet**: deleting in step with UMS (rules 13 and 31), UMS's export of a school's work,
+  what a school can do once its agreement has ended, and the notices, terms and parent sign UMS asks for at sign-in. They were written and
+  taken out of version 1 (guests only) on 30-12-2026; commit a4eee3e has them. School must stay off in UMS for a live copy until they are back.

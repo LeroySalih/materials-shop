@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Deploy the latest code on the live server (dino.ksa, folder following main). Run by the dashboard
 # agent (app material-shop) once Leroy has approved the deploy on the dashboard:
-#   1. back up the SQLite database to ./backups/ (a consistent copy, checked, old ones pruned)
+#   1. back up the SQLite database to ./backups/ (a consistent copy, checked, old ones pruned). Not in
+#      the UK: only the dashboard makes and restores backups there (design rules 9 and 31), so this
+#      deletes the copies earlier deploys left once they are 14 days old
 #   2. git pull (fast-forward only), on the branch the dashboard deploys (DEPLOY_BRANCH, main; the
 #      folder switches to it first if it is still on the old prod branch)
 #   3. rebuild and restart the containers, then wait until the game, the API and the key pages answer;
-#      if they don't, roll back: the previous images and the database from step 1 come back, and the
+#      if they don't, roll back: the previous images and the database from step 1 (if any) come back, and the
 #      script still exits non-zero so the dashboard reports the deploy as failed
 #   4. prune unused Docker images and the build cache to free disk space (never volumes)
 #
@@ -34,37 +36,42 @@ main() {
   fi
 
   # ---- 1. Back up the database -------------------------------------------------------------
-  step "Backing up the database"
-  mkdir -p "$backups"
-  if ! docker image inspect materials-shop-api:latest >/dev/null 2>&1; then
-    echo "No API image yet (first deploy?), so there is no database to back up."
+  if in_uk; then
+    step "Not backing up the database here: in the UK the dashboard makes the backups"
+    if [ -d "$backups" ]; then find "$backups" -maxdepth 1 -name 'materials-shop-*.db' -mtime +13 -print -delete; fi
   else
-    # A throwaway container from the API image, with the database volume mounted, takes the
-    # backup. It does not need the API itself to be running (or healthy: a broken release that
-    # crash-loops can still be backed up and then fixed by this deploy). VACUUM INTO gives a
-    # consistent copy even while the API is writing.
-    tmp_in_volume="/data/deploy-backup-$stamp.db"
-    out="$backups/materials-shop-$stamp.db"
-    local log code
-    set +e
-    log="$(docker compose run --rm --no-deps -T --user root -v "$backups:/out" api sh -c \
-      "node backup.mjs '$tmp_in_volume' && cp '$tmp_in_volume' '/out/$(basename "$out")'; code=\$?; rm -f '$tmp_in_volume'; chown \"\$(stat -c %u:%g /out)\" '/out/$(basename "$out")' 2>/dev/null; exit \$code" 2>&1)"
-    code=$?
-    set -e
-    printf '%s\n' "$log"
-    if [ "$code" -eq 2 ]; then
-      echo "The API has no database yet, so there is nothing to back up."
-    elif [ "$code" -ne 0 ]; then
-      rm -f -- "$out"
-      die "Backup failed (exit $code). Nothing was pulled or rebuilt."
+    step "Backing up the database"
+    mkdir -p "$backups"
+    if ! docker image inspect materials-shop-api:latest >/dev/null 2>&1; then
+      echo "No API image yet (first deploy?), so there is no database to back up."
     else
-      [ -s "$out" ] || die "Backup copy $out is empty. Nothing was pulled or rebuilt."
-      echo "Saved $out ($(du -h "$out" | cut -f1))"
-      # Keep the newest $keep deploy backups.
-      ls -1t "$backups"/materials-shop-*.db 2>/dev/null | tail -n +"$((keep + 1))" | while read -r old; do
-        echo "Removing old backup $(basename "$old")"
-        rm -f -- "$old"
-      done
+      # A throwaway container from the API image, with the database volume mounted, takes the
+      # backup. It does not need the API itself to be running (or healthy: a broken release that
+      # crash-loops can still be backed up and then fixed by this deploy). VACUUM INTO gives a
+      # consistent copy even while the API is writing.
+      tmp_in_volume="/data/deploy-backup-$stamp.db"
+      out="$backups/materials-shop-$stamp.db"
+      local log code
+      set +e
+      log="$(docker compose run --rm --no-deps -T --user root -v "$backups:/out" api sh -c \
+        "node backup.mjs '$tmp_in_volume' && cp '$tmp_in_volume' '/out/$(basename "$out")'; code=\$?; rm -f '$tmp_in_volume'; chown \"\$(stat -c %u:%g /out)\" '/out/$(basename "$out")' 2>/dev/null; exit \$code" 2>&1)"
+      code=$?
+      set -e
+      printf '%s\n' "$log"
+      if [ "$code" -eq 2 ]; then
+        echo "The API has no database yet, so there is nothing to back up."
+      elif [ "$code" -ne 0 ]; then
+        rm -f -- "$out"
+        die "Backup failed (exit $code). Nothing was pulled or rebuilt."
+      else
+        [ -s "$out" ] || die "Backup copy $out is empty. Nothing was pulled or rebuilt."
+        echo "Saved $out ($(du -h "$out" | cut -f1))"
+        # Keep the newest $keep deploy backups.
+        ls -1t "$backups"/materials-shop-*.db 2>/dev/null | tail -n +"$((keep + 1))" | while read -r old; do
+          echo "Removing old backup $(basename "$old")"
+          rm -f -- "$old"
+        done
+      fi
     fi
   fi
 
@@ -125,11 +132,19 @@ follow_branch() {
   git checkout -q -B "$want" --track "origin/$want"
 }
 
+# This copy of the site is the UK's: its address, from the environment or .env, ends in .mr-salih.uk.
+in_uk() {
+  local origin="${APP_ORIGIN:-}"
+  if [ -z "$origin" ] && [ -f .env ]; then origin="$(sed -n 's/^APP_ORIGIN=//p' .env | tail -n 1 | tr -d "\"' \r")"; fi
+  case "${origin%/}" in *.mr-salih.uk) return 0 ;; *) return 1 ;; esac
+}
+
 step() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nDEPLOY FAILED: %s\n' "$*" >&2; exit 1; }
 
 # The checks after a deploy (and after a rollback): the game, the API with its database, a key
-# page, and that sign-in still sends people to Keycloak.
+# page, and that sign-in answers: it sends people to Keycloak, or back to the front page while UMS has
+# school accounts off.
 healthy() {
   wait_for "http://127.0.0.1:8081/healthz" "the game" &&
     wait_for "http://127.0.0.1:8081/api/health" "the API and its database" &&
@@ -140,13 +155,14 @@ healthy() {
 sign_in_redirects() {
   local code
   code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8081/api/auth/login || true)"
-  if [ "$code" = "302" ]; then echo "OK: sign-in redirects to Keycloak"; return 0; fi
-  echo "Sign-in answered HTTP $code instead of redirecting to Keycloak."
+  if [ "$code" = "302" ]; then echo "OK: sign-in answers with a redirect"; return 0; fi
+  echo "Sign-in answered HTTP $code instead of a redirect."
   return 1
 }
 
 # Put the version that ran before this deploy back: its images, and the database as backed up in
-# step 1 (the new version may have migrated it). The code folder stays at the new commit, so the
+# step 1 (the new version may have migrated it). With no copy (the UK) the database stays as it is, so a
+# migration must leave a database the version before can still use. The code folder stays at the new commit, so the
 # next deploy of a fixed release just pulls on top.
 rollback() {
   local was="$1" backup="$2"
@@ -164,7 +180,7 @@ rollback() {
   fi
   docker compose up -d --no-build --remove-orphans || die "Rollback: the previous version did not start."
   healthy || die "Rollback: the previous version $was does not answer either."
-  die "The new version failed its checks, so $was is running again, with the database from before the deploy."
+  die "The new version failed its checks, so $was is running again."
 }
 
 wait_for() {

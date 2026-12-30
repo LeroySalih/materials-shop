@@ -2,10 +2,10 @@
 // Keycloak + UMS flow against fakes of both. docs/UMS-LOGIN.md.
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import type { Server } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApiServer } from "../server/api.mjs";
+import { fixedFlows } from "../server/flows.mjs";
 import { openDb } from "../server/db.mjs";
 import { purgeOldSessions } from "../server/leaderboard.mjs";
 import { readCookie, sealer } from "../server/oidc.mjs";
@@ -230,7 +230,7 @@ const ACCOUNTS: Record<string, Account> = {
 let clock: number;
 let db: DatabaseSync;
 let base: string;
-let server: Server;
+let server: ReturnType<typeof createApiServer>;
 let log: { url: string; method: string; body: string; auth: string | null }[];
 let pendingCodes: Map<string, { account: string; challenge: string; redirect: string; nonce?: string | null }>;
 let refreshTokens: Map<string, string>; // refresh token -> account
@@ -409,6 +409,13 @@ function umsBilling(url: URL, method: string, bearer: string, body: string): Res
   return null;
 }
 
+// UMS's sign-in flows and school settings.
+let schoolOpen = true;
+let answering = true;
+let notice = false;
+let noSchool = false;
+let schoolSettings: Record<string, unknown> = {};
+
 const fake = (async (input: string | URL, init: RequestInit = {}) => {
   const url = new URL(String(input));
   const headers = new Headers(init.headers);
@@ -458,7 +465,7 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     const g = kcAccount.groups.find((x) => x.group_id === JSON.parse(body).group_id);
     if (!g) return Response.json({ error: "not_in_group" }, { status: 403 });
     if (refuseContext) return Response.json({ error: refuseContext, message: "refused" }, { status: 403 });
-    const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, ent: entVersion, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}` });
+    const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, ent: entVersion, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}`, ...(noSchool ? { data: "no_school" } : {}) });
     return Response.json({ context_token: token, token_type: "Bearer", expires_in: 900 });
   }
   if (url.href === `${UMS}/v1/me`) {
@@ -468,6 +475,7 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
   if (umsDown && url.origin === UMS && url.pathname.startsWith("/v1/") && !["/v1/me/groups", "/v1/context", "/v1/me"].includes(url.pathname)) {
     return Response.json({ error: "unavailable" }, { status: 503 });
   }
+  if (url.href === `${UMS}/v1/me/school-settings`) return Response.json({ schools: [{ school_id: "s1", pupils: schoolSettings }] });
   if (url.href === `${UMS}/v1/me/classes`) {
     const { sub = "" } = subOf(bearer);
     if (!sub) return Response.json({ error: "bad_token" }, { status: 401 });
@@ -518,12 +526,16 @@ beforeEach(async () => {
   licensedDown = false;
   licensedCalls = 0;
   umsDown = false;
+  schoolOpen = answering = true;
+  notice = false;
+  noSchool = false;
+  schoolSettings = {};
   pendingCodes = new Map();
   refreshTokens = new Map();
   accessTokens = new Map();
   endedSessions = new Set();
   db = openDb(":memory:");
-  server = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: CFG });
+  server = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: CFG, flows: { ...fixedFlows(), school: () => schoolOpen, answering: () => answering, notice: () => notice } });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -563,7 +575,7 @@ const api = (path: string, token: string, init: RequestInit = {}) => fetch(`${ba
 
 describe("UMS sign-in flow", () => {
   it("SIGN_IN_PATH=/auth: Keycloak is asked to send people back to /auth/callback, as the UK's has it", async () => {
-    const uk = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: { ...CFG, signInPath: "/auth" } });
+    const uk = createApiServer({ db, fetchImpl: fake, now: () => new Date(clock), appOrigin: CFG.appOrigin, ums: { ...CFG, signInPath: "/auth" }, flows: fixedFlows() });
     await new Promise<void>((r) => uk.listen(0, "127.0.0.1", r));
     try {
       const at = `http://127.0.0.1:${(uk.address() as AddressInfo).port}`;
@@ -1218,6 +1230,93 @@ describe("plans from UMS", () => {
     expect((await (await api("/api/my-classes", p)).json()).classes[0].tracking).toBe(true);
     plans.delete("sam-w"); // the school's licence ends
     expect((await (await api("/api/my-classes", p)).json()).classes[0].tracking).toBe(false);
+  });
+});
+
+describe("UK design rules: ways in, time limit, notice", () => {
+  const authPost = (path: string, cookie: string, body: unknown = {}) => fetch(`${base}/api/auth/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const left = async (cookie: string) => (await fetch(`${base}/api/auth/left`, { headers: { cookie } })).json();
+  const HOUR = 3_600_000;
+
+  it("nobody new signs in while UMS has school accounts off or doesn't answer", async () => {
+    const cookie = await signIn("sam");
+    const start = await fetch(`${base}/api/auth/login`, { redirect: "manual" });
+    const state = new URL(start.headers.get("location")!).searchParams.get("state");
+    const login = async () => (await fetch(`${base}/api/auth/login`, { redirect: "manual" })).headers.get("location");
+    schoolOpen = answering = false;
+    expect(await login()).toBe("/?signin_error=unreachable");
+    expect((await session(cookie)).state).toBe("signed_in"); // those in stay in while UMS is silent
+    answering = true;
+    expect(await login()).toBe("/?signin_error=closed");
+    const back = await fetch(`${base}/api/auth/callback?code=x&state=${state}`, { redirect: "manual" });
+    expect(back.headers.get("location")).toBe("/?signin_error=closed");
+    expect(await session(cookie)).toEqual({ state: "signed_out", ended: true, why: "closed" });
+    expect(endedSessions.has("sam")).toBe(true);
+  });
+
+  it("signs people out after 2 hours unused, here and at Keycloak; the page's own requests aren't use", async () => {
+    const cookie = await signIn("sam");
+    expect(await left(cookie)).toEqual({ left_s: 7200 });
+    clock += HOUR;
+    await session(cookie);
+    expect(await left(cookie)).toEqual({ left_s: 3600 });
+    expect((await authPost("used", cookie, { idle_s: 600 })).status).toBe(200); // last used 10 minutes ago
+    expect(await left(cookie)).toEqual({ left_s: 6600 });
+    expect((await authPost("used", cookie, { idle_s: 1800 })).status).toBe(200); // never moves it back
+    expect(await left(cookie)).toEqual({ left_s: 6600 });
+    expect((await authPost("used", cookie, { idle_s: -5 })).status).toBe(400);
+    clock += 2 * HOUR;
+    expect(await left(cookie)).toEqual({ left_s: 0, ended: "idle" });
+    expect(endedSessions.has("sam")).toBe(true);
+    expect(await session(cookie)).toEqual({ state: "signed_out" });
+    expect((await authPost("used", cookie, { idle_s: 0 })).status).toBe(401);
+  });
+
+  it("the tidy-up signs out those whose browser is gone too", async () => {
+    await signIn("sam");
+    clock += 2 * HOUR;
+    await server.purge();
+    expect(endedSessions.has("sam")).toBe(true);
+    expect(db.prepare("SELECT count(*) AS n FROM ums_sessions").get()).toEqual({ n: 0 });
+  });
+
+  it("the notice is for pupils, at every sign-in, until they press OK", async () => {
+    notice = true;
+    const cookie = await signIn("sam");
+    expect((await session(cookie)).notice).toBe(true);
+    expect((await authPost("notice", cookie)).status).toBe(200);
+    expect((await session(cookie)).notice).toBe(false);
+    expect((await session(await signIn("sam"))).notice).toBe(true);
+    expect((await session(await signIn("leroy"))).notice).toBe(false);
+  });
+
+  it("classes without a school don't come in with a school account", async () => {
+    noSchool = true;
+    const start = await fetch(`${base}/api/auth/login`, { redirect: "manual" });
+    const to = new URL(start.headers.get("location")!);
+    pendingCodes.set("c", { account: "leroy", challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
+    const back = await fetch(`${base}/api/auth/callback?code=c&state=${to.searchParams.get("state")}`, { redirect: "manual" });
+    expect(back.headers.get("location")).toMatch(/^\/\?signin_error=/);
+    expect(db.prepare("SELECT count(*) AS n FROM ums_sessions WHERE context_token IS NOT NULL").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("a class game's scores and places are the school's choice", () => {
+  it("off by default; a change in UMS shows on the board, places only with leaderboards", async () => {
+    plans.set("leroy", ent("materials-shop-school", "school_licence"));
+    const t = (await session(await signIn("leroy"))).token;
+    const cls = await (await post("/api/classes", t, { name: "7A" })).json();
+    const g = await (await post("/api/sessions", t, { settings: SETTINGS, classId: cls.id, live: true, scores: true })).json();
+    expect(g).toMatchObject({ scores: false, ranks: false }); // a teacher can't turn them on
+    const shown = async (settings: Record<string, unknown>) => {
+      schoolSettings = settings;
+      clock += 60_000;
+      const b = await (await api(`/api/sessions/${g.code}/board`, t)).json();
+      return [b.session.scores, b.session.ranks];
+    };
+    expect(await shown({ leaderboards: true })).toEqual([true, false]);
+    expect(await shown({ leaderboards: true, rankings: true })).toEqual([true, true]);
+    expect(await shown({ leaderboards: false, rankings: true })).toEqual([false, false]);
   });
 });
 
