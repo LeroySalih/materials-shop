@@ -39,7 +39,7 @@ import { createUmsExport } from "./ums-export.mjs";
 const ID = /^[a-z0-9-]{1,64}$/;
 const OUTCOMES = new Set(["full", "partial", "lost"]);
 const MAX_BODY = 4096;
-const RATE_LIMIT = 30; // flags per address per hour
+const RATE_LIMIT = 120; // flags per address per hour: a whole school often shares one address
 /** Why a pupil flags an answer: fixed choices only, so nobody can type personal data into a flag. */
 export const FLAG_REASONS = ["wrong-material", "wrong-reason", "unclear-question", "other"];
 

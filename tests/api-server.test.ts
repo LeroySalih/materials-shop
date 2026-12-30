@@ -95,7 +95,7 @@ describe("flags", () => {
     expect((await post("/api/flags", { ...good, matId: "Bad Id" })).status).toBe(400);
     expect((await post("/api/flags", { ...good, jobId: "x".repeat(5000) })).status).toBe(413);
     let last = 0;
-    for (let i = 0; i < 31; i++) last = (await post("/api/flags", good)).status;
+    for (let i = 0; i < 121; i++) last = (await post("/api/flags", good)).status;
     expect(last).toBe(429);
   });
 });

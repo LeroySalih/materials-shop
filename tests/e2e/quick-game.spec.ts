@@ -26,7 +26,7 @@ async function joinAsPlayer(page: Page, code: string) {
 }
 
 test("anyone hosts a live quick game: players join with made-up names, the host starts it, then ends and deletes it", async ({ page, browser }) => {
-  await page.setExtraHTTPHeaders({ "cf-connecting-ip": `10.2.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.2.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
   await config(page);
   await page.goto("/host");
   await expect(page.getByRole("heading", { name: "Create a game" })).toBeVisible();
@@ -105,7 +105,7 @@ test("a code that isn't a game says so", async ({ page }) => {
 });
 
 test("without the tick, the board shows who is playing and no scores", async ({ page, browser }) => {
-  await page.setExtraHTTPHeaders({ "cf-connecting-ip": `10.3.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.3.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
   await config(page);
   await page.goto("/host");
   await page.getByRole("button", { name: "Open the lobby" }).click();

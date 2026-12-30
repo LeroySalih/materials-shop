@@ -414,6 +414,10 @@ let schoolOpen = true;
 let answering = true;
 let notice = false;
 let noSchool = false;
+/** The school's data agreement in the token ("read_only", "none"), more of UMS's /v1/context answer, and what /v1/me says about terms. */
+let data: string | null = null;
+let contextExtra: Record<string, unknown> = {};
+let legal: Record<string, unknown> | undefined;
 let schoolSettings: Record<string, unknown> = {};
 let changes: Record<string, unknown>[] = [];
 let changesDown = false;
@@ -468,12 +472,13 @@ const fake = (async (input: string | URL, init: RequestInit = {}) => {
     const g = kcAccount.groups.find((x) => x.group_id === JSON.parse(body).group_id);
     if (!g) return Response.json({ error: "not_in_group" }, { status: 403 });
     if (refuseContext) return Response.json({ error: refuseContext, message: "refused" }, { status: 403 });
-    const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, ent: entVersion, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}`, ...(noSchool ? { data: "no_school" } : {}) });
-    return Response.json({ context_token: token, token_type: "Bearer", expires_in: 900 });
+    const token = jwt({ iss: UMS, aud: AUD, sub: g.person, grp: g.group_id, caps: g.caps, ent: entVersion, acct: "acct", sid: "sid", iat: s(clock), nbf: s(clock), exp: s(clock) + 900, jti: `j${n++}`, ...(noSchool ? { data: "no_school" } : data ? { data } : {}) });
+    return Response.json({ context_token: token, token_type: "Bearer", expires_in: 900, ...contextExtra });
   }
+  if (url.href === `${UMS}/v1/me/notices/seen`) return Response.json({ ok: true });
   if (url.href === `${UMS}/v1/me`) {
     if (!kcAccount) return Response.json({ error: "bad_token" }, { status: 401 });
-    return Response.json({ id: "acct", email: `${kcAccount.given.toLowerCase()}@school.test`, username: kcAccount.given.toLowerCase(), display_name: kcAccount.given, locale: "en", status: "active" });
+    return Response.json({ id: "acct", email: `${kcAccount.given.toLowerCase()}@school.test`, username: kcAccount.given.toLowerCase(), display_name: kcAccount.given, locale: "en", status: "active", ...(legal ? { legal } : {}) });
   }
   if (umsDown && url.origin === UMS && url.pathname.startsWith("/v1/") && !["/v1/me/groups", "/v1/context", "/v1/me"].includes(url.pathname)) {
     return Response.json({ error: "unavailable" }, { status: 503 });
@@ -539,6 +544,9 @@ beforeEach(async () => {
   schoolOpen = answering = true;
   notice = false;
   noSchool = false;
+  data = null;
+  contextExtra = {};
+  legal = undefined;
   schoolSettings = {};
   changes = [];
   changesDown = false;
@@ -558,7 +566,7 @@ afterEach(() => {
 });
 
 /** Signs `account` in through /api/auth/login and Keycloak; returns the session cookie. */
-async function signIn(account: string): Promise<string> {
+async function signIn(account: string, lands = "/"): Promise<string> {
   const start = await fetch(`${base}/api/auth/login`, { redirect: "manual" });
   expect(start.status).toBe(302);
   const to = new URL(start.headers.get("location")!);
@@ -572,7 +580,7 @@ async function signIn(account: string): Promise<string> {
   pendingCodes.set(code, { account, challenge: to.searchParams.get("code_challenge")!, redirect: to.searchParams.get("redirect_uri")!, nonce: to.searchParams.get("nonce") });
   const back = await fetch(`${base}/api/auth/callback?code=${code}&state=${to.searchParams.get("state")}`, { redirect: "manual" });
   expect(back.status).toBe(302);
-  expect(back.headers.get("location")).toBe("/");
+  expect(back.headers.get("location")).toBe(lands);
   const cookie = back.headers.get("set-cookie")!;
   expect(cookie).toMatch(/HttpOnly/);
   expect(cookie).toMatch(/Secure/);
@@ -1067,6 +1075,12 @@ describe("the classes a school's licence covers, read live from UMS", () => {
     expect(await names()).toEqual(["7A Design"]);
     const r = await post("/api/my-classes/c-7a/plays/66666666-6666-4666-8666-666666666666", p, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false });
     expect(r.status).toBe(200);
+    // Its row has the school's UMS group, so it goes when UMS deletes the school (removals.mjs), as do older rows without one.
+    const group = () => (db.prepare("SELECT ums_group_id AS g FROM shop_classes WHERE ums_class_id = 'c-7a'").get() as { g: string }).g;
+    expect(group()).toBe("g-school");
+    db.exec("UPDATE shop_classes SET ums_group_id = NULL");
+    await names();
+    expect(group()).toBe("g-school");
     // Taken off in UMS: gone here at once.
     licensed = { app: "material-shop", schools: [{ school_id: "s1", limit: 20, chosen: true, class_ids: [] }] };
     expect(await names()).toEqual([]);
@@ -1114,7 +1128,7 @@ describe("Your profile (/profile)", () => {
     const r = await fetch(`${base}/api/auth/profile`, { headers: { cookie } });
     expect(r.status).toBe(200);
     const p = await r.json();
-    expect(p.account).toEqual({ email: "sam@school.test", username: "sam", displayName: "Sam", locale: "en", status: "active" });
+    expect(p.account).toEqual({ email: "sam@school.test", username: "sam", displayName: "Sam", locale: "en", status: "active", ...(legal ? { legal } : {}) });
     expect(p.person).toEqual({ id: "sam-w", givenName: "Sam", familyName: "Taylor", group: "Westfield" });
     expect(p.groups).toEqual([{ name: "Westfield", kind: "school", current: true, schools: ["Westfield"], roles: ["pupil"] }]);
     expect(p.classes).toEqual([{ name: "7A Design", code: "7A-DT", subject: "D&T", yearGroup: "7", academicYear: "2026-27", role: "pupil", school: "Westfield" }]);
@@ -1391,6 +1405,124 @@ describe("deleting in step with UMS", () => {
     changesDown = false;
     await server.removals.check();
     expect((await fetch(`${base}/api/auth/session`)).status).toBe(200);
+  });
+});
+
+describe("when a school's agreement has ended, or not begun", () => {
+  async function classWithSam() {
+    plans.set("leroy", ent("materials-shop-school", "school_licence"));
+    const t = (await session(await signIn("leroy"))).token;
+    const cls = await (await post("/api/classes", t, { name: "7A" })).json();
+    inClass("sam", cls.id);
+    return cls.id as string;
+  }
+
+  it("ended: everything can still be looked at and nothing changed, by teacher or pupil", async () => {
+    const id = await classWithSam();
+    data = "read_only";
+    plans.clear(); // the licence went with the agreement
+    const cookie = await signIn("leroy");
+    const s1 = await session(cookie);
+    expect(s1.data).toBe("read_only");
+    expect((await api("/api/classes", s1.token)).status).toBe(200);
+    expect((await api(`/api/classes/${id}`, s1.token)).status).toBe(200);
+    for (const [path, body] of [["/api/classes", { name: "8B" }], [`/api/classes/${id}`, { settings: SETTINGS }], ["/api/sessions", { settings: SETTINGS, classId: id, live: true }]] as const) {
+      const r = await post(path, s1.token, body);
+      expect([path, r.status, (await r.json()).code]).toEqual([path, 403, "school_read_only"]);
+    }
+    const p = (await session(await signIn("sam"))).token;
+    const r = await post(`/api/my-classes/${id}/plays/44444444-4444-4444-8444-444444444444`, p, { settings: SETTINGS, money: 0, served: 0, full: 0, finished: false });
+    expect(r.status).toBe(403);
+  });
+
+  it("not begun: a teacher can set up, and a pupil has no class here", async () => {
+    const id = await classWithSam();
+    data = "none";
+    const p = (await session(await signIn("sam"))).token;
+    expect(await (await api("/api/my-classes", p)).json()).toEqual({ classes: [] });
+    const r = await api(`/api/my-classes/${id}`, p);
+    expect([r.status, (await r.json()).code]).toEqual([403, "no_agreement"]);
+    expect((await api("/api/classes", (await session(await signIn("leroy"))).token)).status).toBe(200);
+  });
+});
+
+describe("what UMS wants people to see at sign-in", () => {
+  it("a pupil who hasn't seen the privacy notice goes to UMS's page and back; only to UMS", async () => {
+    contextExtra = { pupil_notice: { needs_showing: true, show_url: `${UMS}/notice/abc`, parent_can_see: true } };
+    const cookie = await signIn("sam", `${UMS}/notice/abc?return_to=${encodeURIComponent("https://shop.test/")}`);
+    expect(await session(cookie)).toMatchObject({ state: "signed_in", parentCanSee: true });
+    contextExtra = { pupil_notice: { needs_showing: true, show_url: "https://evil.test/notice" } };
+    const again = await signIn("sam", "/");
+    expect((await session(again)).parentCanSee).toBe(false);
+  });
+
+  it("terms to agree to come first", async () => {
+    legal = { needs_acceptance: true, accept_url: `${UMS}/legal/accept` };
+    await signIn("leroy", `${UMS}/legal/accept?app=material-shop&return_to=${encodeURIComponent("https://shop.test/")}`);
+  });
+
+  it("someone in several groups gets the page to go to when they pick one", async () => {
+    contextExtra = { pupil_notice: { needs_showing: true, show_url: `${UMS}/notice/abc` } };
+    const r = await (await pick(await signIn("noor"), "g-school")).json();
+    expect(r.go).toBe(`${UMS}/notice/abc?return_to=${encodeURIComponent("https://shop.test/")}`);
+  });
+
+  it("UMS's own notices are given until the page says they were shown, then UMS is told", async () => {
+    contextExtra = { notices: [{ id: "n1", text: "Your password was changed." }] };
+    const cookie = await signIn("sam");
+    expect((await session(cookie)).messages).toEqual([{ id: "n1", text: "Your password was changed." }]);
+    expect((await fetch(`${base}/api/auth/messages`, { method: "POST", headers: { cookie } })).status).toBe(200);
+    expect(await session(cookie)).not.toHaveProperty("messages");
+    expect(log.find((l) => l.url === `${UMS}/v1/me/notices/seen`)?.body).toBe('{"ids":["n1"]}');
+  });
+});
+
+describe("UMS's export of a school's work", () => {
+  let jti = 0;
+  const ask = (over: Record<string, unknown> = {}, how: Parameters<typeof jwt>[1] = {}) =>
+    fetch(`${base}/api/ums/export`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ request: jwt({ iss: UMS, aud: AUD, sub: "leroy", grp: "g-school", scope: "school", iat: s(clock), nbf: s(clock), exp: s(clock) + 300, jti: `x${++jti}`, ...over }, { typ: "app-export+jwt", ...how }) }),
+    });
+
+  async function played() {
+    defaultPlan = "materials-shop-school";
+    const t = (await session(await signIn("leroy"))).token;
+    const id = (await (await post("/api/classes", t, { name: "7A" })).json()).id as string;
+    inClass("sam", id);
+    const p = (await session(await signIn("sam"))).token;
+    expect((await post(`/api/my-classes/${id}/plays/44444444-4444-4444-8444-444444444444`, p, { settings: SETTINGS, money: 50, served: 1, full: 1, finished: false })).status).toBe(200);
+    return { id, t };
+  }
+
+  it("a school's classes with their games, by id and with no names, and it goes on record", async () => {
+    const { id } = await played();
+    const r = await ask();
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body).toMatchObject({ app: "material-shop", classes: [{ class_id: id, games: [{ person_id: "sam-w", money: 50, served: 1 }] }] });
+    expect(JSON.stringify(body)).not.toMatch(/Sam|Taylor|Leroy|Salih/);
+    expect(db.prepare("SELECT actor, action, target, counts FROM audit_log").all()).toEqual([{ actor: "leroy", action: "export.school", target: "g-school", counts: '{"classes":1}' }]);
+    expect((await (await ask({ grp: "g-other" })).json()).classes).toEqual([]);
+  });
+
+  it("a teacher's classes hold only the pupils UMS names", async () => {
+    const { id } = await played();
+    const games = async (pupils: string[]) => (await (await ask({ scope: "classes", classes: [{ id, pupils }] })).json()).classes[0].games.length;
+    expect([await games(["sam-w"]), await games(["someone-else"])]).toEqual([1, 0]);
+  });
+
+  it("only UMS's own request opens it, and once", async () => {
+    const { t } = await played();
+    expect((await fetch(`${base}/api/ums/export`, { method: "POST", headers: json, body: JSON.stringify({ request: t }) })).status).toBe(401); // a sign-in token isn't one
+    expect((await ask({}, { key: OTHER.privateKey })).status).toBe(401);
+    expect((await ask({ aud: "maths-ranger" })).status).toBe(401);
+    expect((await ask({ exp: s(clock) + 3600 })).status).toBe(400);
+    expect((await ask({ scope: "classes" })).status).toBe(400);
+    expect((await ask({ jti: "same" })).status).toBe(200);
+    expect((await ask({ jti: "same" })).status).toBe(409);
+    expect((await api("/api/teacher/me", jwt(claims({ sub: "leroy", iat: s(clock), nbf: s(clock), exp: s(clock) + 300 }), { typ: "app-export+jwt" }))).status).toBe(401); // nor the other way round
   });
 });
 

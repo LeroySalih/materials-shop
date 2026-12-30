@@ -223,7 +223,7 @@ export function Privacy() {
       <h2>Logs and backups</h2>
       <p>
         {place().uk
-          ? "The server records each request (the time, the page, the IP address and the browser) to keep the site secure, and deletes these lines after 30 days. The Materials Shop itself keeps no IP addresses: they are used"
+          ? "The server's log can note a visit, for example when a request fails: the time, the page, the IP address and the browser. It is there to keep the site secure and working, and its lines are deleted within 30 days. The Materials Shop itself keeps no IP addresses: they are used"
           : "Our web server keeps no record of the pages people visit or of IP addresses. IP addresses are used"} in memory only, for up to an hour, to limit how often
         anyone can sign in, start or join games, or send flags, and are never written down. The servers' own error messages (no IP addresses, names or tokens)
         are kept for {place().logDays}. {place().uk

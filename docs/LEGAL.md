@@ -26,8 +26,8 @@ address Saudi Arabia's. The public pages are built with one of them: `compose.ym
 `SITE_ORIGIN`.
 
 - **UK**: MR-SALIH LTD, its registered address, company and ICO numbers, privacy@mr-salih.org, the law of England and Wales,
-  ums.mr-salih.uk. The server's request logs (Caddy) hold IP addresses and go after 30 days
-  (`deploy/uk/limit-logs.sh` in dino-ums), like the containers' own messages; backups are kept 14 days, with an encrypted copy at Amazon in London.
+  ums.mr-salih.uk. The server's front door (Caddy) can note a visitor's IP address, as when a request fails, and those
+  lines go within 30 days (`deploy/uk/limit-logs.sh` in dino-ums, which an admin runs once on the server), like the containers' own messages; backups are kept 14 days, with an encrypted copy at Amazon in London.
 - **Saudi Arabia**: mr-salih.org, a sole trader (Leroy, 04-12-2026), Saudi law, ums.mr-salih.org.
 
 Change `updated` with any of them. They must say the same as the company's GDPR documents.

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -53,11 +53,11 @@ describe('scripts/deploy.sh follows the branch the dashboard deploys', () => {
     writeFileSync(join(bin, 'curl'), '#!/bin/sh\necho 302\n')
     chmodSync(join(bin, 'docker'), 0o755)
     chmodSync(join(bin, 'curl'), 0o755)
-    const deploy = (branch: string) =>
+    const deploy = (branch: string, env: Record<string, string> = {}) =>
       spawnSync('bash', ['scripts/deploy.sh'], {
         cwd: live,
         encoding: 'utf8',
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DEPLOY_BRANCH: branch, SKIP_PRUNE: '1' },
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DEPLOY_BRANCH: branch, SKIP_PRUNE: '1', APP_ORIGIN: '', ...env },
       })
     return { origin, live, deploy }
   }
@@ -72,6 +72,23 @@ describe('scripts/deploy.sh follows the branch the dashboard deploys', () => {
     expect(existsSync(join(live, 'new.txt'))).toBe(true)
     expect(out.indexOf('Backing up the database')).toBeGreaterThanOrEqual(0)
     expect(out.indexOf('Backing up the database')).toBeLessThan(out.indexOf("switching it to follow 'main'"))
+  })
+
+  test('in the UK it copies no database, and deletes the copies older deploys left after 14 days', () => {
+    const { live, deploy } = liveFolder()
+    mkdirSync(join(live, 'backups'))
+    const old = join(live, 'backups', 'materials-shop-2026-12-01-10-00-00.db')
+    const recent = join(live, 'backups', 'materials-shop-2026-12-20-10-00-00.db')
+    for (const f of [old, recent]) writeFileSync(f, 'x')
+    const days = (n: number) => new Date(Date.now() - n * 86_400_000)
+    utimesSync(old, days(15), days(15))
+    utimesSync(recent, days(5), days(5))
+    writeFileSync(join(live, '.env'), 'APP_ORIGIN=https://materials.mr-salih.uk\n')
+    const r = deploy('main')
+    const out = r.stdout + r.stderr
+    expect(r.status, out).toBe(0)
+    expect(out).not.toContain('Backing up the database')
+    expect([existsSync(old), existsSync(recent)]).toEqual([false, true])
   })
 
   test('refuses a branch that is not main or prod and changes nothing', () => {

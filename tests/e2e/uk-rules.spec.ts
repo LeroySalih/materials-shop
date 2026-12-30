@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const modes = (page: Page, m: object) => page.route("**/api/modes", (r) => json(r, { guest: true, school: true, answering: true, notice: false, ...m }));
+const modes = (page: Page, m: object) => page.route("**/api/modes", (r) => json(r, { guest: true, school: true, answering: true, notice: false, quick: true, ...m }));
 const session = (page: Page, s: unknown) => page.route("**/api/auth/session", (r) => json(r, s));
 const pupil = (over: object = {}) => ({
   state: "signed_in",
@@ -121,4 +121,75 @@ test("a tab brought back later has lost what the last person left in it; a refre
 test("every page links to UMS's page for reporting a concern", async ({ page }) => {
   await page.goto("/terms");
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Report a concern" })).toHaveAttribute("href", "https://ums.mr-salih.org/concern");
+});
+
+// Leroy's version 1: guest play on, school accounts off, no quick class games (30-12-2026).
+const GUESTS_ONLY = { school: false, notice: true, quick: false };
+
+test("guests only: no page offers a sign-in or a class game", async ({ page }) => {
+  await modes(page, GUESTS_ONLY);
+  await session(page, { state: "signed_out" });
+  const signIn = page.getByRole("button", { name: /Sign in/ }).or(page.getByRole("link", { name: /Sign in/i }));
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Play now" })).toBeInViewport();
+  await expect(page.getByText("School accounts aren't open yet.")).toBeVisible();
+  await expect(signIn).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Create a game" })).toHaveCount(0);
+  await expect(page.getByLabel("Game code from the board")).toHaveCount(0);
+  await noA11y(page);
+  await page.getByRole("link", { name: "Play now" }).click();
+  await expect(notice(page)).toBeInViewport();
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(page.getByText(/Nothing is saved when you close the page\. If you want to keep your scores, save them to a file below\./)).toBeVisible();
+  await expect(signIn).toHaveCount(0);
+  await expect(page.getByText(/Play together|In a class\?|Playing a game in class\?/)).toHaveCount(0);
+  await noA11y(page);
+  await page.goto("/signin");
+  await expect(page.getByText("School accounts aren't open at the moment.")).toBeVisible();
+  await expect(signIn).toHaveCount(0);
+  await page.goto("/profile");
+  await expect(page.getByText(/You're a guest \(not signed in\)/)).toBeVisible();
+  await expect(signIn).toHaveCount(0);
+  await page.goto("/host");
+  await expect(page.getByText("Class games aren't switched on for this site.")).toBeVisible();
+});
+
+test("guests only: a game sends nothing about the player and leaves only the settings behind", async ({ page, context }) => {
+  await modes(page, GUESTS_ONLY);
+  await session(page, { state: "signed_out" });
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") sent.push(`${r.method()} ${r.url()}`);
+  });
+  await page.goto("/play?seed=7");
+  await page.getByRole("button", { name: "OK" }).click();
+  await page.getByRole("button", { name: "Open the shop" }).click();
+  await expect(page).toHaveURL(/\/game/);
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  expect(sent).toEqual([]);
+  expect(await context.cookies()).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["materials-shop.v3"]);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k !== "materials-shop.left"))).toEqual([]);
+});
+
+test("a guest's open game may be finished while UMS is silent, and stops when UMS switches guests off", async ({ page }) => {
+  await page.clock.install();
+  let now: object = { ...GUESTS_ONLY, notice: false };
+  await page.route("**/api/modes", (r) => json(r, { guest: true, answering: true, ...now }));
+  await session(page, { state: "signed_out" });
+  await page.goto("/play");
+  await page.getByRole("button", { name: "Open the shop" }).click();
+  await expect(page).toHaveURL(/\/game/);
+  const closed = page.getByText("The Materials Shop isn't open at the moment. Please try again later.");
+  const asked = async () => {
+    const answer = page.waitForResponse("**/api/modes");
+    await page.clock.fastForward(61_000);
+    await answer;
+  };
+  now = { guest: false, school: false, answering: false };
+  await asked();
+  await expect(closed).toHaveCount(0);
+  now = { guest: false, school: false, answering: true };
+  await asked();
+  await expect(closed).toBeInViewport();
 });

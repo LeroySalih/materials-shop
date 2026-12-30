@@ -1,6 +1,7 @@
 // Which ways in are open, as UMS says (server/flows.mjs), and which country's pages show (src/app/place.ts).
 import { describe, expect, it } from "vitest";
 import { createFlows } from "../server/flows.mjs";
+import { quickGamesAt } from "../server/leaderboard.mjs";
 import { placeFor } from "../src/app/place";
 import { sameVisit } from "../src/app/visit";
 
@@ -16,6 +17,7 @@ function flowsWith(reply: () => Response | Promise<Response>) {
       return reply();
     }) as unknown as typeof fetch,
     log: () => {},
+    retryMs: [1, 1],
   });
   const now = () => [flows.guest(), flows.school(), flows.answering(), flows.notice()];
   return { flows, asked, now };
@@ -44,19 +46,31 @@ describe("UMS's sign-in flows", () => {
     }
   });
 
-  it("keeps the last answer through two failures in a row, not three", async () => {
-    let up = true;
-    const { flows, now } = flowsWith(() => (up ? Response.json(answer()) : new Response("", { status: 502 })));
+  it("one lost request doesn't close the door; three quick tries with no answer close every way in", async () => {
+    let failing = 0;
+    const { flows, asked, now } = flowsWith(() => (failing-- > 0 ? new Response("", { status: 502 }) : Response.json(answer())));
+    failing = 0;
     await flows.check();
-    up = false;
-    await flows.check();
+    failing = 2;
     await flows.check();
     expect(now()).toEqual([true, true, true, false]);
+    expect(asked).toHaveLength(4);
+    failing = 3;
     await flows.check();
     expect(now()).toEqual([false, false, false, true]);
-    up = true;
+    failing = 0;
     await flows.check();
     expect(now()).toEqual([true, true, true, false]);
+  });
+});
+
+describe("quick class games by country", () => {
+  it("are off on the UK's sites, and the pages say the same as the server does", () => {
+    for (const h of ["materials.mr-salih.uk", "materials-preview.mr-salih.uk", "materials.mr-salih.org", "localhost"]) {
+      expect(quickGamesAt(`https://${h}`), h).toBe(placeFor(h).quickGames);
+    }
+    expect(quickGamesAt("https://materials.mr-salih.uk")).toBe(false);
+    expect(quickGamesAt("")).toBe(true);
   });
 });
 

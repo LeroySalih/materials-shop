@@ -35,7 +35,7 @@ const UK: Place = {
   law: "the law of England and Wales, and its courts hear any dispute",
   country: "the United Kingdom",
   ums: "https://ums.mr-salih.uk",
-  visitLog: "The server keeps a log of visits, with IP addresses, for 30 days to keep the site secure.",
+  visitLog: "The server's log can note a visitor's IP address, to keep the site secure and working, and is deleted within 30 days.",
   quickGames: false,
   logDays: "30 days",
   updated: "30-12-2026",
