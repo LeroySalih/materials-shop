@@ -168,7 +168,10 @@ describe("session helpers", () => {
     expect(sealed).not.toContain("refresh-token-value");
     expect(a.open(sealed)).toBe("refresh-token-value");
     expect(sealer("secret-2").open(sealed)).toBeNull();
-    expect(a.open(`${sealed.slice(0, -2)}xx`)).toBeNull();
+    // Change the seal's first character: its last one has spare bits, so changing only the end can
+    // leave the same bytes (it did, about once in 256 runs).
+    const [v, iv, body, tag = ""] = sealed.split(".");
+    expect(a.open([v, iv, body, (tag[0] === "A" ? "B" : "A") + tag.slice(1)].join("."))).toBeNull();
   });
 
   it("reads a cookie", () => {

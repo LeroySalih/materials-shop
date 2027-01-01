@@ -11,7 +11,7 @@ COPY . .
 ARG SITE_ORIGIN=https://materials.mr-salih.org
 RUN npm run check && SITE_ORIGIN="$SITE_ORIGIN" npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30.9-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html

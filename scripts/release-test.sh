@@ -5,7 +5,8 @@
 #   0. on GitHub Actions only (tests.yml is the same in every repo, with no setup steps): Node 22 if
 #      the runner's Node is older, npm ci and Playwright's Chromium
 #   1. npm run check: content validation, type check, unit and API tests
-#   2. builds the Docker images (web: nginx + the built site, api: Node + SQLite)
+#   2. checks that .env and backups can't get into a Docker build (scripts/check-docker-context.sh),
+#      then builds the Docker images (web: nginx + the built site, api: Node + SQLite)
 #   3. starts the stack on a fresh, empty database with the standard seed (scripts/seed.mjs),
 #      beside any live stack: own project, names, image tags, port and volume
 #      (scripts/release-test/compose.yml), and a fake Keycloak discovery document
@@ -75,6 +76,9 @@ fi
 
 step "npm run check"
 npm run check
+
+step "Secrets and backups stay out of Docker builds"
+scripts/check-docker-context.sh
 
 step "Build the Docker images"
 compose down -v --remove-orphans >/dev/null 2>&1 || true   # a stack left over from an earlier run

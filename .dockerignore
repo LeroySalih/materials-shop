@@ -1,4 +1,19 @@
-node_modules
+# Never sent to a Docker build, so never in the build cache or an image: the server's settings (they
+# hold secrets) and its database copies. The running containers get .env from compose.yml instead.
+# scripts/check-docker-context.sh tests this list with made-up files.
+**/.env
+**/.env.*
+**/backups
+**/.data
+**/.data-e2e
+**/*.db
+**/*.db-wal
+**/*.db-shm
+.deploy.lock
+
+# Not needed by the build.
+**/node_modules
 dist
 .git
-.data
+test-results
+playwright-report
